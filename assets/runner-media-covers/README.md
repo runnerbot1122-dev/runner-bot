@@ -1,0 +1,2 @@
+# Capas da biblioteca Runner Media
+O operador pode colocar uma capa JPEG própria ou licenciada para exibição nesta pasta, nomeada com os 64 caracteres SHA-256 da faixa (sem o prefixo local-library:) seguidos de .jpg. Limite de 512 KiB; use preferencialmente 640x360. Não são feitas requisições externas de imagens. Se não houver capa específica válida, usa-se assets/menus/downloads.jpg. O bot continua sem capa caso o upload da imagem falhe. Nunca inclua credenciais ou arquivos de terceiros sem autorização.

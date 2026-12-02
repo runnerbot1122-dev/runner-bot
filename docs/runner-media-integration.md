@@ -11,3 +11,7 @@ Implante primeiro o PR da biblioteca no runner-media-engine e valide o endpoint 
 node --test tests/runner-media.test.js
 
 Os testes de contrato usam servidor HTTP local e mocks de envio Baileys, sem rede pública, credenciais reais ou conta WhatsApp. A validação real no WhatsApp continua necessária.
+
+## Capas e vídeo
+
+O cabeçalho interativo volta a usar a imagem padrão existente `assets/menus/downloads.jpg`. Para associar uma capa própria ou licenciada a uma faixa da biblioteca, adicione `assets/runner-media-covers/<sha256-da-faixa>.jpg` (máximo 512 KiB). A capa é provisionada pelo operador no bot, não é obtida por URL nem registrada no PostgreSQL. Se a capa estiver ausente, inválida ou o upload falhar, o menu permanece funcional. Os botões continuam dependendo dos streams autorizados: áudio/documento para MP3, vídeo para MP4. O WAV de teste não tem stream de vídeo; registre um vídeo sintético com áudio para exercitar os três botões.

@@ -1,8 +1,9 @@
 "use strict";
-const {proto,generateWAMessageFromContent}=require("@whiskeysockets/baileys");
+const {proto,generateWAMessageFromContent,prepareWAMessageMedia}=require("@whiskeysockets/baileys");
 const fonteNYX=require("../../utils/fonteNYX");
 const sendNYX=require("../../utils/sendNYX");
 const {flow}=require("../../utils/runnerMediaFlow");
+const {prepareCoverHeader}=require("../../utils/runnerMediaCover");
 const LABEL={document:"「🩸」ᴅᴏᴄᴜᴍᴇɴᴛᴏ",audio:"「🩸」ᴀᴜᴅɪᴏ",video:"「🩸」ᴠíᴅᴇᴏ"};
 function criarBizNode(){
  return {tag:"biz",attrs:{actual_actors:"2",host_storage:"2",privacy_mode_ts:(Math.floor(Date.now()/1000)-77980457).toString()},content:[
@@ -13,7 +14,9 @@ async function render(ctx,track,types,token,count){
  const duration=track.duration_ms==null?"N/A":Math.round(track.duration_ms/1000)+" s";
  const text=fonteNYX("🎵 *RUNNER MEDIA ENGINE*\n\n📄 *Título:* "+track.title+"\n👤 *Autor:* "+track.artist+"\n⏱️ *Duração:* "+duration+"\n📁 *Biblioteca autorizada*\n"+(count>1?"Outras faixas encontradas: "+(count-1)+". Refine a pesquisa para selecioná-las.\n":"")+"\nEscolha uma opção:");
  const buttons=types.map(type=>proto.Message.InteractiveMessage.NativeFlowMessage.NativeFlowButton.create({name:"quick_reply",buttonParamsJson:JSON.stringify({display_text:LABEL[type],id:"play_"+type+"|"+token})}));
+ const header=await prepareCoverHeader({trackId:track.id,upload:ctx.sock.waUploadToServer,prepareMedia:prepareWAMessageMedia,createHeader:value=>proto.Message.InteractiveMessage.Header.create(value)});
  const interactiveMessage=proto.Message.InteractiveMessage.create({
+ ...(header?{header}:{}),
  body:proto.Message.InteractiveMessage.Body.create({text}),
  footer:proto.Message.InteractiveMessage.Footer.create({text:fonteNYX("ᴇᴢ ᴅᴇᴠ")}),
  nativeFlowMessage:proto.Message.InteractiveMessage.NativeFlowMessage.create({buttons,messageParamsJson:"",messageVersion:1})
