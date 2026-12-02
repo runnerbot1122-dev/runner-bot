@@ -83,3 +83,13 @@ test("concurrent duplicate click does not create a second job",async()=>{
  const pick={...ctx,args:["audio",token]},send=async()=>{};
  const first=flow.choose(pick,send);await flow.choose(pick,send);release();await first;assert.equal(calls,1);
 });
+
+test("video menu offers MP4 and sends the authorized video payload",async()=>{
+ let token;let sent=0;
+ const videoTrack={...track,formats:["mp3","mp4"]};
+ const ctx={chat:"c",sender:"s",sock:{},args:["video"],replyNYX:async()=>{}};
+ const flow=createFlow({clientFactory:()=>({search:async()=>[videoTrack],convert:async(trackId,format)=>{assert.equal(trackId,id);assert.equal(format,"mp4");return {buffer:bytes,format:"mp4",mimetype:"video/mp4"};}})});
+ await flow.search(ctx,async(_,tr,types,t)=>{assert.deepEqual(types,["audio","document","video"]);token=t;});
+ await flow.choose({...ctx,args:["video",token]},async(sock,chat,payload)=>{assert.deepEqual(payload.video,bytes);assert.equal(payload.mimetype,"video/mp4");assert.equal(payload.fileName,"Runner Test.mp4");sent++;});
+ assert.equal(sent,1);
+});

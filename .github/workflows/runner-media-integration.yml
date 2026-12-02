@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [feat/runner-media-integration]
+    branches: [feat/runner-media-integration, feat/play-cover-video]
   workflow_dispatch:
 jobs:
   contract:
@@ -16,4 +16,4 @@ jobs:
         with:
           node-version: 20
       - run: node --check src/commands/member/play.js && node --check src/commands/member/play_opcao.js && node --check src/commands/member/aliases_play_audio.js && node --check src/commands/member/baixar_audio.js
-      - run: node --test tests/runner-media.test.js
+      - run: node --test tests/runner-media.test.js tests/runner-media-cover.test.js
