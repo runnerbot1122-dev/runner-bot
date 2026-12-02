@@ -1,0 +1,85 @@
+"use strict";
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const http=require("node:http");
+const {createHash}=require("node:crypto");
+const {createClient}=require("../src/utils/runnerMediaClient");
+const {createFlow}=require("../src/utils/runnerMediaFlow");
+const id="local-library:"+"a".repeat(64);
+const jid="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const key="fixture-only-"+"x".repeat(32);
+const bytes=Buffer.from("synthetic fixture");
+const sha=createHash("sha256").update(bytes).digest("hex");
+const track={id,title:"Runner Test",artist:"Fixture",formats:["mp3"],duration_ms:3000};
+async function server(t,opts={}){
+ let posts=0,polls=0;const paths=[];
+ const s=http.createServer(async(req,res)=>{
+   paths.push(req.url);
+   assert.equal(req.headers["x-api-key"],key);
+   const json=(status,obj)=>{res.writeHead(status,{"content-type":"application/json"});res.end(JSON.stringify(obj));};
+   if(req.url.startsWith("/v1/library?"))return json(200,{results:opts.empty?[]:[track]});
+   if(req.url.startsWith("/v1/search?"))return json(200,{results:[{title:"Metadata"}]});
+   if(req.url==="/v1/media/jobs/library"){
+     posts++;let body="";for await(const c of req)body+=c;
+     assert.deepEqual(JSON.parse(body),{trackId:id,format:"mp3"});
+     return json(opts.postStatus||202,{job:{id:jid,format:"mp3",state:"queued"}});
+   }
+   if(req.url==="/v1/media/jobs/"+jid){
+     polls++;return json(200,{job:{id:jid,format:"mp3",state:opts.pending?"processing":"completed",result:{available:true}}});
+   }
+   if(req.url.endsWith("/download")){
+     if(opts.redirect){res.writeHead(302,{location:"http://127.0.0.1:1"});return res.end();}
+     res.writeHead(200,{"content-type":opts.mime||"audio/mpeg","content-length":bytes.length,"x-content-sha256":opts.badHash?"0".repeat(64):sha});return res.end(bytes);
+   }
+   json(404,{});
+ });
+ await new Promise(r=>s.listen(0,"127.0.0.1",r));
+ t.after(()=>new Promise(r=>s.close(r)));
+ return {client:createClient({url:"http://127.0.0.1:"+s.address().port,key,delay:async()=>{},maxBytes:opts.maxBytes||50*1024*1024}),counts:()=>({posts,polls}),paths};
+}
+test("HTTP search, enqueue, poll, download and checksum",async t=>{
+ const f=await server(t);assert.deepEqual(await f.client.search("Runner Test"),[track]);
+ const out=await f.client.convert(id,"mp3");assert.deepEqual(out.buffer,bytes);assert.equal(out.mimetype,"audio/mpeg");
+ assert.deepEqual(f.counts(),{posts:1,polls:1});
+});
+for(const [name,opts,code] of [
+ ["hash mismatch",{badHash:true},"INTEGRITY"],["wrong MIME",{mime:"text/html"},"INTEGRITY"],
+ ["size limit",{maxBytes:5},"SIZE"],["redirect",{redirect:true},"NETWORK_OR_RESPONSE"],
+ ["pending limit",{pending:true},"PENDING"],["authorization failure",{postStatus:403},"HTTP_403"],
+ ["rate limited",{postStatus:429},"HTTP_429"]
+])test(name,async t=>{const f=await server(t,opts);await assert.rejects(f.client.convert(id,"mp3"),{code});assert.equal(f.counts().posts,1);if(opts.pending)assert.equal(f.counts().polls,5);});
+test("rejects public URL and invalid local ID",async()=>{
+ assert.throws(()=>createClient({url:"https://example.org",key}),{code:"CONFIG"});
+ const c=createClient({url:"http://127.0.0.1:1",key});
+ await assert.rejects(c.convert("https://example.org/file","mp3"),{code:"QUERY"});
+});
+test("menu token is scoped, one-use, format restricted and expires",async()=>{
+ let clock=1,token,sent=0,converted=0;const messages=[];const sock={};
+ const ctx={chat:"chat",sender:"user",sock,sessionId:"s",prefix:"7",args:["Runner"],message:{},replyNYX:async text=>messages.push(text)};
+ const flow=createFlow({now:()=>clock,ttlMs:100,clientFactory:()=>({search:async()=>[track],convert:async()=>{converted++;return {buffer:bytes,format:"mp3",mimetype:"audio/mpeg"};}})});
+ const render=async(_,tr,types,t)=>{assert.deepEqual(types,["audio","document"]);token=t;};
+ const send=async(_,chat,p)=>{assert.equal(chat,"chat");assert.deepEqual(p.document,bytes);sent++;};
+ await flow.search(ctx,render);
+ const pick={...ctx,args:["document",token]};
+ await flow.choose({...pick,sender:"other"},send);
+ await flow.choose({...pick,chat:"other"},send);
+ await flow.choose({...pick,sock:{}},send);
+ await flow.choose({...pick,args:["video",token]},send);
+ await flow.choose(pick,send);await flow.choose(pick,send);
+ assert.equal(sent,1);assert.equal(converted,1);
+ await flow.search(ctx,render);clock=200;
+ await flow.choose({...ctx,args:["document",token]},send);assert.equal(sent,1);
+});
+test("metadata fallback never creates a job",async()=>{
+ const messages=[];const flow=createFlow({clientFactory:()=>({search:async()=>[],metadata:async()=>[{title:"Only metadata"}]})});
+ await flow.search({chat:"c",sender:"s",sock:{},args:["x"],replyNYX:async text=>messages.push(text)},()=>assert.fail("must not render"));
+ assert.match(messages[0],/Nenhum arquivo autorizado/);assert.match(messages[0],/Only metadata/);
+});
+test("concurrent duplicate click does not create a second job",async()=>{
+ let token,calls=0,release;const wait=new Promise(r=>release=r);
+ const ctx={chat:"c",sender:"s",sock:{},args:["x"],replyNYX:async()=>{}};
+ const flow=createFlow({clientFactory:()=>({search:async()=>[track],convert:async()=>{calls++;await wait;return {buffer:bytes,mimetype:"audio/mpeg",format:"mp3"};}})});
+ await flow.search(ctx,async(_,tr,types,t)=>{token=t;});
+ const pick={...ctx,args:["audio",token]},send=async()=>{};
+ const first=flow.choose(pick,send);await flow.choose(pick,send);release();await first;assert.equal(calls,1);
+});
