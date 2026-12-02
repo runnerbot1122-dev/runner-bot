@@ -15,3 +15,7 @@ Os testes de contrato usam servidor HTTP local e mocks de envio Baileys, sem red
 ## Capas e vídeo
 
 O cabeçalho interativo volta a usar a imagem padrão existente `assets/menus/downloads.jpg`. Para associar uma capa própria ou licenciada a uma faixa da biblioteca, adicione `assets/runner-media-covers/<sha256-da-faixa>.jpg` (máximo 512 KiB). A capa é provisionada pelo operador no bot, não é obtida por URL nem registrada no PostgreSQL. Se a capa estiver ausente, inválida ou o upload falhar, o menu permanece funcional. Os botões continuam dependendo dos streams autorizados: áudio/documento para MP3, vídeo para MP4. O WAV de teste não tem stream de vídeo; registre um vídeo sintético com áudio para exercitar os três botões.
+
+## Fallback de pesquisa
+
+O fluxo mantém prioridade absoluta para o primeiro resultado local disponível. Somente quando não há mídia local, consulta /v1/catalog/youtube?limit=1, com filtro de conteúdo configurado no servidor. Se houver resultado, mostra título, canal e link oficial do YouTube e informa que o arquivo não está disponível para envio. Se a rota não estiver configurada, falhar ou retornar vazio, mantém a pesquisa informativa MusicBrainz. Não cria jobs, menus de formato ou download para resultados externos. A ativação real depende da variável YOUTUBE_DATA_API_KEY na engine. Teste também a resposta completed do cache, que evita polling. Não altera o fluxo de entrega nem as sessões.

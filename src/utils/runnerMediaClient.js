@@ -54,6 +54,18 @@ function createClient({url=process.env.RUNNER_MEDIA_URL,key=process.env.RUNNER_M
    if(!Array.isArray(data.results))throw new MediaError("RESPONSE");
    return data.results.slice(0,3).filter(t=>typeof t?.title==="string").map(t=>({title:t.title.slice(0,200),artist:typeof t.artist==="string"?t.artist.slice(0,160):""}));
  }
+ async function youtubeMetadata(q){
+   if(typeof q!=="string"||!q.trim()||q.trim().length>200)throw new MediaError("QUERY");
+   const data=await request("/v1/catalog/youtube?"+new URLSearchParams({q:q.trim(),limit:"1"}));
+   if(data.source!=="YouTube"||!Array.isArray(data.results)||data.results.length>1)throw new MediaError("RESPONSE");
+   return data.results.map(t=>{
+     const match=typeof t?.id==="string"&&/^youtube:video:([A-Za-z0-9_-]{11})$/.exec(t.id);
+     if(!match||t.source!=="YouTube"||t.delivery_available!==false||typeof t.title!=="string"||!t.title.trim())throw new MediaError("RESPONSE");
+     const link="https://www.youtube.com/watch?v="+match[1];
+     if(t.external_url!==link)throw new MediaError("RESPONSE");
+     return {title:t.title.replace(/[\x00-\x1f\x7f]/g," ").slice(0,200),artist:typeof t.channel==="string"?t.channel.replace(/[\x00-\x1f\x7f]/g," ").slice(0,160):"",link,source:"YouTube"};
+   });
+ }
  function checkedJob(data,format,id){
    const j=data?.job;
    if(!JOB.test(j?.id)||j.format!==format||(id&&j.id!==id)||!["queued","processing","completed","failed","cancelled"].includes(j.state))throw new MediaError("RESPONSE");
@@ -80,6 +92,6 @@ function createClient({url=process.env.RUNNER_MEDIA_URL,key=process.env.RUNNER_M
      return {buffer:bytes,mimetype:type,format};
    }catch(e){await response.body?.cancel().catch(()=>{});throw e instanceof MediaError?e:new MediaError("DOWNLOAD_FAILED");}
  }
- return {search,metadata,convert};
+ return {search,metadata,youtubeMetadata,convert};
 }
 module.exports={createClient,MediaError};

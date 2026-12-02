@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [feat/runner-media-integration, feat/play-cover-video]
+    branches: [feat/runner-media-integration, feat/play-cover-video, feat/catalog-fallback]
   workflow_dispatch:
 jobs:
   contract:
