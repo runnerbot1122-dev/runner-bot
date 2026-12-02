@@ -18,11 +18,12 @@ async function server(t,opts={}){
    assert.equal(req.headers["x-api-key"],key);
    const json=(status,obj)=>{res.writeHead(status,{"content-type":"application/json"});res.end(JSON.stringify(obj));};
    if(req.url.startsWith("/v1/library?"))return json(200,{results:opts.empty?[]:[track]});
+   if(req.url.startsWith("/v1/catalog/youtube?"))return json(opts.youtubeStatus||200,{source:"YouTube",results:opts.youtubeResults||[]});
    if(req.url.startsWith("/v1/search?"))return json(200,{results:[{title:"Metadata"}]});
    if(req.url==="/v1/media/jobs/library"){
      posts++;let body="";for await(const c of req)body+=c;
      assert.deepEqual(JSON.parse(body),{trackId:id,format:"mp3"});
-     return json(opts.postStatus||202,{job:{id:jid,format:"mp3",state:"queued"}});
+     return json(opts.postStatus||202,{job:{id:jid,format:"mp3",state:opts.cached?"completed":"queued",...(opts.cached?{result:{available:true}}:{})}});
    }
    if(req.url==="/v1/media/jobs/"+jid){
      polls++;return json(200,{job:{id:jid,format:"mp3",state:opts.pending?"processing":"completed",result:{available:true}}});
@@ -92,4 +93,37 @@ test("video menu offers MP4 and sends the authorized video payload",async()=>{
  await flow.search(ctx,async(_,tr,types,t)=>{assert.deepEqual(types,["audio","document","video"]);token=t;});
  await flow.choose({...ctx,args:["video",token]},async(sock,chat,payload)=>{assert.deepEqual(payload.video,bytes);assert.equal(payload.mimetype,"video/mp4");assert.equal(payload.fileName,"Runner Test.mp4");sent++;});
  assert.equal(sent,1);
+});
+
+const externalTrack={id:"youtube:video:abcdefghijk",title:"Fixture external",channel:"Fixture channel",source:"YouTube",external_url:"https://www.youtube.com/watch?v=abcdefghijk",delivery_available:false};
+test("external discovery shows first official result, never creates a media job",async t=>{
+ const f=await server(t,{empty:true,youtubeResults:[externalTrack]});
+ const messages=[];const ctx={chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>messages.push(text)};
+ const flow=createFlow({clientFactory:()=>f.client});
+ await flow.search(ctx,()=>assert.fail("must not render format menu"));
+ assert.match(messages[0],/YouTube/);assert.match(messages[0],/Fixture external/);assert.match(messages[0],/não está disponível/);
+ assert.ok(messages[0].includes(externalTrack.external_url));
+ assert.equal(f.counts().posts,0);assert.equal(f.paths.length,2);assert.match(f.paths[1],/\/v1\/catalog\/youtube\?.*limit=1/);
+});
+test("unconfigured YouTube falls back to MusicBrainz metadata",async t=>{
+ const f=await server(t,{empty:true,youtubeStatus:503});
+ const messages=[];const flow=createFlow({clientFactory:()=>f.client});
+ await flow.search({chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>messages.push(text)},()=>assert.fail("must not render"));
+ assert.match(messages[0],/Metadata/);assert.equal(f.counts().posts,0);
+ assert.equal(f.paths.length,3);assert.match(f.paths[2],/\/v1\/search/);
+});
+test("local result does not consume external search quota",async t=>{
+ const f=await server(t);let rendered=0;
+ await createFlow({clientFactory:()=>f.client}).search({chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async()=>{}},async(_,tr)=>{assert.equal(tr.id,id);rendered++;});
+ assert.equal(rendered,1);assert.equal(f.paths.length,1);
+});
+test("rejects mismatched catalog links and never treats external ID as deliverable",async t=>{
+ const f=await server(t,{youtubeResults:[{...externalTrack,external_url:"https://example.org"}]});
+ await assert.rejects(f.client.youtubeMetadata("song"),{code:"RESPONSE"});
+ await assert.rejects(f.client.convert(externalTrack.id,"mp3"),{code:"QUERY"});
+ assert.equal(f.counts().posts,0);
+});
+test("completed cache hit skips all polling and verifies download",async t=>{
+ const f=await server(t,{cached:true});const result=await f.client.convert(id,"mp3");
+ assert.deepEqual(result.buffer,bytes);assert.deepEqual(f.counts(),{posts:1,polls:0});
 });
