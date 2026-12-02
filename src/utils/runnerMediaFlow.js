@@ -1,0 +1,61 @@
+"use strict";
+const {randomUUID}=require("node:crypto");
+const {createClient}=require("./runnerMediaClient");
+const TYPES={audio:"mp3",document:"mp3",video:"mp4"};
+const TOKEN=/^[a-f0-9]{32}$/;
+function createFlow({clientFactory=createClient,now=Date.now,ttlMs=300000,maxMenus=500,maxActive=1}={}){
+ const menus=new Map();let active=0;
+ function same(ctx,m){return Boolean(ctx.chat&&ctx.sender&&ctx.sock&&ctx.chat===m.chat&&ctx.sender===m.sender&&ctx.sock===m.sock&&ctx.sessionId===m.sessionId);}
+ function sweep(){for(const [k,m] of menus)if(m.expires<=now())menus.delete(k);}
+ function reply(ctx,s){return ctx.replyNYX(s,"bot");}
+ function message(e){
+   if(e?.status===403||e?.status===404)return "❌ Mídia indisponível ou sem autorização atual.";
+   if(e?.status===429)return "⏳ Limite de processamento atingido. Tente novamente mais tarde.";
+   if(e?.code==="PENDING")return "⏳ O processamento ainda não terminou. Não reenviamos o job automaticamente.";
+   if(e?.code==="CONFIG"||e?.status===401)return "❌ Serviço de mídia ainda não configurado.";
+   return "❌ Não consegui concluir a operação de mídia agora.";
+ }
+ async function search(ctx,render){
+   const q=(Array.isArray(ctx.args)?ctx.args:[]).join(" ").trim();
+   if(!q||q.length>200)return reply(ctx,"🎵 Uso: "+ctx.prefix+"play nome da faixa (até 200 caracteres).");
+   if(!ctx.chat||!ctx.sender||!ctx.sock)return reply(ctx,"❌ Contexto inválido.");
+   try{
+     const client=clientFactory();const results=await client.search(q);
+     if(!results.length){
+       let suggestions=[];try{suggestions=await client.metadata(q);}catch{}
+       const lines=suggestions.map(t=>("• "+t.title+(t.artist?" — "+t.artist:"")));
+       return reply(ctx,"Nenhum arquivo autorizado disponível na biblioteca. A pesquisa de metadados não fornece áudio."+(lines.length?"\n\nResultados de catálogo:\n"+lines.join("\n"):""));
+     }
+     const track=results[0];sweep();
+     while(menus.size>=maxMenus)menus.delete(menus.keys().next().value);
+     const token=randomUUID().replace(/-/g,"");
+     const types=Object.keys(TYPES).filter(k=>track.formats.includes(TYPES[k]));
+     menus.set(token,{track,types,chat:ctx.chat,sender:ctx.sender,sock:ctx.sock,sessionId:ctx.sessionId,expires:now()+ttlMs});
+     try{await render(ctx,track,types,token,results.length);}catch(e){menus.delete(token);throw e;}
+   }catch(e){await reply(ctx,message(e));}
+ }
+ async function choose(ctx,send){
+   const [type,token,...rest]=ctx.args||[];
+   sweep();
+   const m=typeof token==="string"&&TOKEN.test(token)?menus.get(token):null;
+   if(rest.length||!m||!same(ctx,m)||!m.types.includes(type))return reply(ctx,"❌ Opção inválida ou expirada. Faça uma nova pesquisa com "+ctx.prefix+"play.");
+   if(active>=maxActive)return reply(ctx,"⏳ Já existe um processamento ativo. Tente novamente em instantes.");
+   // Consume once, before any await. No duplicate POST for repeated buttons.
+   menus.delete(token);active++;
+   try{
+     await reply(ctx,"⏳ Preparando a mídia autorizada...");
+     const file=await clientFactory().convert(m.track.id,TYPES[type]);
+     const name=m.track.title.replace(/[\\/:*?"<>|\r\n\x00-\x1f]/g,"_").slice(0,100)||"runner-media";
+     const fileName=name+"."+file.format;
+     const payload={mimetype:file.mimetype,fileName};
+     if(type==="document"){payload.document=file.buffer;payload.caption="📄 "+m.track.title;}
+     else if(type==="audio"){payload.audio=file.buffer;payload.ptt=false;}
+     else{payload.video=file.buffer;payload.caption="🎬 "+m.track.title;}
+     await send(ctx.sock,ctx.chat,payload,ctx.message);
+   }catch(e){await reply(ctx,message(e));}
+   finally{active--;}
+ }
+ return {search,choose};
+}
+const flow=createFlow();
+module.exports={createFlow,flow};

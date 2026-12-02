@@ -1,0 +1,19 @@
+name: Runner Media client integration
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [feat/runner-media-integration]
+  workflow_dispatch:
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+      - run: node --check src/commands/member/play.js && node --check src/commands/member/play_opcao.js && node --check src/commands/member/aliases_play_audio.js && node --check src/commands/member/baixar_audio.js
+      - run: node --test tests/runner-media.test.js
