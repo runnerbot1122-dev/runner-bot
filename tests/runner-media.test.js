@@ -17,6 +17,12 @@ async function server(t,opts={}){
    paths.push(req.url);
    assert.equal(req.headers["x-api-key"],key);
    const json=(status,obj)=>{res.writeHead(status,{"content-type":"application/json"});res.end(JSON.stringify(obj));};
+   if(req.url==="/v1/library/external"){
+     assert.equal(req.method,"POST");
+     let raw="";for await(const chunk of req)raw+=chunk;
+     assert.deepEqual(JSON.parse(raw),{videoId:"abcdefghijk"});
+     return json(200,{results:opts.reviewed?[track]:[]});
+   }
    if(req.url.startsWith("/v1/library?"))return json(200,{results:opts.empty?[]:[track]});
    if(req.url.startsWith("/v1/catalog/youtube?"))return json(opts.youtubeStatus||200,{source:"YouTube",results:opts.youtubeResults||[]});
    if(req.url.startsWith("/v1/search?"))return json(200,{results:[{title:"Metadata"}]});
@@ -103,7 +109,7 @@ test("external discovery shows first official result, never creates a media job"
  await flow.search(ctx,()=>assert.fail("must not render format menu"));
  assert.match(messages[0],/YouTube/);assert.match(messages[0],/Fixture external/);assert.match(messages[0],/não está disponível/);
  assert.ok(messages[0].includes(externalTrack.external_url));
- assert.equal(f.counts().posts,0);assert.equal(f.paths.length,2);assert.match(f.paths[1],/\/v1\/catalog\/youtube\?.*limit=1/);
+ assert.equal(f.counts().posts,0);assert.equal(f.paths.length,3);assert.equal(f.paths[2],"/v1/library/external");assert.match(f.paths[1],/\/v1\/catalog\/youtube\?.*limit=1/);
 });
 test("unconfigured YouTube falls back to MusicBrainz metadata",async t=>{
  const f=await server(t,{empty:true,youtubeStatus:503});
@@ -126,4 +132,17 @@ test("rejects mismatched catalog links and never treats external ID as deliverab
 test("completed cache hit skips all polling and verifies download",async t=>{
  const f=await server(t,{cached:true});const result=await f.client.convert(id,"mp3");
  assert.deepEqual(result.buffer,bytes);assert.deepEqual(f.counts(),{posts:1,polls:0});
+});
+
+test("first external recording resolves to a library job and sends its audio",async t=>{
+ const f=await server(t,{empty:true,youtubeResults:[externalTrack],reviewed:true});
+ const flow=createFlow({clientFactory:()=>f.client});
+ const ctx={chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async()=>{}};
+ let token,payload;
+ await flow.search(ctx,async(_,item,types,value)=>{
+   assert.equal(item.id,id);assert.ok(types.includes("audio"));token=value;
+ });
+ await flow.choose({...ctx,args:["audio",token]},async(_,chat,sent)=>{payload=sent;});
+ assert.deepEqual(payload.audio,bytes);
+ assert.deepEqual(f.counts(),{posts:1,polls:1});
 });
