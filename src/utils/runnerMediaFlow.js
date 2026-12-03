@@ -20,18 +20,25 @@ function createFlow({clientFactory=createClient,now=Date.now,ttlMs=300000,maxMen
    if(!q||q.length>200)return reply(ctx,"🎵 Uso: "+ctx.prefix+"play nome da faixa (até 200 caracteres).");
    if(!ctx.chat||!ctx.sender||!ctx.sock)return reply(ctx,"❌ Contexto inválido.");
    try{
-     const client=clientFactory();const results=await client.search(q);
+     const client=clientFactory();let results=await client.search(q);
      if(!results.length){
        // Discover the most relevant official result only when no local file exists.
-       // A catalog result cannot become a conversion job.
+       // Resolve only the first video, through a reviewed source on the engine.
        let external=[];try{if(typeof client.youtubeMetadata==="function")external=await client.youtubeMetadata(q);}catch{}
        if(external.length){
          const first=external[0];
-         return reply(ctx,"🎵 Resultado de pesquisa no YouTube:\n"+first.title+(first.artist?" — "+first.artist:"")+"\n"+first.link+"\n\nO arquivo não está disponível para envio pelo bot.");
+         if(typeof client.resolveExternal==="function"){
+           try{results=await client.resolveExternal(first.link);}
+           catch(error){
+             if(error.status!==404)throw error;
+           }
+         }
+         if(!results.length)return reply(ctx,"🎵 Resultado de pesquisa no YouTube:\n"+first.title+(first.artist?" — "+first.artist:"")+"\n"+first.link+"\n\nO arquivo não está disponível para envio pelo bot.");
+       }else{
+         let suggestions=[];try{suggestions=await client.metadata(q);}catch{}
+         const lines=suggestions.map(t=>("• "+t.title+(t.artist?" — "+t.artist:"")));
+         return reply(ctx,"Nenhum arquivo autorizado disponível na biblioteca. A pesquisa de metadados não fornece áudio."+(lines.length?"\n\nResultados de catálogo:\n"+lines.join("\n"):""));
        }
-       let suggestions=[];try{suggestions=await client.metadata(q);}catch{}
-       const lines=suggestions.map(t=>("• "+t.title+(t.artist?" — "+t.artist:"")));
-       return reply(ctx,"Nenhum arquivo autorizado disponível na biblioteca. A pesquisa de metadados não fornece áudio."+(lines.length?"\n\nResultados de catálogo:\n"+lines.join("\n"):""));
      }
      const track=results[0];sweep();
      while(menus.size>=maxMenus)menus.delete(menus.keys().next().value);

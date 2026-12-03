@@ -31,10 +31,10 @@ function createClient({url=process.env.RUNNER_MEDIA_URL,key=process.env.RUNNER_M
  const base=baseUrl(url);
  if(typeof key!=="string"||key.length<32||/\s/.test(key))throw new MediaError("CONFIG");
  if(!Number.isSafeInteger(maxBytes)||maxBytes<1||maxBytes>MAX_BYTES||!Number.isSafeInteger(maxPolls)||maxPolls<1||maxPolls>5)throw new MediaError("CONFIG");
- async function request(path,{method="GET",body,expected=200,binary=false}={}){
+ async function request(path,{method="GET",body,expected=200,binary=false,timeoutMs=20000}={}){
    let response;
    try{
-     response=await fetchImpl(base+path,{method,headers:{"x-api-key":key,Accept:binary?"application/octet-stream":"application/json",...(body?{"Content-Type":"application/json"}:{})},...(body?{body:JSON.stringify(body)}:{}),redirect:"error",signal:AbortSignal.timeout(binary?60000:20000)});
+     response=await fetchImpl(base+path,{method,headers:{"x-api-key":key,Accept:binary?"application/octet-stream":"application/json",...(body?{"Content-Type":"application/json"}:{})},...(body?{body:JSON.stringify(body)}:{}),redirect:"error",signal:AbortSignal.timeout(binary?60000:timeoutMs)});
      if(response.status!==expected){await response.body?.cancel().catch(()=>{});throw new MediaError("HTTP_"+response.status,response.status);}
      return binary?response:JSON.parse((await boundedBody(response,1024*1024)).toString("utf8"));
    }catch(e){throw e instanceof MediaError?e:new MediaError("NETWORK_OR_RESPONSE");}
@@ -42,7 +42,16 @@ function createClient({url=process.env.RUNNER_MEDIA_URL,key=process.env.RUNNER_M
  async function search(q){
    if(typeof q!=="string"||!q.trim()||q.trim().length>200)throw new MediaError("QUERY");
    const data=await request("/v1/library?"+new URLSearchParams({q:q.trim()}));
-   if(!Array.isArray(data.results)||data.results.length>5)throw new MediaError("RESPONSE");
+   return parseTracks(data,5);
+ }
+ async function resolveExternal(link){
+   const match=typeof link==='string' && /^https:\/\/www\.youtube\.com\/watch\?v=([A-Za-z0-9_-]{11})$/.exec(link);
+   if(!match)throw new MediaError("QUERY");
+   const data=await request("/v1/library/external",{method:"POST",body:{videoId:match[1]},timeoutMs:90000});
+   return parseTracks(data,1);
+ }
+ function parseTracks(data,limit){
+   if(!Array.isArray(data.results)||data.results.length>limit)throw new MediaError("RESPONSE");
    return data.results.map(t=>{
      if(!TRACK.test(t?.id)||typeof t.title!=="string"||!t.title.trim()||!Array.isArray(t.formats)||!t.formats.length||!t.formats.every(f=>Object.hasOwn(MIME,f)))throw new MediaError("RESPONSE");
      return {id:t.id,title:t.title.slice(0,200),artist:typeof t.artist==="string"?t.artist.slice(0,160):"Autor não informado",formats:[...new Set(t.formats)],duration_ms:Number.isFinite(t.duration_ms)&&t.duration_ms>=0?t.duration_ms:null};
@@ -92,6 +101,6 @@ function createClient({url=process.env.RUNNER_MEDIA_URL,key=process.env.RUNNER_M
      return {buffer:bytes,mimetype:type,format};
    }catch(e){await response.body?.cancel().catch(()=>{});throw e instanceof MediaError?e:new MediaError("DOWNLOAD_FAILED");}
  }
- return {search,metadata,youtubeMetadata,convert};
+ return {search,metadata,youtubeMetadata,resolveExternal,convert};
 }
 module.exports={createClient,MediaError};
