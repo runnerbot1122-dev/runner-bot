@@ -34,7 +34,6 @@
     "pm2": "^7.1.1",
     "qrcode": "^1.5.4",
     "qrcode-terminal": "^0.12.0",
-    "shadowx-ytdl": "^1.0.0",
     "sharp": "^0.35.5",
     "social-dl": "2.4.4",
     "yt-innertube": "^0.1.0",
