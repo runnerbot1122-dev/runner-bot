@@ -21,7 +21,7 @@ async function server(t,opts={}){
      assert.equal(req.method,"POST");
      let raw="";for await(const chunk of req)raw+=chunk;
      assert.deepEqual(JSON.parse(raw),{videoId:"abcdefghijk"});
-     return json(200,{results:opts.reviewed?[track]:[]});
+     return json(200,{results:opts.reviewed?[track]:[],...(opts.unmapped?{reason:"UNMAPPED_VIDEO"}:{})});
    }
    if(req.url.startsWith("/v1/library?"))return json(200,{results:opts.empty?[]:[track]});
    if(req.url.startsWith("/v1/catalog/youtube?"))return json(opts.youtubeStatus||200,{source:"YouTube",results:opts.youtubeResults||[]});
@@ -145,4 +145,20 @@ test("first external recording resolves to a library job and sends its audio",as
  await flow.choose({...ctx,args:["audio",token]},async(_,chat,sent)=>{payload=sent;});
  assert.deepEqual(payload.audio,bytes);
  assert.deepEqual(f.counts(),{posts:1,polls:1});
+});
+
+for(const type of ["audio","document"])test("SaveTube uses the first unmapped result on "+type+" selection",async t=>{
+ const f=await server(t,{empty:true,youtubeResults:[externalTrack],unmapped:true});
+ let token,calls=0,sent;
+ const flow=createFlow({clientFactory:()=>f.client,saveTubeEnabled:true,downloadExternal:async link=>{
+   assert.equal(link,externalTrack.external_url);calls++;
+   return {buffer:bytes,mimetype:"audio/mpeg",format:"mp3"};
+ }});
+ const ctx={chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async()=>{}};
+ await flow.search(ctx,async(_,track,types,t)=>{assert.deepEqual(types,["audio","document"]);token=t;});
+ assert.equal(calls,0);
+ const pick={...ctx,args:[type,token]};
+ await flow.choose(pick,async(_,chat,p)=>{sent=p;});
+ await flow.choose(pick,()=>assert.fail("duplicate send"));
+ assert.equal(calls,1);assert.deepEqual(sent[type],bytes);
 });

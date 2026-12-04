@@ -48,7 +48,9 @@ function createClient({url=process.env.RUNNER_MEDIA_URL,key=process.env.RUNNER_M
    const match=typeof link==='string' && /^https:\/\/www\.youtube\.com\/watch\?v=([A-Za-z0-9_-]{11})$/.exec(link);
    if(!match)throw new MediaError("QUERY");
    const data=await request("/v1/library/external",{method:"POST",body:{videoId:match[1]},timeoutMs:90000});
-   return parseTracks(data,1);
+   const tracks=parseTracks(data,1);
+   if(!tracks.length && data.reason==="UNMAPPED_VIDEO")throw new MediaError("UNMAPPED_VIDEO");
+   return tracks;
  }
  function parseTracks(data,limit){
    if(!Array.isArray(data.results)||data.results.length>limit)throw new MediaError("RESPONSE");

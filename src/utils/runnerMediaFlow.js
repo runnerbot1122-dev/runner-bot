@@ -3,7 +3,7 @@ const {randomUUID}=require("node:crypto");
 const {createClient}=require("./runnerMediaClient");
 const TYPES={audio:"mp3",document:"mp3",video:"mp4"};
 const TOKEN=/^[a-f0-9]{32}$/;
-function createFlow({clientFactory=createClient,now=Date.now,ttlMs=300000,maxMenus=500,maxActive=1}={}){
+function createFlow({clientFactory=createClient,saveTubeEnabled=Boolean(process.env.SOCIAL_DL_SAVETUBE_SECRET),downloadExternal=require("./playSaveTube").downloadExternalAudio,now=Date.now,ttlMs=300000,maxMenus=500,maxActive=1}={}){
  const menus=new Map();let active=0;
  function same(ctx,m){return Boolean(ctx.chat&&ctx.sender&&ctx.sock&&ctx.chat===m.chat&&ctx.sender===m.sender&&ctx.sock===m.sock&&ctx.sessionId===m.sessionId);}
  function sweep(){for(const [k,m] of menus)if(m.expires<=now())menus.delete(k);}
@@ -30,10 +30,12 @@ function createFlow({clientFactory=createClient,now=Date.now,ttlMs=300000,maxMen
          if(typeof client.resolveExternal==="function"){
            try{results=await client.resolveExternal(first.link);}
            catch(error){
-             if(error.status!==404)throw error;
+             if(error.code==="UNMAPPED_VIDEO"){
+               if(saveTubeEnabled)results=[{title:first.title,artist:first.artist,externalLink:first.link,formats:["mp3"]}];
+             }else if(error.status!==404)throw error;
            }
          }
-         if(!results.length)return reply(ctx,"🎵 Resultado de pesquisa no YouTube:\n"+first.title+(first.artist?" — "+first.artist:"")+"\n"+first.link+"\n\nO arquivo não está disponível para envio pelo bot.");
+         if(!results.length)return reply(ctx,"🎵 Resultado de pesquisa no YouTube:\n"+first.title+" — "+first.artist+"\n"+first.link+"\n\nO arquivo não está disponível para envio pelo bot.");
        }else{
          let suggestions=[];try{suggestions=await client.metadata(q);}catch{}
          const lines=suggestions.map(t=>("• "+t.title+(t.artist?" — "+t.artist:"")));
@@ -57,8 +59,8 @@ function createFlow({clientFactory=createClient,now=Date.now,ttlMs=300000,maxMen
    // Consume once, before any await. No duplicate POST for repeated buttons.
    menus.delete(token);active++;
    try{
-     await reply(ctx,"⏳ Preparando a mídia autorizada...");
-     const file=await clientFactory().convert(m.track.id,TYPES[type]);
+     await reply(ctx,"⏳ Preparando a mídia...");
+     const file=m.track.externalLink ? await downloadExternal(m.track.externalLink) : await clientFactory().convert(m.track.id,TYPES[type]);
      const name=m.track.title.replace(/[\\/:*?"<>|\r\n\x00-\x1f]/g,"_").slice(0,100)||"runner-media";
      const fileName=name+"."+file.format;
      const payload={mimetype:file.mimetype,fileName};
