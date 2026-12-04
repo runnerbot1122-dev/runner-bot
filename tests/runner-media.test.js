@@ -105,11 +105,22 @@ const externalTrack={id:"youtube:video:abcdefghijk",title:"Fixture external",cha
 test("external discovery shows first official result, never creates a media job",async t=>{
  const f=await server(t,{empty:true,youtubeResults:[externalTrack]});
  const messages=[];const ctx={chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>messages.push(text)};
- const flow=createFlow({clientFactory:()=>f.client});
+ const flow=createFlow({clientFactory:()=>f.client,saveTubeEnabled:true});
  await flow.search(ctx,()=>assert.fail("must not render format menu"));
  assert.match(messages[0],/YouTube/);assert.match(messages[0],/Fixture external/);assert.match(messages[0],/não está disponível/);
  assert.ok(messages[0].includes(externalTrack.external_url));
  assert.equal(f.counts().posts,0);assert.equal(f.paths.length,3);assert.equal(f.paths[2],"/v1/library/external");assert.match(f.paths[1],/\/v1\/catalog\/youtube\?.*limit=1/);
+});
+test("an unmapped video reports disabled SaveTube and retains the first link",async t=>{
+ const f=await server(t,{empty:true,youtubeResults:[externalTrack],unmapped:true});
+ const replies=[];
+ const ctx={chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>replies.push(text)};
+ const flow=createFlow({clientFactory:()=>f.client,saveTubeEnabled:false});
+ await flow.search(ctx,()=>assert.fail("must not offer an unavailable download"));
+ assert.equal(replies.length,1);
+ assert.ok(replies[0].includes(externalTrack.external_url));
+ assert.match(replies[0],/SaveTube está desativado/);
+ assert.equal(f.counts().posts,0);
 });
 test("unconfigured YouTube falls back to MusicBrainz metadata",async t=>{
  const f=await server(t,{empty:true,youtubeStatus:503});
