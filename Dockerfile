@@ -14,7 +14,7 @@ WORKDIR /app
 
 # Copia os arquivos do projeto
 COPY package*.json ./
-RUN npm install
+RUN npm ci --no-audit --no-fund
 
 # Copia o resto do código
 COPY . .
