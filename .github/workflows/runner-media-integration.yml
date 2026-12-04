@@ -16,4 +16,10 @@ jobs:
         with:
           node-version: 20
       - run: node --check src/commands/member/play.js && node --check src/commands/member/play_opcao.js && node --check src/commands/member/aliases_play_audio.js && node --check src/commands/member/baixar_audio.js
-      - run: node --test tests/runner-media.test.js tests/runner-media-cover.test.js
+      - name: Ensure the media tests can probe real files
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+      - run: node --test tests/runner-media*.test.js

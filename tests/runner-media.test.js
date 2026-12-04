@@ -21,7 +21,7 @@ async function server(t,opts={}){
      assert.equal(req.method,"POST");
      let raw="";for await(const chunk of req)raw+=chunk;
      assert.deepEqual(JSON.parse(raw),{videoId:"abcdefghijk"});
-     return json(200,{results:opts.reviewed?[track]:[]});
+     return json(200,{results:opts.reviewed?[track]:[],...(opts.unmapped?{reason:"UNMAPPED_VIDEO"}:{})});
    }
    if(req.url.startsWith("/v1/library?"))return json(200,{results:opts.empty?[]:[track]});
    if(req.url.startsWith("/v1/catalog/youtube?"))return json(opts.youtubeStatus||200,{source:"YouTube",results:opts.youtubeResults||[]});
@@ -105,11 +105,22 @@ const externalTrack={id:"youtube:video:abcdefghijk",title:"Fixture external",cha
 test("external discovery shows first official result, never creates a media job",async t=>{
  const f=await server(t,{empty:true,youtubeResults:[externalTrack]});
  const messages=[];const ctx={chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>messages.push(text)};
- const flow=createFlow({clientFactory:()=>f.client});
+ const flow=createFlow({clientFactory:()=>f.client,saveTubeEnabled:true});
  await flow.search(ctx,()=>assert.fail("must not render format menu"));
  assert.match(messages[0],/YouTube/);assert.match(messages[0],/Fixture external/);assert.match(messages[0],/não está disponível/);
  assert.ok(messages[0].includes(externalTrack.external_url));
  assert.equal(f.counts().posts,0);assert.equal(f.paths.length,3);assert.equal(f.paths[2],"/v1/library/external");assert.match(f.paths[1],/\/v1\/catalog\/youtube\?.*limit=1/);
+});
+test("an unmapped video reports disabled SaveTube and retains the first link",async t=>{
+ const f=await server(t,{empty:true,youtubeResults:[externalTrack],unmapped:true});
+ const replies=[];
+ const ctx={chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>replies.push(text)};
+ const flow=createFlow({clientFactory:()=>f.client,saveTubeEnabled:false});
+ await flow.search(ctx,()=>assert.fail("must not offer an unavailable download"));
+ assert.equal(replies.length,1);
+ assert.ok(replies[0].includes(externalTrack.external_url));
+ assert.match(replies[0],/SaveTube está desativado/);
+ assert.equal(f.counts().posts,0);
 });
 test("unconfigured YouTube falls back to MusicBrainz metadata",async t=>{
  const f=await server(t,{empty:true,youtubeStatus:503});
@@ -145,4 +156,20 @@ test("first external recording resolves to a library job and sends its audio",as
  await flow.choose({...ctx,args:["audio",token]},async(_,chat,sent)=>{payload=sent;});
  assert.deepEqual(payload.audio,bytes);
  assert.deepEqual(f.counts(),{posts:1,polls:1});
+});
+
+for(const type of ["audio","document"])test("SaveTube uses the first unmapped result on "+type+" selection",async t=>{
+ const f=await server(t,{empty:true,youtubeResults:[externalTrack],unmapped:true});
+ let token,calls=0,sent;
+ const flow=createFlow({clientFactory:()=>f.client,saveTubeEnabled:true,downloadExternal:async link=>{
+   assert.equal(link,externalTrack.external_url);calls++;
+   return {buffer:bytes,mimetype:"audio/mpeg",format:"mp3"};
+ }});
+ const ctx={chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async()=>{}};
+ await flow.search(ctx,async(_,track,types,t)=>{assert.deepEqual(types,["audio","document"]);token=t;});
+ assert.equal(calls,0);
+ const pick={...ctx,args:[type,token]};
+ await flow.choose(pick,async(_,chat,p)=>{sent=p;});
+ await flow.choose(pick,()=>assert.fail("duplicate send"));
+ assert.equal(calls,1);assert.deepEqual(sent[type],bytes);
 });
