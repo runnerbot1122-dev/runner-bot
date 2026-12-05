@@ -31,4 +31,5 @@ jobs:
       - name: Run all media regression tests
         run: node --test tests/runner-media*.test.js
       - name: Report preflight scope
-        run: echo 'Preflight only: live SaveTube access requires an authorized provider credential. No live download was attempted.'
+        run: |
+          echo 'Preflight only: live SaveTube access requires an authorized provider credential. No live download was attempted.'
