@@ -1,0 +1,46 @@
+name: social-dl provider diagnostics
+on:
+  push:
+    branches: [experiment/social-dl-143-smoke]
+    paths: [.github/workflows/social-dl-doctor.yml]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  doctor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['1.4.3', '2.4.4']
+    steps:
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '20'
+      - name: Install exact version
+        env:
+          VERSION: ${{ matrix.version }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/social-doctor"
+          cd "$RUNNER_TEMP/social-doctor"
+          npm init -y >/dev/null
+          npm install --save-exact "social-dl@$VERSION" --no-audit --no-fund --fetch-retries=0 --fetch-timeout=30000
+          node -p "require('./node_modules/social-dl/package.json').version"
+          node -p "JSON.stringify(require('./node_modules/social-dl/package.json').exports)"
+      - name: Verify FFmpeg
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg
+          fi
+          ffmpeg -version | sed -n '1p'
+      - name: Run official doctor
+        run: |
+          cd "$RUNNER_TEMP/social-doctor"
+          set +e
+          timeout 100s ./node_modules/.bin/social-dl doctor --json > doctor.json 2> doctor.err
+          status=$?
+          echo "doctor_exit=$status"
+          cat doctor.json
+          cat doctor.err
+          exit "$status"
