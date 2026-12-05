@@ -1,0 +1,87 @@
+name: Authorized external audio comparison
+on:
+  push:
+    branches: [experiment/social-dl-authorized-source]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  commons:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '20'
+      - name: Download reviewed public domain recording and verify original bytes
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {createHash} from 'node:crypto';
+          import {writeFile} from 'node:fs/promises';
+          const expected='be28f85711b58706607e9a2740d39347b7280d9ae28903941ada34cc7c62813c';
+          const headers={'User-Agent':'RunnerMediaEngine/0.1 (authorized media integration test; https://github.com/runnerbot1122-dev)'};
+          const get=async url=>{const res=await fetch(url,{headers,redirect:'error',signal:AbortSignal.timeout(20000)});assert.equal(res.status,200);return res;};
+          const api=new URL('https://commons.wikimedia.org/w/api.php');
+          api.search=new URLSearchParams({action:'query',pageids:'203548849',prop:'imageinfo',iiprop:'url|size|mime|sha1|extmetadata',iiextmetadatafilter:'LicenseShortName',format:'json',formatversion:'2'});
+          const data=await (await get(api)).json();
+          const page=data.query.pages[0],info=page.imageinfo[0];
+          assert.equal(page.pageid,203548849);
+          assert.equal(info.extmetadata.LicenseShortName.value,'Public domain');
+          assert.ok(info.size>0&&info.size<=25*1024*1024);
+          const url=new URL(info.url);
+          assert.equal(url.origin,'https://upload.wikimedia.org');
+          const res=await get(url);
+          const chunks=[];let size=0;
+          for await(const chunk of res.body){size+=chunk.length;assert.ok(size<=25*1024*1024);chunks.push(chunk);}
+          const bytes=Buffer.concat(chunks);
+          assert.equal(bytes.length,info.size);
+          assert.equal(createHash('sha256').update(bytes).digest('hex'),expected);
+          await writeFile('original.ogg',bytes);
+          console.log('Reviewed source verified: bytes='+bytes.length+' SHA256='+expected);
+          JS
+      - name: Convert and decode complete MP3
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -nostdin -v error -i original.ogg -map 0:a:0 -c:a libmp3lame -b:a 192k output.mp3
+          ffmpeg -nostdin -v error -xerror -i output.mp3 -f null -
+          test "$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 output.mp3)" = mp3
+          ffprobe -v error -show_entries format=duration,size -of json output.mp3
+  social-dl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '20'
+      - name: Install deployed version in isolation
+        run: |
+          npm init -y >/dev/null
+          npm install --save-exact social-dl@2.4.4 --no-audit --no-fund --fetch-retries=0 --fetch-timeout=30000
+      - name: Verify media binaries
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+      - name: Test documented universal API on public-domain recording
+        run: |
+          timeout 75s node --input-type=module <<'JS'
+          import {universalSave} from 'social-dl';
+          import assert from 'node:assert/strict';
+          import {stat} from 'node:fs/promises';
+          assert.equal(typeof universalSave,'function');
+          const start=Date.now();
+          try {
+            await universalSave('https://www.youtube.com/watch?v=c9YaxlSHnPw','sample.mp3',{audioOnly:true});
+            assert.ok((await stat('sample.mp3')).size>0);
+          } catch(err) {
+            console.error(String(err?.message||err).slice(0,1800));
+            process.exitCode=1;
+          } finally {console.log('elapsed_ms='+ (Date.now()-start));}
+          JS
+          test "$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 sample.mp3)" = mp3
+          ffmpeg -nostdin -v error -xerror -i sample.mp3 -f null -
+          ffprobe -v error -show_entries format=duration,size -of json sample.mp3
