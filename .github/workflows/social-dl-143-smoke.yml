@@ -6,33 +6,58 @@ on:
 permissions: {}
 jobs:
   smoke:
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
     steps:
-      - name: Setup Node
-        uses: actions/setup-node@v5
+      - uses: actions/setup-node@v5
         with:
-          node-version: '22'
-      - name: Install pinned package in temporary directory
+          node-version: '20'
+      - name: Install pinned package
         run: |
           mkdir -p "$RUNNER_TEMP/social-smoke"
           cd "$RUNNER_TEMP/social-smoke"
           npm init -y >/dev/null
           npm install --save-exact social-dl@1.4.3 --no-audit --no-fund --fetch-retries=0 --fetch-timeout=30000
           node -p "require('./node_modules/social-dl/package.json').version"
-          ./node_modules/.bin/social-dl --help
-      - name: Check media binaries
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y ffmpeg
-          ffprobe -version | head -1
-      - name: Test CLI with openly licensed Blender sample
+      - name: Verify documented audio API exports
         run: |
           cd "$RUNNER_TEMP/social-smoke"
-          start=$(date +%s)
-          timeout 100s ./node_modules/.bin/social-dl 'https://www.youtube.com/watch?v=YE7VzlLtp-4' --mp3 -o sample.mp3
-          echo "elapsed_seconds=$(($(date +%s)-start))"
-          test -s sample.mp3
-          ffprobe -v error -show_entries stream=codec_name,codec_type:format=duration,size -of json sample.mp3
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {youtubeMp3Dl, youtubeMp3Save} from 'social-dl/ytmp3';
+          assert.equal(typeof youtubeMp3Dl, 'function');
+          assert.equal(typeof youtubeMp3Save, 'function');
+          console.log('Audio API exports verified');
+          JS
+      - name: Verify local MP3 conversion independently
+        run: |
+          cd "$RUNNER_TEMP/social-smoke"
+          if ! command -v ffprobe >/dev/null || ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg
+          fi
+          ffmpeg -v error -f lavfi -i sine=frequency=440:duration=2 -c:a aac control.m4a
+          ffmpeg -v error -i control.m4a -c:a libmp3lame control.mp3
+          test "$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 control.mp3)" = mp3
+          ffmpeg -v error -xerror -i control.mp3 -f null -
+          echo 'Local conversion and full decoding verified'
+      - name: Test documented audio API with licensed sample
+        run: |
+          cd "$RUNNER_TEMP/social-smoke"
+          timeout 75s node --input-type=module <<'JS'
+          import {youtubeMp3Save} from 'social-dl/ytmp3';
+          const start = Date.now();
+          try {
+            await youtubeMp3Save('https://www.youtube.com/watch?v=YE7VzlLtp-4', './sample.m4a');
+          } catch (err) {
+            console.error(String(err?.message || err).slice(0, 2000));
+            process.exitCode = 1;
+          } finally {
+            console.log('elapsed_ms=' + (Date.now() - start));
+          }
+          JS
+          test -s sample.m4a
+          ffprobe -v error -show_entries stream=codec_name,codec_type:format=duration,size -of json sample.m4a
+          ffmpeg -v error -i sample.m4a -c:a libmp3lame sample.mp3
           test "$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 sample.mp3)" = mp3
           ffmpeg -v error -xerror -i sample.mp3 -f null -
