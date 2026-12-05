@@ -1,0 +1,38 @@
+name: social-dl 1.4.3 isolated smoke
+on:
+  push:
+    branches: [experiment/social-dl-143-smoke]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Install pinned package in temporary directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/social-smoke"
+          cd "$RUNNER_TEMP/social-smoke"
+          npm init -y >/dev/null
+          npm install --save-exact social-dl@1.4.3 --no-audit --no-fund --fetch-retries=0 --fetch-timeout=30000
+          node -p "require('./node_modules/social-dl/package.json').version"
+          ./node_modules/.bin/social-dl --help
+      - name: Check media binaries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+          ffprobe -version | head -1
+      - name: Test CLI with openly licensed Blender sample
+        run: |
+          cd "$RUNNER_TEMP/social-smoke"
+          start=$(date +%s)
+          timeout 100s ./node_modules/.bin/social-dl 'https://www.youtube.com/watch?v=YE7VzlLtp-4' --mp3 -o sample.mp3
+          echo "elapsed_seconds=$(($(date +%s)-start))"
+          test -s sample.mp3
+          ffprobe -v error -show_entries stream=codec_name,codec_type:format=duration,size -of json sample.mp3
+          test "$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 sample.mp3)" = mp3
+          ffmpeg -v error -xerror -i sample.mp3 -f null -
