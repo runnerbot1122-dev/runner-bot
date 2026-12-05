@@ -1,0 +1,27 @@
+name: Runner real MP3 document contract
+on:
+  push:
+    branches: [experiment/social-dl-143-smoke]
+    paths:
+      - '.github/workflows/runner-real-document.yml'
+      - 'tests/runner-media-real-document.test.js'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  document:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '20'
+      - run: npm ci --no-audit --no-fund
+      - name: Verify media binaries
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+      - run: node --test tests/runner-media*.test.js
