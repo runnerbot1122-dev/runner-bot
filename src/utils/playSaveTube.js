@@ -9,7 +9,7 @@ const worker = require.resolve("../../scripts/play-savetube.mjs");
 
 function isSaveTubeConfigured(secret = process.env.SOCIAL_DL_SAVETUBE_SECRET) {
   // Match the 16-byte hexadecimal representation accepted by social-dl 2.4.4.
-  return typeof secret === "string" && secret.replace(/[^a-f0-9]/gi, "").length === 32;
+  return typeof secret === "string" && secret.length === 32 && /^[a-f0-9]+$/i.test(secret);
 }
 
 async function readExternalMp3(filename) {
@@ -33,6 +33,9 @@ async function readExternalMp3(filename) {
 async function downloadExternalAudio(link) {
   const match = /^https:\/\/www\.youtube\.com\/watch\?v=([A-Za-z0-9_-]{11})$/.exec(link);
   if (!match) throw Error("Invalid video link");
+  if (!isSaveTubeConfigured()) {
+    throw Object.assign(Error("SaveTube is not configured"), {code: "CONFIG"});
+  }
   const dir = await mkdtemp(join(tmpdir(), "runner-play-"));
   const env = { PATH: process.env.PATH, HOME: dir, SOCIAL_DL_SAVETUBE_SECRET: process.env.SOCIAL_DL_SAVETUBE_SECRET };
   // Preserve transport settings without handing the worker the bot or database credentials.
