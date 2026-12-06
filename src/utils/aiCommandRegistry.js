@@ -27,11 +27,11 @@ function hasStickerMedia(ctx){
     const msg=ctx?.message;
     if(msg?.key?.remoteJid!==ctx.chat)return false;
     const root=msg.message;
-    if(!plain(root))return false;
+    if(!root||typeof root!=="object"||Array.isArray(root))return false;
     const kinds=["imageMessage","videoMessage","audioMessage"];
     const allowed=["conversation","extendedTextMessage",...kinds];
     const inspect=content=>{
-        if(!plain(content)||Object.keys(content).some(k=>!allowed.includes(k)&&k!=="messageContextInfo"))return false;
+        if(!content||typeof content!=="object"||Array.isArray(content)||Object.keys(content).some(k=>!allowed.includes(k)&&k!=="messageContextInfo"))return false;
         for(const kind of kinds){
             const m=content[kind];
             if(!m)continue;
@@ -61,7 +61,7 @@ function createRegistry({loader,runCommand}){
     assert.equal(typeof loader?.get,"function");
     assert.equal(typeof runCommand,"function");
     function available(tool,ctx){
-        if(tool.privateOnly && (ctx.isGroup || !/^[0-9]+@(s\\.whatsapp\\.net|lid)$/.test(ctx.chat)))return false;
+        if(tool.privateOnly && (ctx.isGroup || !/^[0-9]+@(s\.whatsapp\.net|lid)$/.test(ctx.chat)))return false;
         if(tool.media && !hasStickerMedia(ctx))return false;
         const command=loader.get(tool.command);
         return command?.category===(tool.category||"member")&&typeof command.execute==="function";
