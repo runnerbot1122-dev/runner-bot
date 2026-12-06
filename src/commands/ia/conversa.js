@@ -21,15 +21,18 @@ async function executarConversa(ctx, provider, command) {
         const result = await askConversation({
             chat: ctx.chat,
             sender: ctx.sender,
+            sessionId: ctx.sessionId,
+            sock: ctx.sock,
             provider,
             text,
             fallback: config.fallback
         });
         await replyNYX(ctx, `╔═━✰『 🤖 ${getBotName()} 』═━✰\n\n${result.text}\n\n╚═━═━═━═━ ᴅᴇᴠ ᴇᴢ ━═━✰`, "bot");
     } catch (error) {
-        console.error(`[IA:${provider}]`, error.message);
+        console.error(`[IA:${provider}]`, error.code || "internal_error");
         let message = "A IA está indisponível no momento.";
-        if (error.code === "not_configured") message = `Nenhuma chave válida foi configurada para ${config.label} nem para os fallbacks.`;
+        if (error.code === "busy") message = "Já estou respondendo sua mensagem anterior.";
+        else if (error.code === "not_configured") message = `Nenhuma chave válida foi configurada para ${config.label} nem para os fallbacks.`;
         else if (error.code === "unauthorized") message = `A chave do provedor ${config.label} foi recusada.`;
         else if (error.code === "rate_limit") message = `O limite temporário do provedor ${config.label} foi atingido. Tente novamente mais tarde.`;
         await replyNYX(ctx, `❌ ${message}`, "bot");
