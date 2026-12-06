@@ -24,7 +24,7 @@ function createSettingsStore(file=path.join(__dirname,"../sessions/.ai-chatbot.j
             data=JSON.parse(fs.readFileSync(file,"utf8"));
         }catch(e){if(e.code==="ENOENT")return {};throw e;}
         if(!data||typeof data!=="object"||Array.isArray(data)||Object.keys(data).length>max||
-            !Object.entries(data).every(([k,v])=>/^[0-9a-f]{64}$/.test(k)&&v&&MODES.includes(v.mode)&&STICKERS.includes(v.sticker)&&typeof v.explicit==="boolean")))throw Error("Invalid chatbot settings");
+            !Object.entries(data).every(([k,v])=>/^[0-9a-f]{64}$/.test(k)&&v&&MODES.includes(v.mode)&&STICKERS.includes(v.sticker)&&typeof v.explicit==="boolean"))throw Error("Invalid chatbot settings");
         return data;
     }
     function write(data){
