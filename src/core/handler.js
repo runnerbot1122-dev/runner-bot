@@ -709,17 +709,23 @@ async function handler(sock, m, opcoes = {}) {
             if (textoLower.startsWith("t ")) texto = `${prefixoPrincipal}totag ${texto.slice(2)}`;
         }
 
-        if (!prefixoUsado && texto.trim()) {
-            const { processContinuousMessage } = require("../utils/aiConversation");
-            const respondeuNoModoIA = await processContinuousMessage({
-                sock,
-                message: m,
-                chat,
-                sender: remetente,
-                sessionId: ctx.sessionId,
-                text: texto
-            });
-            if (respondeuNoModoIA) return;
+        // Preserve all explicit commands, unprefixed shortcuts and group permissions.
+        const naturalToken = texto.trim().toLowerCase().split(/\s+/)[0];
+        const naturalCommand = mensagemEhComandoPrefixado || atalhoSemPrefixo ||
+            isPrefixCommand(texto, todosPrefixos) || naturalToken === "prefixo" ||
+            (ctx.isGroup && security.getNoPrefixList(chat).includes(naturalToken));
+        if (!botOff && !naturalCommand && !mensagemInterna && texto.trim()) {
+            let naturalAllowed = true;
+            if (!ctx.isGroup && !ctx.isOwner) {
+                try { naturalAllowed = require("../database/securityGroups").getAntiPvLevel() === 0; }
+                catch (_) { naturalAllowed = false; }
+            }
+            if (naturalAllowed) {
+                const { processNaturalMessage } = require("../utils/aiNaturalConversation");
+                const responded = await processNaturalMessage({...ctx, text: texto,
+                    isCommand: naturalCommand, isInternal: mensagemInterna});
+                if (responded) return;
+            }
         }
 
         if (!prefixoUsado && texto.trim().toLowerCase() !== "prefixo") await applyAutomaticReplies(ctx, texto);
