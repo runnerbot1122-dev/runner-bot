@@ -2,107 +2,58 @@ const { askWithFallback } = require("./aiProviders");
 const replyNYX = require("./replyNYX");
 const { store, buildSystemPrompt } = require("./aiPersonality");
 const { getBotName } = require("./botNameStore");
+const { scopeFor, memory, TTL } = require("./aiMemory");
 
-const histories = new Map();
 const modes = new Map();
-const TTL = 10 * 60 * 1000;
-const MAX_MESSAGES = 6;
-
-function conversationKey(chat, sender, provider) {
-    return `${chat}:${sender}:${provider}`;
-}
-
-function modeKey(chat, sender) {
-    return `${chat}:${sender}`;
-}
-
-function getMode(chat, sender) {
-    const value = modes.get(modeKey(chat, sender));
-    if (!value || value.expiresAt <= Date.now()) {
-        modes.delete(modeKey(chat, sender));
-        return null;
-    }
+function getMode(ctx) {
+    const {key}=scopeFor(ctx), value=modes.get(key);
+    if(!value||value.expiresAt<=Date.now()){modes.delete(key);return null;}
     return value;
 }
-
-function setMode(chat, sender, provider = "gemini") {
-    modes.set(modeKey(chat, sender), { provider, enabledAt: Date.now(), expiresAt: Date.now() + TTL });
-    return modes.get(modeKey(chat, sender));
+function setMode(ctx, provider="gemini") {
+    const {key}=scopeFor(ctx);
+    for(const [k,value] of modes)if(value.expiresAt<=Date.now())modes.delete(k);
+    if(modes.size>=1000&&!modes.has(key))throw Error("Mode capacity exceeded");
+    const value={provider,enabledAt:Date.now(),expiresAt:Date.now()+TTL};
+    modes.set(key,value);return value;
 }
-
-function clearMode(chat, sender) {
-    modes.delete(modeKey(chat, sender));
-    clearHistory(chat, sender);
+function clearMode(ctx){modes.delete(scopeFor(ctx).key);clearHistory(ctx);}
+function clearHistory(ctx){memory.clear(scopeFor(ctx));}
+function getHistoryInfo(ctx){return memory.info(scopeFor(ctx));}
+function setPersistentMemory(ctx, enabled){
+    const scope=scopeFor(ctx);
+    if(!scope.privateChat)throw Error("Private chat required");
+    if(enabled)memory.enable(scope);else memory.disable(scope);
 }
-
-function clearHistory(chat, sender, provider = null) {
-    const prefix = `${chat}:${sender}:`;
-    let removed = 0;
-    for (const key of histories.keys()) {
-        if (key.startsWith(prefix) && (!provider || key === `${prefix}${provider}`)) {
-            histories.delete(key);
-            removed++;
-        }
-    }
-    return removed;
+async function askConversation({chat,sender,sessionId,sock,provider,text,fallback=[]}){
+    const scope=scopeFor({chat,sender,sessionId,sock});
+    const task=memory.begin(scope);
+    try{
+        const messages=[
+            {role:"system",content:buildSystemPrompt(store.get(chat,sender),getBotName())},
+            ...task.history.map(({role,content})=>({role,content})),
+            {role:"user",content:text}
+        ];
+        const result=await askWithFallback(provider,messages,fallback);
+        memory.complete(task,text,result.text);
+        return result;
+    } finally {memory.abort(task);}
 }
-
-function getHistoryInfo(chat, sender, provider = null) {
-    const prefix = `${chat}:${sender}:`;
-    let messages = 0;
-    const providers = [];
-    for (const [key, history] of histories.entries()) {
-        if (key.startsWith(prefix) && (!provider || key === `${prefix}${provider}`)) {
-            messages += history.length;
-            providers.push(key.slice(prefix.length));
-        }
-    }
-    return { messages, providers: [...new Set(providers)] };
-}
-
-function resetExpired(history) {
-    if (!history?.length) return [];
-    const last = history[history.length - 1];
-    return Date.now() - last.timestamp > TTL ? [] : history;
-}
-
-async function askConversation({ chat, sender, provider, text, fallback = [] }) {
-    const historyKey = conversationKey(chat, sender, provider);
-    let history = resetExpired(histories.get(historyKey) || []);
-    const messages = [
-        { role: "system", content: buildSystemPrompt(store.get(chat, sender), getBotName()) },
-        ...history.map((item) => ({ role: item.role, content: item.text })),
-        { role: "user", content: text }
-    ];
-    const result = await askWithFallback(provider, messages, fallback);
-    history.push({ role: "user", text, timestamp: Date.now() });
-    history.push({ role: "assistant", text: result.text, timestamp: Date.now() });
-    histories.set(historyKey, history.slice(-MAX_MESSAGES));
-    return result;
-}
-
-async function processContinuousMessage({ sock, message, chat, sender, text }) {
-    const active = getMode(chat, sender);
-    if (!active || !String(text || "").trim()) return false;
-    try {
-        const result = await askConversation({
-            chat,
-            sender,
-            provider: active.provider,
-            text: String(text).trim(),
-            fallback: ["openrouter", "nvidia"]
-        });
-        await replyNYX({ sock, chat, message, sender }, result.text, "bot");
-    } catch (error) {
-        console.error(`[IA:modoia:${active.provider}]`, error.message);
-        const messageText = error.code === "rate_limit"
-            ? "❌ O limite temporário da IA foi atingido. Tente novamente mais tarde."
-            : error.code === "not_configured"
-                ? "❌ Nenhuma chave de IA está configurada para o modo contínuo."
-                : "❌ A IA não conseguiu responder agora.";
-        await replyNYX({ sock, chat, message, sender }, messageText, "bot");
+async function processContinuousMessage(ctx) {
+    const {sock,message,chat,sender,text}=ctx;
+    const active=getMode(ctx);
+    if(!active||!String(text||"").trim())return false;
+    try{
+        const result=await askConversation({...ctx,provider:active.provider,text:String(text).trim(),fallback:["openrouter","nvidia"]});
+        await replyNYX({sock,chat,message,sender},result.text,"bot");
+    }catch(error){
+        console.error("[IA:modoia]",error.code||"internal_error");
+        const messageText=error.code==="busy"?"⏳ Já estou respondendo sua mensagem anterior.":
+            error.code==="rate_limit"?"❌ Limite temporário da IA atingido.":
+            error.code==="not_configured"?"❌ Nenhuma chave de IA configurada.":
+            "❌ A IA não conseguiu responder agora.";
+        await replyNYX({sock,chat,message,sender},messageText,"bot");
     }
     return true;
 }
-
-module.exports = { askConversation, getMode, setMode, clearMode, clearHistory, getHistoryInfo, processContinuousMessage, TTL };
+module.exports={askConversation,getMode,setMode,clearMode,clearHistory,getHistoryInfo,setPersistentMemory,processContinuousMessage,TTL};
