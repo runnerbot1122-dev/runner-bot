@@ -12,6 +12,16 @@ const security = require("../database/securityGroups");
 const rentals = require("../database/rentals");
 const replyNYX = require("../utils/replyNYX");
 
+
+// These commands parse textual subcommands themselves.
+const RAW_AI_ARGS = new Set(["modoia", "memoriaia", "chatbot", "gemini", "ia", "deepseek", "gpt", "claude", "cloude"]);
+function normalizeCommandArguments(ctx) {
+    if (RAW_AI_ARGS.has(ctx.command) || ctx.aiToolCall === true || !ctx.args?.length) return;
+    const arg0=String(ctx.args[0]).toLowerCase();
+    if (["on","ativar","ligar","enable"].includes(arg0)) ctx.args[0]="1";
+    else if (["off","desativar","desligar","disable"].includes(arg0)) ctx.args[0]="0";
+}
+
 async function executarComando(ctx){
     const cmd = comandos.get(ctx.command);
 
@@ -231,15 +241,7 @@ async function executarComando(ctx){
             }
         }
         
-        // 🛠️ TRADUTOR GLOBAL: Padroniza on/off para 1/0
-        if (ctx.args && ctx.args.length > 0) {
-            const arg0 = String(ctx.args[0]).toLowerCase();
-            if (["on", "ativar", "ligar", "enable"].includes(arg0)) {
-                ctx.args[0] = "1";
-            } else if (["off", "desativar", "desligar", "disable"].includes(arg0)) {
-                ctx.args[0] = "0";
-            }
-        }
+        normalizeCommandArguments(ctx);
 
         await cmd.execute(ctx);
 
@@ -277,6 +279,7 @@ async function executarComando(ctx){
             level: ctx.level,
             chat: ctx.chat
         });
+        return {status:"completed"};
 
     } catch(error) {
         try {
@@ -304,3 +307,4 @@ async function executarComando(ctx){
 }
 
 module.exports = executarComando;
+module.exports.normalizeCommandArguments = normalizeCommandArguments;
