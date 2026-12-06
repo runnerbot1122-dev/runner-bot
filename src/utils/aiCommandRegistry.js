@@ -1,6 +1,8 @@
 "use strict";
 const assert=require("node:assert/strict");
+const {TARGETS,allowed:developerAllowed}=require("./aiDeveloperInspector");
 const TOOLS=Object.freeze([
+    Object.freeze({name:"inspect_code",command:"devinspect",category:"owner",developer:true,description:"Inspeciona código local de um comando revisado, apenas quando o dono solicitar explicitamente leitura ou diagnóstico no privado. Não altera código.",schema:{type:"object",properties:{target:{type:"string",enum:Object.keys(TARGETS)}},required:["target"],additionalProperties:false}}),
     Object.freeze({name:"show_ai_menu",command:"menuia",category:"menu",description:"Envia o menu original das funções de inteligência artificial.",schema:{type:"object",properties:{},required:[],additionalProperties:false}}),
     Object.freeze({name:"show_bot_info",command:"botinfo",category:"owner",privateOnly:true,description:"Mostra as informações originais do bot no privado do dono.",schema:{type:"object",properties:{},required:[],additionalProperties:false}}),
     Object.freeze({name:"make_sticker",command:"fig",media:true,description:"Cria figurinha usando apenas imagem, vídeo ou áudio normal anexado ou citado nesta mensagem. Use somente quando solicitado; preserva som quando possível.",schema:{type:"object",properties:{},required:[],additionalProperties:false}}),
@@ -13,6 +15,10 @@ function fail(code){return Object.assign(Error(code),{code});}
 function plain(value){return value!==null&&typeof value==="object"&&[Object.prototype,null].includes(Object.getPrototypeOf(value));}
 function validate(tool,args){
     if(!plain(args))throw fail("invalid_arguments");
+    if(tool.name==="inspect_code"){
+        if(Object.keys(args).length!==1||!Object.hasOwn(args,"target")||typeof args.target!=="string"||!Object.hasOwn(TARGETS,args.target))throw fail("invalid_arguments");
+        return [args.target];
+    }
     if(tool.name==="choose_option"){
         if(Object.keys(args).length!==1||!Object.hasOwn(args,"options")||!Array.isArray(args.options)||args.options.length<2||args.options.length>10||
             args.options.some(s=>typeof s!=="string"||!s.trim()||s.length>80||/[\u0000-\u001f\u007f]/.test(s)))throw fail("invalid_arguments");
@@ -61,6 +67,7 @@ function createRegistry({loader,runCommand}){
     assert.equal(typeof loader?.get,"function");
     assert.equal(typeof runCommand,"function");
     function available(tool,ctx){
+        if(tool.developer&&!developerAllowed(ctx))return false;
         if(tool.privateOnly && (ctx.isGroup || !/^[0-9]+@(s\.whatsapp\.net|lid)$/.test(ctx.chat)))return false;
         if(tool.media && !hasStickerMedia(ctx))return false;
         const command=loader.get(tool.command);
