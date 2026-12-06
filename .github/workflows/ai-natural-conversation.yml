@@ -1,0 +1,35 @@
+name: AI Natural Conversation Engine
+on:
+  push:
+    branches: [feat/ai-natural-conversation]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '20'
+      - name: Validate syntax
+        run: |
+          for file in src/utils/aiChatbot.js src/utils/aiNaturalConversation.js src/commands/ia/chatbot.js src/commands/ia/modoia.js src/core/handler.js; do
+            node --check "$file"
+          done
+      - run: npm ci --no-audit --no-fund
+      - name: Prepare isolated test storage and media tools
+        run: |
+          mkdir -p src/database/storage src/sessions
+          for file in groups.json scheduledTasks.json users.json; do
+            test -e "src/database/storage/$file" || printf '{}\n' > "src/database/storage/$file"
+          done
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+      - run: npm test
