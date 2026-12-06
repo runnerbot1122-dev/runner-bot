@@ -10,6 +10,8 @@ function directCall(text,botName){
     }
     value=value.replace(/^@\d{5,20}[\s,:!-]+/,"");
     if(/^(?:faz|faça|cria|crie|transforma|transforme)\s+(?:(?:uma|essa|esta|esse|este|a)\s+)?(?:figurinha|sticker)(?:\s+(?:a[ií]|pfv|por favor|pra mim))*[.!?]*$/iu.test(value))return {name:"make_sticker",arguments:{}};
+    const github=/^(?:mostra|mostre|consulta|consulte|lista|liste|verifica|verifique)\s+(?:(?:o|os|as|a)\s+)?(?:github|repositório|repositorio|branches|commits|ci|github actions)(?:\s+(?:do bot|do github|a[ií]|pfv|por favor))*[.!?]*$/iu.exec(value);
+    if(github){const key=github[0].match(/github actions|branches|commits|\bci\b|repositório|repositorio|github/iu)[0].toLowerCase();return {name:"query_github",arguments:{view:["branches","commits","ci"].includes(key)?key:key==="github actions"?"ci":"repo"}};}
     const check=/^(?:verifica|verifique|checa|cheque|testa|teste|valida|valide)\s+(?:a\s+)?sintaxe\s+(?:(?:do|de)\s+)?(?:comando\s+)?(ping|menuia|menu|fig)(?:\s+(?:a[ií]|pfv|por favor))*[.!?]*$/iu.exec(value);
     if(check)return {name:"check_code_syntax",arguments:{target:check[1].toLowerCase()}};
     const inspect=/^(?:analisa|analise|inspeciona|inspecione|mostra|mostre|leia|lê)\s+(?:o\s+)?(?:código|codigo|código-fonte|arquivo)\s+(?:(?:do|de)\s+)?(?:comando\s+)?(ping|menuia|menu|fig)(?:\s+(?:a[ií]|pfv|por favor))*[.!?]*$/iu.exec(value);
