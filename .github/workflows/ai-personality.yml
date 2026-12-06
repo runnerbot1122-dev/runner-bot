@@ -1,0 +1,33 @@
+name: AI Personality Engine
+on:
+  push:
+    branches: [feat/ai-personality-engine]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '20'
+      - name: Validate personality engine
+        run: |
+          node --check src/utils/aiConversation.js
+          node --check src/commands/ia/conversa.js
+          node --check src/commands/ia/modoia.js
+          node --test tests/ai-personality.test.js
+      - run: npm ci --no-audit --no-fund
+      - name: Prepare isolated test storage and media tools
+        run: |
+          mkdir -p src/database/storage src/sessions
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+      - run: npm test
