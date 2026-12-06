@@ -10,6 +10,8 @@ function directCall(text,botName){
     }
     value=value.replace(/^@\d{5,20}[\s,:!-]+/,"");
     if(/^(?:faz|faça|cria|crie|transforma|transforme)\s+(?:(?:uma|essa|esta|esse|este|a)\s+)?(?:figurinha|sticker)(?:\s+(?:a[ií]|pfv|por favor|pra mim))*[.!?]*$/iu.test(value))return {name:"make_sticker",arguments:{}};
+    const inspect=/^(?:analisa|analise|inspeciona|inspecione|mostra|mostre|leia|lê)\s+(?:o\s+)?(?:código|codigo|código-fonte|arquivo)\s+(?:(?:do|de)\s+)?(?:comando\s+)?(ping|menuia|menu|fig)(?:\s+(?:a[ií]|pfv|por favor))*[.!?]*$/iu.exec(value);
+    if(inspect)return {name:"inspect_code",arguments:{target:inspect[1].toLowerCase()}};
     const match=/^(?:por favor[, ]+)?(?:execut(?:e|a|ar)|rod(?:e|a|ar)|mand(?:e|a)|mostr(?:e|a)|abr(?:e|a))\s+(?:(?:o|teu|seu)\s+)?(?:comando\s+)?(?:[0-9!/.$#])?(ping|menuia|menu|help|dado|botinfo|fig|sticker)(?:\s+(?:atual|a[ií]|pfv|por favor|pra mim))*[.!?]*$/iu.exec(value);
     if(!match)return null;
     const names={ping:"bot_ping",menu:"show_menu",help:"show_menu",dado:"roll_dice",menuia:"show_ai_menu",botinfo:"show_bot_info",fig:"make_sticker",sticker:"make_sticker"};
@@ -20,6 +22,7 @@ function buildGeminiTools(declarations){
     return declarations.map(({name,description,parameters})=>{
         const p={type:"OBJECT",properties:{}};
         for(const [key,value] of Object.entries(parameters.properties||{})){
+            if(value.type==="string"&&Array.isArray(value.enum))p.properties[key]={type:"STRING",enum:value.enum};
             if(value.type==="array")p.properties[key]={type:"ARRAY",items:{type:"STRING"},description:"Lista de opções informadas pelo usuário."};
         }
         if(parameters.required?.length)p.required=parameters.required;
