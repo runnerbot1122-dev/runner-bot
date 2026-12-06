@@ -1,5 +1,7 @@
 const { askWithFallback } = require("./aiProviders");
 const replyNYX = require("./replyNYX");
+const { store, buildSystemPrompt } = require("./aiPersonality");
+const { getBotName } = require("./botNameStore");
 
 const histories = new Map();
 const modes = new Map();
@@ -64,11 +66,11 @@ function resetExpired(history) {
     return Date.now() - last.timestamp > TTL ? [] : history;
 }
 
-async function askConversation({ chat, sender, provider, text, system, fallback = [] }) {
+async function askConversation({ chat, sender, provider, text, fallback = [] }) {
     const historyKey = conversationKey(chat, sender, provider);
     let history = resetExpired(histories.get(historyKey) || []);
     const messages = [
-        { role: "system", content: system || "Você é uma assistente virtual. Responda em português brasileiro, de forma clara e direta." },
+        { role: "system", content: buildSystemPrompt(store.get(chat, sender), getBotName()) },
         ...history.map((item) => ({ role: item.role, content: item.text })),
         { role: "user", content: text }
     ];
@@ -88,8 +90,7 @@ async function processContinuousMessage({ sock, message, chat, sender, text }) {
             sender,
             provider: active.provider,
             text: String(text).trim(),
-            fallback: ["openrouter", "nvidia"],
-            system: "Você é a assistente virtual do Runner Bot. Responda em português brasileiro, de forma clara, amigável e direta."
+            fallback: ["openrouter", "nvidia"]
         });
         await replyNYX({ sock, chat, message, sender }, result.text, "bot");
     } catch (error) {
