@@ -16,17 +16,20 @@ async function executarFigurinha(ctx, { circle = false } = {}) {
         if (!resultado.ok) {
             const erro = resultado.erro || "Não consegui fazer a figurinha. Tente de novo.";
             if (/Marque uma imagem, um vídeo, um áudio ou uma figurinha/i.test(erro)) {
-                return replyNYX(ctx,
+                await replyNYX(ctx,
                     `╔═━✰『 ᴇʀʀᴏ 』═━✰\n\n║╎⊹ ࣪ ˖ 🖼️ ▸ Responda a uma imagem, vídeo, áudio ou figurinha com *${ctx.prefix}fig*.\n║╎⊹ ࣪ ˖ ⏱️ ▸ Vídeos: até 30 segundos.\n\n╚═━═━═━═━ ᴅᴇᴠ ᴇᴢ ━═━═━═━✰`,
                     "bot");
+                return {ok:false};
             }
-            return replyNYX(ctx, `❌ ${erro}`, "bot");
+            await replyNYX(ctx, `❌ ${erro}`, "bot");
+            return {ok:false};
         }
 
         return resultado;
     } catch (erro) {
         console.error("[FIG-SOM] Falha no comando:", erro.message);
-        return replyNYX(ctx, "❌ O sistema de figurinha não conseguiu iniciar. Verifique as dependências e tente novamente.", "bot");
+        await replyNYX(ctx, "❌ O sistema de figurinha não conseguiu iniciar. Verifique as dependências e tente novamente.", "bot");
+        return {ok:false};
     }
 }
 
