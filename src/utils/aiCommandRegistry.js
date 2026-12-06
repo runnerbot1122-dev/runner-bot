@@ -1,6 +1,7 @@
 "use strict";
 const assert=require("node:assert/strict");
 const TOOLS=Object.freeze([
+    Object.freeze({name:"show_menu",command:"menu",category:"menu",description:"Envia o menu principal original do bot quando o dono pedir para abrir ou mostrar o menu.",schema:{type:"object",properties:{},required:[],additionalProperties:false}}),
     Object.freeze({name:"roll_dice",command:"dado",description:"Lança um dado virtual de seis faces para uma brincadeira.",schema:{type:"object",properties:{},required:[],additionalProperties:false}}),
     Object.freeze({name:"choose_option",command:"sorte",description:"Escolhe aleatoriamente uma opção de uma lista informada pelo usuário, sem dinheiro ou apostas.",schema:{type:"object",properties:{options:{type:"array",items:{type:"string",minLength:1,maxLength:80},minItems:2,maxItems:10}},required:["options"],additionalProperties:false}}),
     Object.freeze({name:"bot_ping",command:"ping",description:"Executa o comando de teste de resposta do bot; não é um teste de saúde da infraestrutura.",schema:{type:"object",properties:{},required:[],additionalProperties:false}})
@@ -22,7 +23,7 @@ function createRegistry({loader,runCommand}){
     assert.equal(typeof runCommand,"function");
     function available(tool){
         const command=loader.get(tool.command);
-        return command?.category==="member"&&typeof command.execute==="function";
+        return command?.category===(tool.category||"member")&&typeof command.execute==="function";
     }
     return {
         list(ctx){
