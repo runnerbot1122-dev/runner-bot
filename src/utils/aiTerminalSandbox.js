@@ -20,14 +20,14 @@ function checkSyntax(file,cwd){
         });
     });
 }
-async function runCheck(ctx,target){
+async function runCheck(ctx,target,options={}){
     if(!allowed(ctx))throw fail("forbidden");
     if(typeof target!=="string"||!Object.hasOwn(TARGETS,target))throw fail("unknown_target");
     if(active>=2)throw fail("busy");
     active++;
     let cwd;
     try{
-        const report=await inspect(ctx,target);
+        const report=await inspect(ctx,target,options);
         cwd=await fs.mkdtemp(path.join(os.tmpdir(),"bot-check-"));
         const file=path.join(cwd,"source.cjs");
         await fs.writeFile(file,report.source,{flag:"wx",mode:0o600});
