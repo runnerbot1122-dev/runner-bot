@@ -24,7 +24,7 @@ function createSettingsStore(file=path.join(__dirname,"../sessions/.ai-chatbot.j
             data=JSON.parse(fs.readFileSync(file,"utf8"));
         }catch(e){if(e.code==="ENOENT")return {};throw e;}
         if(!data||typeof data!=="object"||Array.isArray(data)||Object.keys(data).length>max||
-            !Object.entries(data).every(([k,v])=>/^[0-9a-f]{64}$/.test(k)&&v&&MODES.includes(v.mode)&&STICKERS.includes(v.sticker)))throw Error("Invalid chatbot settings");
+            !Object.entries(data).every(([k,v])=>/^[0-9a-f]{64}$/.test(k)&&v&&MODES.includes(v.mode)&&STICKERS.includes(v.sticker)&&typeof v.explicit==="boolean")))throw Error("Invalid chatbot settings");
         return data;
     }
     function write(data){
@@ -41,14 +41,15 @@ function createSettingsStore(file=path.join(__dirname,"../sessions/.ai-chatbot.j
         }
     }
     return {
-        get(ctx){const value=read()[chatKey(ctx)];return value?{...value,explicit:true}:{...DEFAULT};},
+        get(ctx){const value=read()[chatKey(ctx)];return value?{...value}:{...DEFAULT};},
         set(ctx,patch){
             if(ctx.isOwner!==true)throw Error("Owner required");
             const key=chatKey(ctx),data=read();
             const next={mode:data[key]?.mode||DEFAULT.mode,sticker:data[key]?.sticker||DEFAULT.sticker,...patch};
-            if(Object.keys(next).some(k=>!["mode","sticker"].includes(k))||!MODES.includes(next.mode)||!STICKERS.includes(next.sticker))throw Error("Invalid chatbot settings");
+            if(Object.keys(patch).some(k=>!["mode","sticker"].includes(k))||!MODES.includes(next.mode)||!STICKERS.includes(next.sticker))throw Error("Invalid chatbot settings");
             if(!data[key]&&Object.keys(data).length>=max)throw Error("Chatbot settings capacity exceeded");
-            data[key]=next;write(data);return {...next,explicit:true};
+            next.explicit=Object.hasOwn(patch,"mode")||data[key]?.explicit===true;
+            data[key]=next;write(data);return {...next};
         }
     };
 }
