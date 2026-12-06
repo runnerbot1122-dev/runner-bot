@@ -10,6 +10,8 @@ function directCall(text,botName){
     }
     value=value.replace(/^@\d{5,20}[\s,:!-]+/,"");
     if(/^(?:faz|faça|cria|crie|transforma|transforme)\s+(?:(?:uma|essa|esta|esse|este|a)\s+)?(?:figurinha|sticker)(?:\s+(?:a[ií]|pfv|por favor|pra mim))*[.!?]*$/iu.test(value))return {name:"make_sticker",arguments:{}};
+    const hosting=/^(?:mostra|mostre|consulta|consulte|verifica|verifique|checa|cheque)\s+(?:(?:o|a|os)\s+)?(status da hospedagem|status do servidor|uptime|recursos|consumo de memória|consumo de cpu|versão em execução|versão do node)(?:\s+(?:do bot|a[ií]|pfv|por favor))*[.!?]*$/iu.exec(value);
+    if(hosting){const key=hosting[1].toLowerCase();return {name:"query_hosting",arguments:{view:key.startsWith("versão")?"version":key==="recursos"||key.startsWith("consumo")?"resources":"status"}};}
     const github=/^(?:mostra|mostre|consulta|consulte|lista|liste|verifica|verifique)\s+(?:(?:o|os|as|a)\s+)?(?:github|repositório|repositorio|branches|commits|ci|github actions)(?:\s+(?:do bot|do github|a[ií]|pfv|por favor))*[.!?]*$/iu.exec(value);
     if(github){const key=github[0].match(/github actions|branches|commits|\bci\b|repositório|repositorio|github/iu)[0].toLowerCase();return {name:"query_github",arguments:{view:["branches","commits","ci"].includes(key)?key:key==="github actions"?"ci":"repo"}};}
     const check=/^(?:verifica|verifique|checa|cheque|testa|teste|valida|valide)\s+(?:a\s+)?sintaxe\s+(?:(?:do|de)\s+)?(?:comando\s+)?(ping|menuia|menu|fig)(?:\s+(?:a[ií]|pfv|por favor))*[.!?]*$/iu.exec(value);
