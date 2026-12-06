@@ -20,7 +20,8 @@ async function sendSticker(ctx,style){
 }
 async function answer(ctx,provider){
     try{
-        const result=await askConversation({...ctx,provider,text:String(ctx.text).trim().slice(0,4000),fallback:["openrouter","nvidia"]});
+        const result=await askConversation({...ctx,provider,text:String(ctx.text).trim().slice(0,4000),fallback:["openrouter","nvidia"],agentContext:ctx});
+        if(result.toolDelivered)return;
         // Natural messages retain ordinary typography and quote the actual user.
         await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
     }catch(error){
