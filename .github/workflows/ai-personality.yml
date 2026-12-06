@@ -26,6 +26,9 @@ jobs:
       - name: Prepare isolated test storage and media tools
         run: |
           mkdir -p src/database/storage src/sessions
+          for file in groups.json scheduledTasks.json users.json; do
+            test -e "src/database/storage/$file" || printf '{}\n' > "src/database/storage/$file"
+          done
           if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends ffmpeg
