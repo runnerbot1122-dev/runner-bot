@@ -1,0 +1,37 @@
+"use strict";
+const { settings,allow,createRouter }=require("./aiChatbot");
+const { getMode,askConversation }=require("./aiConversation");
+const { getBotName }=require("./botNameStore");
+const cache=new Map();
+async function stickerBytes(style){
+    if(!cache.has(style)){
+        const eyes=style==="silencio"
+            ? '<path d="M75 108h40m26 0h40" stroke="#382c25" stroke-width="9" stroke-linecap="round"/>'
+            : '<path d="M75 95l40 9m26 0 40-9" stroke="#382c25" stroke-width="9" stroke-linecap="round"/><ellipse cx="97" cy="117" rx="8" ry="10"/><ellipse cx="160" cy="117" rx="8" ry="10"/>';
+        const mouth=style==="silencio"?'<path d="M103 166h50" stroke="#382c25" stroke-width="9" stroke-linecap="round"/>':'<path d="M100 171q30 12 58-14" fill="none" stroke="#382c25" stroke-width="9" stroke-linecap="round"/>';
+        const svg='<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 256 256"><circle cx="128" cy="128" r="104" fill="#ffd462" stroke="#b98221" stroke-width="5"/>'+eyes+mouth+'</svg>';
+        const bytes=await require("sharp")(Buffer.from(svg)).webp({quality:80}).toBuffer();
+        cache.set(style,bytes);
+    }
+    return cache.get(style);
+}
+async function sendSticker(ctx,style){
+    await ctx.sock.sendMessage(ctx.chat,{sticker:await stickerBytes(style)},{quoted:ctx.message});
+}
+async function answer(ctx,provider){
+    try{
+        const result=await askConversation({...ctx,provider,text:String(ctx.text).trim().slice(0,4000),fallback:["openrouter","nvidia"]});
+        // Natural messages retain ordinary typography and quote the actual user.
+        await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
+    }catch(error){
+        console.error("[IA:chatbot]",error.code||"internal_error");
+        const text=error.code==="busy"?"Já tô respondendo sua mensagem anterior.":"Não consegui responder agr. Tenta de novo mais tarde.";
+        await ctx.sock.sendMessage(ctx.chat,{text},{quoted:ctx.message});
+    }
+}
+const route=createRouter({settings,allow,botName:getBotName,getMode,answer,sendSticker});
+async function processNaturalMessage(ctx){
+    try{return await route(ctx);}
+    catch(error){console.error("[IA:chatbot]",error.code||"internal_error");return false;}
+}
+module.exports={processNaturalMessage,stickerBytes};
