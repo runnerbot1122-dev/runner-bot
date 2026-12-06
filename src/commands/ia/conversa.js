@@ -1,5 +1,6 @@
 const replyNYX = require("../../utils/replyNYX");
 const { askConversation } = require("../../utils/aiConversation");
+const { getBotName } = require("../../utils/botNameStore");
 
 const CONFIG = {
     gemini: { label: "Gemini", fallback: ["openrouter", "nvidia"] },
@@ -22,10 +23,9 @@ async function executarConversa(ctx, provider, command) {
             sender: ctx.sender,
             provider,
             text,
-            fallback: config.fallback,
-            system: `Você é a assistente ${config.label} do Runner Bot. Responda em português brasileiro, com clareza, sem inventar recursos do bot e preferindo respostas curtas.`
+            fallback: config.fallback
         });
-        await replyNYX(ctx, `╔═━✰『 🤖 ${config.label.toUpperCase()} 』═━✰\n\n${result.text}\n\n╚═━═━═━═━ ᴅᴇᴠ ᴇᴢ ━═━✰`, "bot");
+        await replyNYX(ctx, `╔═━✰『 🤖 ${getBotName()} 』═━✰\n\n${result.text}\n\n╚═━═━═━═━ ᴅᴇᴠ ᴇᴢ ━═━✰`, "bot");
     } catch (error) {
         console.error(`[IA:${provider}]`, error.message);
         let message = "A IA está indisponível no momento.";
