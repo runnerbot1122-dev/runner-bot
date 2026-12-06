@@ -2,7 +2,9 @@
 const assert=require("node:assert/strict");
 const {TARGETS,allowed:developerAllowed}=require("./aiDeveloperInspector");
 const {VIEWS}=require("./aiGitHubClient");
+const {VIEWS:HOST_VIEWS}=require("./aiHostingStatus");
 const TOOLS=Object.freeze([
+    Object.freeze({name:"query_hosting",command:"devhost",category:"owner",developer:true,description:"Consulta diagnóstico local da hospedagem: status, resources (CPU acumulada e memória do processo), version. Somente leitura no privado do dono.",schema:{type:"object",properties:{view:{type:"string",enum:Object.keys(HOST_VIEWS)}},required:["view"],additionalProperties:false}}),
     Object.freeze({name:"query_github",command:"devgithub",category:"owner",developer:true,description:"Consulta metadados do repositório GitHub do bot: repo, branches, commits ou ci. Somente leitura, no privado do dono.",schema:{type:"object",properties:{view:{type:"string",enum:Object.keys(VIEWS)}},required:["view"],additionalProperties:false}}),
     Object.freeze({name:"check_code_syntax",command:"devcheck",category:"owner",developer:true,description:"Executa exclusivamente node --check em cópia temporária de um arquivo revisado, quando o dono pedir verificação de sintaxe. Não executa o código nem testes funcionais.",schema:{type:"object",properties:{target:{type:"string",enum:Object.keys(TARGETS)}},required:["target"],additionalProperties:false}}),
     Object.freeze({name:"inspect_code",command:"devinspect",category:"owner",developer:true,description:"Inspeciona código local de um comando revisado, apenas quando o dono solicitar explicitamente leitura ou diagnóstico no privado. Não altera código.",schema:{type:"object",properties:{target:{type:"string",enum:Object.keys(TARGETS)}},required:["target"],additionalProperties:false}}),
@@ -18,6 +20,10 @@ function fail(code){return Object.assign(Error(code),{code});}
 function plain(value){return value!==null&&typeof value==="object"&&[Object.prototype,null].includes(Object.getPrototypeOf(value));}
 function validate(tool,args){
     if(!plain(args))throw fail("invalid_arguments");
+    if(tool.name==="query_hosting"){
+        if(Object.keys(args).length!==1||!Object.hasOwn(args,"view")||typeof args.view!=="string"||!Object.hasOwn(HOST_VIEWS,args.view))throw fail("invalid_arguments");
+        return [args.view];
+    }
     if(tool.name==="query_github"){
         if(Object.keys(args).length!==1||!Object.hasOwn(args,"view")||typeof args.view!=="string"||!Object.hasOwn(VIEWS,args.view))throw fail("invalid_arguments");
         return [args.view];
