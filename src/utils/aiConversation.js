@@ -25,7 +25,7 @@ function setPersistentMemory(ctx, enabled){
     if(!scope.privateChat)throw Error("Private chat required");
     if(enabled)memory.enable(scope);else memory.disable(scope);
 }
-async function askConversation({chat,sender,sessionId,sock,provider,text,fallback=[]}){
+async function askConversation({chat,sender,sessionId,sock,provider,text,fallback=[],agentContext=null}){
     const scope=scopeFor({chat,sender,sessionId,sock});
     const task=memory.begin(scope);
     try{
@@ -34,7 +34,8 @@ async function askConversation({chat,sender,sessionId,sock,provider,text,fallbac
             ...task.history.map(({role,content})=>({role,content})),
             {role:"user",content:text}
         ];
-        const result=await askWithFallback(provider,messages,fallback);
+        const respond=()=>askWithFallback(provider,messages,fallback);
+        const result=agentContext ? await require("./aiFunctionCalling").runAgent({ctx:{...agentContext,text},messages,provider,fallback:respond}) : await respond();
         memory.complete(task,text,result.text);
         return result;
     } finally {memory.abort(task);}
