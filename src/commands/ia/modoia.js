@@ -1,5 +1,5 @@
 const replyNYX = require("../../utils/replyNYX");
-const { getMode, setMode, clearMode, clearHistory } = require("../../utils/aiConversation");
+const { getMode, setMode, clearMode } = require("../../utils/aiConversation");
 const { STYLES, normalizeStyle, store } = require("../../utils/aiPersonality");
 
 module.exports = {
@@ -12,15 +12,14 @@ module.exports = {
         try {
             if (style) {
                 store.set(ctx.chat, ctx.sender, style);
-                clearHistory(ctx.chat, ctx.sender);
                 return send("✅ Personalidade definida como *" + style + "*. Preferência individual salva. O modo contínuo não foi alterado.");
             }
             if (["off", "desligar", "desativar", "0"].includes(action)) {
-                clearMode(ctx.chat, ctx.sender);
+                clearMode(ctx);
                 return send("✅ Modo IA contínuo desativado. As mensagens normais não serão enviadas para a IA.");
             }
             if (["status", "info"].includes(action)) {
-                const active = getMode(ctx.chat, ctx.sender);
+                const active = getMode(ctx);
                 const selected = store.get(ctx.chat, ctx.sender);
                 return send("🧠 Personalidade: *" + selected + "*\n" +
                     (active ? "🟢 Modo contínuo ativo com *" + active.provider + "*." : "⚪ Modo contínuo desativado.") +
@@ -29,7 +28,7 @@ module.exports = {
             if (["on", "ligar", "ativar", "1", "gemini", "groq", "claude"].includes(action)) {
                 const provider = ["gemini", "groq", "claude"].includes(action) ? action : "gemini";
                 const selected = store.get(ctx.chat, ctx.sender);
-                setMode(ctx.chat, ctx.sender, provider);
+                setMode(ctx, provider);
                 return send("✅ Modo IA contínuo ativado com *" + provider + "*.\nPersonalidade: *" + selected + "*.\nAgora envie mensagens normais sem prefixo.\nUse " + ctx.prefix + "modoia off para desativar.");
             }
             return send("🧠 *PERSONALIDADES*\n" + Object.keys(STYLES).map(s => "• " + ctx.prefix + "modoia " + s).join("\n") +
