@@ -19,7 +19,8 @@ ${secao("ᴄᴏɴᴠᴇʀsᴀᴄ̧ᴀ̃ᴏ", [
     "modoia",
     "statusia",
     "limparia",
-    "memoriaia"
+    "memoriaia",
+    "chatbot"
 ])}
 
 ${secao("ɪᴍᴀɢᴇɴs", [
