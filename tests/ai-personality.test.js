@@ -50,3 +50,11 @@ test("invalid style, identity and corrupted storage are rejected without overwri
     assert.throws(() => store.set("c","s","frio"));
     assert.equal(fs.readFileSync(file,"utf8"), "{invalid");
 });
+
+test("default personality matches requested informal adaptive high-humor behavior", () => {
+    const prompt = buildSystemPrompt(undefined, "Bot");
+    for (const phrase of ["inteligente", "sarcástico", "debochado", "Humor alto", "linguagem informal", "gírias", "abreviações", "interlocutor", "suspenda o deboche"]) assert.ok(prompt.includes(phrase), phrase);
+    const professional = buildSystemPrompt("profissional", "Bot");
+    assert.match(professional, /técnico, preciso/);
+    assert.doesNotMatch(professional, /Humor alto/);
+});
