@@ -7,15 +7,15 @@ const ctx={chat:"123@g.us",sender:"123@s.whatsapp.net",prefix:"7",sock:{},isGrou
 const command={category:"member",execute(){}};
 function fixture(){
     const calls=[];
-    const loader=new Map([["dado",command],["sorte",command],["ping",command],["eval",{category:"owner",execute(){}}]]);
+    const loader=new Map([["menu",{category:"menu",execute(){}}],["dado",command],["sorte",command],["ping",command],["eval",{category:"owner",execute(){}}]]);
     const registry=createRegistry({loader,runCommand:async c=>{calls.push(c);return {status:"completed"};}});
     return {loader,registry,calls};
 }
 test("registry only advertises reviewed existing member commands to verified owner",()=>{
     const {registry,loader}=fixture();
-    assert.deepEqual(registry.list(ctx).map(x=>x.name),["roll_dice","choose_option","bot_ping"]);
+    assert.deepEqual(registry.list(ctx).map(x=>x.name),["show_menu","roll_dice","choose_option","bot_ping"]);
     assert.deepEqual(registry.list({...ctx,isOwner:false,isAdmin:true}),[]);
-    loader.delete("dado");loader.set("ping",{category:"owner",execute(){}});
+    loader.delete("dado");loader.delete("menu");loader.set("ping",{category:"owner",execute(){}});
     assert.deepEqual(registry.list(ctx).map(x=>x.name),["choose_option"]);
     const list=registry.list(ctx);list[0].parameters.required.length=0;
     assert.deepEqual(registry.list(ctx)[0].parameters.required,["options"]);
@@ -54,7 +54,7 @@ test("unknown command runner result never claims execution succeeded",async()=>{
 });
 test("real loader exposes reviewed commands and legacy translation preserves AI controls",()=>{
     const {getRegistry}=require("../src/utils/aiCommandRegistry");
-    assert.deepEqual(getRegistry().list(ctx).map(x=>x.name),["roll_dice","choose_option","bot_ping"]);
+    assert.deepEqual(getRegistry().list(ctx).map(x=>x.name),["show_menu","roll_dice","choose_option","bot_ping"]);
     for(const command of ["chatbot","modoia","memoriaia","ia","gpt"]){
         const c={command,args:["off"]};normalizeCommandArguments(c);assert.deepEqual(c.args,["off"]);
     }
