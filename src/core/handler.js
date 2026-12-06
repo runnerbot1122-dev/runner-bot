@@ -716,6 +716,7 @@ async function handler(sock, m, opcoes = {}) {
                 message: m,
                 chat,
                 sender: remetente,
+                sessionId: ctx.sessionId,
                 text: texto
             });
             if (respondeuNoModoIA) return;
