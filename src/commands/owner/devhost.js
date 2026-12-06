@@ -1,0 +1,11 @@
+"use strict";
+const {allowed}=require("../../utils/aiDeveloperInspector");
+const {VIEWS,snapshot,formatReport}=require("../../utils/aiHostingStatus");
+module.exports={name:"devhost",description:"Diagnóstico local da hospedagem no privado do dono",async execute(ctx){
+    if(!allowed(ctx)){await ctx.reply("Disponível somente no privado do dono.");return {ok:false};}
+    const view=ctx.args?.[0];
+    if(ctx.args?.length!==1||!Object.hasOwn(VIEWS,view)){await ctx.reply("Use "+ctx.prefix+"devhost status|resources|version");return {ok:false};}
+    let result;
+    try{result=snapshot(ctx,view);}catch{await ctx.reply("Diagnóstico indisponível.");return {ok:false};}
+    await ctx.reply(formatReport(result));return {ok:true};
+}};
