@@ -18,7 +18,8 @@ ${secao("ᴄᴏɴᴠᴇʀsᴀᴄ̧ᴀ̃ᴏ", [
     "claude",
     "modoia",
     "statusia",
-    "limparia"
+    "limparia",
+    "memoriaia"
 ])}
 
 ${secao("ɪᴍᴀɢᴇɴs", [
