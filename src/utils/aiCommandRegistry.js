@@ -40,7 +40,7 @@ function createRegistry({loader,runCommand}){
             if(!tool||!available(tool))throw fail("unknown_tool");
             const args=validate(tool,request.arguments);
             // Never merge model-supplied identity, destination or permissions into this context.
-            const commandCtx={...ctx,command:tool.command,args,text:ctx.prefix+tool.command+(args.length?" "+args.join(" "):""),customReactionSent:false,customReactionEmoji:null};
+            const commandCtx={...ctx,command:tool.command,args,aiToolCall:true,text:ctx.prefix+tool.command+(args.length?" "+args.join(" "):""),customReactionSent:false,customReactionEmoji:null};
             const result=await runCommand(commandCtx);
             return {tool:tool.name,status:result?.status==="completed"?"completed":"unconfirmed"};
         }
