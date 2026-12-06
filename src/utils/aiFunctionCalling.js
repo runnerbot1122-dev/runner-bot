@@ -10,6 +10,8 @@ function directCall(text,botName){
     }
     value=value.replace(/^@\d{5,20}[\s,:!-]+/,"");
     if(/^(?:faz|faça|cria|crie|transforma|transforme)\s+(?:(?:uma|essa|esta|esse|este|a)\s+)?(?:figurinha|sticker)(?:\s+(?:a[ií]|pfv|por favor|pra mim))*[.!?]*$/iu.test(value))return {name:"make_sticker",arguments:{}};
+    const check=/^(?:verifica|verifique|checa|cheque|testa|teste|valida|valide)\s+(?:a\s+)?sintaxe\s+(?:(?:do|de)\s+)?(?:comando\s+)?(ping|menuia|menu|fig)(?:\s+(?:a[ií]|pfv|por favor))*[.!?]*$/iu.exec(value);
+    if(check)return {name:"check_code_syntax",arguments:{target:check[1].toLowerCase()}};
     const inspect=/^(?:analisa|analise|inspeciona|inspecione|mostra|mostre|leia|lê)\s+(?:o\s+)?(?:código|codigo|código-fonte|arquivo)\s+(?:(?:do|de)\s+)?(?:comando\s+)?(ping|menuia|menu|fig)(?:\s+(?:a[ií]|pfv|por favor))*[.!?]*$/iu.exec(value);
     if(inspect)return {name:"inspect_code",arguments:{target:inspect[1].toLowerCase()}};
     const match=/^(?:por favor[, ]+)?(?:execut(?:e|a|ar)|rod(?:e|a|ar)|mand(?:e|a)|mostr(?:e|a)|abr(?:e|a))\s+(?:(?:o|teu|seu)\s+)?(?:comando\s+)?(?:[0-9!/.$#])?(ping|menuia|menu|help|dado|botinfo|fig|sticker)(?:\s+(?:atual|a[ií]|pfv|por favor|pra mim))*[.!?]*$/iu.exec(value);
