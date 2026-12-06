@@ -8,25 +8,47 @@ test("cleanText remove nulos, espaços e limita a saída", () => {
     assert.equal(cleanText(null), "");
 });
 
-test("modo contínuo expira e pode ser limpo por chat e usuário", () => {
-    const chat = "chat-teste";
-    const sender = "sender-teste";
-    setMode(chat, sender, "groq");
-    assert.equal(getMode(chat, sender).provider, "groq");
-    clearMode(chat, sender);
-    assert.equal(getMode(chat, sender), null);
+test("modo contínuo expira e pode ser limpo por chat, usuário e sessão", () => {
+    const ctx = {chat:"chat-teste@g.us", sender:"sender-teste@s.whatsapp.net", sessionId:"test-bot-1"};
+    const otherSession = {...ctx, sessionId:"test-bot-2"};
+    const otherUser = {...ctx, sender:"other-user@s.whatsapp.net"};
+    const otherChat = {...ctx, chat:"other-chat@g.us"};
+    const originalNow = Date.now;
+    let now = originalNow();
+    Date.now = () => now;
+    try {
+        setMode(ctx, "groq");
+        assert.equal(getMode(ctx).provider, "groq");
+        for (const other of [otherSession, otherUser, otherChat]) assert.equal(getMode(other), null);
+        now += 10 * 60 * 1000;
+        assert.equal(getMode(ctx), null);
+        setMode(ctx, "groq");
+        setMode(otherSession, "gemini");
+        clearMode(ctx);
+        assert.equal(getMode(ctx), null);
+        assert.equal(getMode(otherSession).provider, "gemini");
+    } finally {
+        clearMode(ctx);
+        clearMode(otherSession);
+        Date.now = originalNow;
+    }
 });
 
 test("limpeza do histórico não desativa o modo contínuo", () => {
-    const chat = "chat-historico";
-    const sender = "sender-historico";
-    setMode(chat, sender, "gemini");
-    assert.deepEqual(getHistoryInfo(chat, sender), { messages: 0, providers: [] });
-    assert.equal(clearHistory(chat, sender), 0);
-    assert.equal(getMode(chat, sender).provider, "gemini");
-    clearMode(chat, sender);
+    const ctx = {chat:"chat-historico@g.us", sender:"sender-historico@s.whatsapp.net", sessionId:"test-bot-1"};
+    setMode(ctx, "gemini");
+    try {
+        assert.deepEqual(getHistoryInfo(ctx), {messages:0, enabled:false});
+        clearHistory(ctx);
+        assert.deepEqual(getHistoryInfo(ctx), {messages:0, enabled:false});
+        assert.equal(getMode(ctx).provider, "gemini");
+    } finally { clearMode(ctx); }
 });
 
+test("modo contínuo recusa contexto sem sessão identificada", () => {
+    const ctx = {chat:"chat-teste@g.us", sender:"sender-teste@s.whatsapp.net"};
+    assert.throws(()=>setMode(ctx,"gemini"), /Invalid conversation identity/);
+});
 test("provedor sem chave retorna erro de configuração sem rede", async () => {
     const original = process.env.GROQ_API_KEY;
     delete process.env.GROQ_API_KEY;
