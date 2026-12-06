@@ -9,9 +9,10 @@ function directCall(text,botName){
         if(/^[\s,:!-]/.test(rest))value=rest.replace(/^[\s,:!-]+/,"");
     }
     value=value.replace(/^@\d{5,20}[\s,:!-]+/,"");
-    const match=/^(?:por favor[, ]+)?(?:execut(?:e|a|ar)|rod(?:e|a|ar)|mand(?:e|a)|mostr(?:e|a)|abr(?:e|a))\s+(?:(?:o|teu|seu)\s+)?(?:comando\s+)?(?:[0-9!/.$#])?(ping|menu|help|dado)(?:\s+(?:atual|a[ií]|pfv|por favor|pra mim))*[.!?]*$/iu.exec(value);
+    if(/^(?:faz|faça|cria|crie|transforma|transforme)\s+(?:(?:uma|essa|esta|esse|este|a)\s+)?(?:figurinha|sticker)(?:\s+(?:a[ií]|pfv|por favor|pra mim))*[.!?]*$/iu.test(value))return {name:"make_sticker",arguments:{}};
+    const match=/^(?:por favor[, ]+)?(?:execut(?:e|a|ar)|rod(?:e|a|ar)|mand(?:e|a)|mostr(?:e|a)|abr(?:e|a))\s+(?:(?:o|teu|seu)\s+)?(?:comando\s+)?(?:[0-9!/.$#])?(ping|menuia|menu|help|dado|botinfo|fig|sticker)(?:\s+(?:atual|a[ií]|pfv|por favor|pra mim))*[.!?]*$/iu.exec(value);
     if(!match)return null;
-    const names={ping:"bot_ping",menu:"show_menu",help:"show_menu",dado:"roll_dice"};
+    const names={ping:"bot_ping",menu:"show_menu",help:"show_menu",dado:"roll_dice",menuia:"show_ai_menu",botinfo:"show_bot_info",fig:"make_sticker",sticker:"make_sticker"};
     return {name:names[match[1].toLowerCase()],arguments:{}};
 }
 function buildGeminiTools(declarations){
@@ -69,6 +70,7 @@ function createAgent({registry,plan=geminiPlan,botName=getBotName}){
         if(!declarations.some(t=>t.name===request.name))return {text:"Esse comando não está disponível por conversa.",provider:"local"};
         try{
             const result=await registry.execute(ctx,request);
+            if(result.status==="handled_error")return {text:"O comando informou uma falha.",provider:"local",toolDelivered:true};
             return result.status==="completed"?{text:"Comando executado: "+result.tool,provider:"local",toolDelivered:true}:{text:"Não consegui confirmar a execução desse comando.",provider:"local"};
         }catch{return {text:"Não consegui confirmar a execução desse comando.",provider:"local"};}
     };
