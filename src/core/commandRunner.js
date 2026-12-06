@@ -243,7 +243,8 @@ async function executarComando(ctx){
         
         normalizeCommandArguments(ctx);
 
-        await cmd.execute(ctx);
+        const executionResult = await cmd.execute(ctx);
+        if (ctx.aiToolCall === true && executionResult?.ok === false) return {status:"handled_error"};
 
         // Registra apenas execuções concluídas sem erro para o painel ativadms.
         if (ctx.isGroup && ctx.isAdmin && !ctx.isOwner) {
