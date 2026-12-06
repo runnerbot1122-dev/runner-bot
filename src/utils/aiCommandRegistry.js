@@ -1,6 +1,9 @@
 "use strict";
 const assert=require("node:assert/strict");
 const TOOLS=Object.freeze([
+    Object.freeze({name:"show_ai_menu",command:"menuia",category:"menu",description:"Envia o menu original das funções de inteligência artificial.",schema:{type:"object",properties:{},required:[],additionalProperties:false}}),
+    Object.freeze({name:"show_bot_info",command:"botinfo",category:"owner",privateOnly:true,description:"Mostra as informações originais do bot no privado do dono.",schema:{type:"object",properties:{},required:[],additionalProperties:false}}),
+    Object.freeze({name:"make_sticker",command:"fig",media:true,description:"Cria figurinha usando apenas imagem, vídeo ou áudio normal anexado ou citado nesta mensagem. Use somente quando solicitado; preserva som quando possível.",schema:{type:"object",properties:{},required:[],additionalProperties:false}}),
     Object.freeze({name:"show_menu",command:"menu",category:"menu",description:"Envia o menu principal original do bot quando o dono pedir para abrir ou mostrar o menu.",schema:{type:"object",properties:{},required:[],additionalProperties:false}}),
     Object.freeze({name:"roll_dice",command:"dado",description:"Lança um dado virtual de seis faces para uma brincadeira.",schema:{type:"object",properties:{},required:[],additionalProperties:false}}),
     Object.freeze({name:"choose_option",command:"sorte",description:"Escolhe aleatoriamente uma opção de uma lista informada pelo usuário, sem dinheiro ou apostas.",schema:{type:"object",properties:{options:{type:"array",items:{type:"string",minLength:1,maxLength:80},minItems:2,maxItems:10}},required:["options"],additionalProperties:false}}),
@@ -18,17 +21,55 @@ function validate(tool,args){
     if(Object.keys(args).length)throw fail("invalid_arguments");
     return [];
 }
+
+// Never unwrap view-once or disappearing media for AI tools.
+function hasStickerMedia(ctx){
+    const msg=ctx?.message;
+    if(msg?.key?.remoteJid!==ctx.chat)return false;
+    const root=msg.message;
+    if(!plain(root))return false;
+    const kinds=["imageMessage","videoMessage","audioMessage"];
+    const allowed=["conversation","extendedTextMessage",...kinds];
+    const inspect=content=>{
+        if(!plain(content)||Object.keys(content).some(k=>!allowed.includes(k)&&k!=="messageContextInfo"))return false;
+        for(const kind of kinds){
+            const m=content[kind];
+            if(!m)continue;
+            if(m.viewOnce||m.contextInfo?.expiration||m.contextInfo?.ephemeralSettingTimestamp)return false;
+            const bytes=Number(m.fileLength);
+            if(!Number.isSafeInteger(bytes)||bytes<=0||bytes>10*1024*1024)return false;
+            if(kind!=="imageMessage"&&(!Number.isFinite(Number(m.seconds))||Number(m.seconds)<=0||Number(m.seconds)>30))return false;
+        }
+        return true;
+    };
+    if(!inspect(root))return false;
+    const infos=Object.values(root).map(m=>m?.contextInfo).filter(Boolean);
+    if(infos.some(i=>i.expiration||i.ephemeralSettingTimestamp))return false;
+    const quotes=infos.filter(i=>i.quotedMessage);
+    if(quotes.length>1)return false;
+    let quoted;
+    if(quotes.length){
+        const info=quotes[0];
+        if(!info.stanzaId||(info.remoteJid&&info.remoteJid!==ctx.chat)||!inspect(info.quotedMessage))return false;
+        quoted=info.quotedMessage;
+    }
+    // The legacy sticker implementation accepts current image/video and quoted image/video/audio.
+    return !!(root.imageMessage||root.videoMessage||quoted?.imageMessage||quoted?.videoMessage||quoted?.audioMessage);
+}
+
 function createRegistry({loader,runCommand}){
     assert.equal(typeof loader?.get,"function");
     assert.equal(typeof runCommand,"function");
-    function available(tool){
+    function available(tool,ctx){
+        if(tool.privateOnly && (ctx.isGroup || !/^[0-9]+@(s\\.whatsapp\\.net|lid)$/.test(ctx.chat)))return false;
+        if(tool.media && !hasStickerMedia(ctx))return false;
         const command=loader.get(tool.command);
         return command?.category===(tool.category||"member")&&typeof command.execute==="function";
     }
     return {
         list(ctx){
             if(ctx?.isOwner!==true)return [];
-            return TOOLS.filter(available).map(({name,description,schema})=>({name,description,parameters:structuredClone(schema)}));
+            return TOOLS.filter(tool=>available(tool,ctx)).map(({name,description,schema})=>({name,description,parameters:structuredClone(schema)}));
         },
         async execute(ctx,request){
             // Context must originate from the trusted message handler, never from model arguments.
@@ -38,12 +79,12 @@ function createRegistry({loader,runCommand}){
                !ctx.sock||ctx.isGroup!==ctx.chat.endsWith("@g.us"))throw fail("invalid_context");
             if(!plain(request)||Object.keys(request).length!==2||!Object.hasOwn(request,"name")||!Object.hasOwn(request,"arguments"))throw fail("invalid_request");
             const tool=TOOLS.find(t=>t.name===request.name);
-            if(!tool||!available(tool))throw fail("unknown_tool");
+            if(!tool||!available(tool,ctx))throw fail("unknown_tool");
             const args=validate(tool,request.arguments);
             // Never merge model-supplied identity, destination or permissions into this context.
             const commandCtx={...ctx,command:tool.command,args,aiToolCall:true,text:ctx.prefix+tool.command+(args.length?" "+args.join(" "):""),customReactionSent:false,customReactionEmoji:null};
             const result=await runCommand(commandCtx);
-            return {tool:tool.name,status:result?.status==="completed"?"completed":"unconfirmed"};
+            return {tool:tool.name,status:["completed","handled_error"].includes(result?.status)?result.status:"unconfirmed"};
         }
     };
 }
@@ -52,4 +93,4 @@ function getRegistry(){
     if(!singleton)singleton=createRegistry({loader:require("../core/loader"),runCommand:require("../core/commandRunner")});
     return singleton;
 }
-module.exports={createRegistry,getRegistry};
+module.exports={createRegistry,getRegistry,hasStickerMedia};
