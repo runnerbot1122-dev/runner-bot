@@ -270,3 +270,63 @@ test("reversible codec extension retains advanced poll fields across cloning, st
     assert.equal(Object.hasOwn(baileys.proto.Message.decode(r.bytes)[r.envelope],"hideParticipantName"),false);
     console.log("Reversible codec experiment retained fields after binary/JSON reconstruction and deep-cloning relay.");
 });
+
+test("development console sends an explicitly confirmed advanced poll through actual offline relay",{skip:!path},async()=>{
+    const {installCandidateCodec}=require("../src/utils/aiPollCodecCandidate");
+    const {createDevelopmentPollTransport}=require("../src/utils/aiPollDevelopmentTransport");
+    const {createConsoleRouter}=require("../src/utils/aiConsoleRouter");
+    const {createOfflineRelay}=require("./fixtures/ai-poll-relay-fixture");
+    const {root}=protobuf.parse(fs.readFileSync(path,"utf8"),{keepCase:true});
+    const independent=root.lookupType("proto.Message");
+    const fixture=await createOfflineRelay(baileys,{patchMessageBeforeSending:async m=>structuredClone(m)});
+    const socket=fixture.sock,chat=fixture.recipient;
+    socket.sendMessage=async()=>{throw Error("legacy_send_forbidden");};
+    const restore=installCandidateCodec(baileys,{offline:true});
+    let router,seq=0;
+    const ctx=(text,extra={})=>({text,chat,sender:chat,isOwner:true,isGroup:false,sessionId:"poll-dev-runtime",prefix:"7",sock:socket,message:{key:{id:String(++seq),remoteJid:chat,fromMe:false}},...extra});
+    const args={name:"Teste de compatibilidade",values:["Estável","Beta"],selectableCount:1,endDate:"2026-12-08T05:00:00.123Z",hideVoter:false,canAddOption:true};
+    try{
+        assert.throws(()=>createDevelopmentPollTransport({baileys,socket,chat,now}),/offline_only/);
+        const transport=createDevelopmentPollTransport({offline:true,baileys,socket,chat,now});
+        await assert.rejects(transport.preparePollDelivery(ctx("",{isOwner:false}),args),/forbidden/);
+        await assert.rejects(transport.preparePollDelivery(ctx("",{sock:{relayMessage:socket.relayMessage}}),args),/forbidden/);
+        router=createConsoleRouter({enabled:true,enableBridge:true,now,...transport});
+        await router.handle(ctx("7console wa on"));
+        const preview=await router.handle(ctx("\\ wa poll-advanced "+JSON.stringify(args)));
+        assert.match(preview.text,/confirmar envio/);
+        assert.match(preview.text,/"hideVoter": false/);
+        assert.match(preview.text,/"canAddOption": true/);
+        const id=/confirmar envio ([a-f0-9]{32})/.exec(preview.text)[1];
+        assert.equal(fixture.stanzas.length,0);
+        assert.equal(fixture.encrypted.length,0);
+        const response=await router.handle(ctx("confirmar envio "+id));
+        assert.match(response.text,/Envio submetido/);
+        assert.equal(fixture.stanzas.length,1);
+        assert.equal(fixture.stanzas[0].attrs.to,chat);
+        let copies=0,companions=0;
+        for(const packet of fixture.encrypted){
+            const data=packet.data,pad=data.at(-1);
+            assert.ok(pad>=1&&pad<=16&&data.subarray(-pad).every(x=>x===pad));
+            const decoded=independent.decode(data.subarray(0,-pad));
+            const inner=decoded.deviceSentMessage?.message||decoded;
+            const poll=inner.pollCreationMessageV3;
+            assert.ok(poll);
+            assert.equal(poll.name,args.name);
+            assert.deepEqual(poll.options.map(o=>o.optionName),args.values);
+            assert.equal(poll.selectableOptionsCount,1);
+            assert.equal(String(poll.endTime),String(Date.parse(args.endDate)));
+            assert.equal(poll.hideParticipantName,false);
+            assert.ok(Object.hasOwn(poll,"hideParticipantName"));
+            assert.equal(poll.allowAddOption,true);
+            copies++;
+            if(decoded.deviceSentMessage)companions++;
+        }
+        assert.ok(copies>companions&&companions>0);
+        await router.handle(ctx("confirmar envio "+id));
+        assert.equal(fixture.stanzas.length,1);
+        console.log("Development console + real relay + independently verified millisecond fields:",copies,"synthetic recipient copies; no live network.");
+    }finally{
+        if(router)await router.handle(ctx("7console close"));
+        restore();
+    }
+});
