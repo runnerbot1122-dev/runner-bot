@@ -1,0 +1,60 @@
+"use strict";
+const {allowed}=require("./aiDeveloperInspector");
+const {snapshot}=require("./aiHostingStatus");
+const {catalogFor,validateSelection}=require("./aiToolSelection");
+function normalize(s){return s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\s+/g," ").trim();}
+function hostingGoal(text,botName){
+    if(typeof text!=="string"||Buffer.byteLength(text)>300||/[\r\n\u0000-\u001f]/.test(text))return null;
+    let t=normalize(text).replace(/^(?:ei|oi|opa|e ai|fala)[ ,!:\-]+/,"");
+    const name=normalize(String(botName||""));
+    if(name&&t.startsWith(name)&&/^[ ,!:\-]/.test(t.slice(name.length)))t=t.slice(name.length).replace(/^[ ,!:\-]+/,"");
+    t=t.replace(/^@\d{5,20}[ ,!:\-]+/,"").replace(/[.!?]+$/,"").trim();
+    // Explicit read requests only; never interpret arbitrary prose as permission.
+    if(!/^(?:quero saber|queria saber|me (?:diz|diga|mostra|mostre|informa|informe)|(?:mostra|mostre|consulta|consulte|verifica|verifique|checa|cheque|qual|quanto|como esta|diagnostico|diagnosticar))\b/.test(t))return null;
+    if(/\b(?:nao|nunca|exemplo|hipotetico|simula|simule|reinic\w*|deslig\w*|alter\w*|apag\w*|delet\w*|instal\w*|execut\w*|publique|token|senha|credencial|segredo|chave)\b/.test(t)||/[;{}<>"\x60]/.test(t))return null;
+    if(!/\b(?:servidor|hospedagem|processo|bot|node|nodejs|node\.js|ram|heap|uptime)\b/.test(t))return null;
+    const ids=[];
+    if(/\b(?:memoria|ram|heap|recursos|cpu)\b/.test(t))ids.push("hosting_resources");
+    if(/\bversao\b/.test(t))ids.push("hosting_version");
+    if(/\b(?:uptime|status|tempo ligado|tempo de atividade)\b/.test(t))ids.push("hosting_status");
+    return ids.length?ids:null;
+}
+function createNaturalDiagnostics({registry,readHosting=snapshot,botName=()=>""}={}){
+    let active=0;
+    const busy=new Set();
+    return async function naturalDiagnostics(ctx){
+        const ids=hostingGoal(ctx?.text,botName());
+        if(!ids)return null;
+        const reply=text=>({text,provider:"local",diagnostic:true});
+        // The handler independently verifies the origin for this new path.
+        if(!allowed(ctx)||ctx.sender!==ctx.chat||ctx.naturalOwnerVerified!==true)return reply("As consultas de hospedagem ficam disponíveis no privado do dono.");
+        const key=JSON.stringify([ctx.sessionId,ctx.chat,ctx.sender]);
+        if(active>=2||busy.has(key))return reply("Já existe uma consulta de hospedagem em andamento.");
+        let steps;
+        try{steps=validateSelection({steps:ids},catalogFor(registry.list(ctx)));}
+        catch{return reply("Não consegui confirmar as ferramentas de hospedagem disponíveis. Nenhuma consulta realizada.");}
+        busy.add(key);active++;
+        const lines=["Consultei o processo do bot:"];
+        let completed=0;
+        try{
+            for(const s of steps){
+                try{
+                    if(!registry.list(ctx).some(d=>d.name===s.name))throw Error("unavailable");
+                    const view=s.arguments.view;
+                    const result=await readHosting(ctx,view);
+                    if(result?.view!==view||!Array.isArray(result.lines)||!result.lines.length||result.lines.length>10||result.lines.some(l=>typeof l!=="string"||l.length>300))throw Error("invalid_result");
+                    lines.push("",s.label+":",...result.lines);
+                    completed++;
+                }catch{
+                    lines.push("",s.label+": não consegui confirmar esta consulta.");
+                    break;
+                }
+            }
+            if(!completed)lines[0]="Não consegui obter os dados do processo.";
+            else if(completed!==steps.length)lines[0]="Consegui consultar parte dos dados do processo:";
+            if(ids.includes("hosting_resources")&&completed>0)lines.push("Para dizer se o consumo está alto, preciso do limite de memória da hospedagem e do histórico de uso.");
+            return reply(lines.join("\n"));
+        }finally{busy.delete(key);active--;}
+    };
+}
+module.exports={hostingGoal,createNaturalDiagnostics};
