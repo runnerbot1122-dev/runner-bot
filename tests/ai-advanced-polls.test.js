@@ -92,3 +92,45 @@ test("console blocks unsupported settings and supports a verified multiple-selec
         assert.equal(calls.length,1);
     }finally{await blocked.handle(ctx("7console close",{sock}));}
 });
+
+test("prepared poll transport cannot submit after its preflight deadline",async()=>{
+    let release,entered,sends=0;
+    const waiting=new Promise(r=>{release=r;});
+    const enteredPromise=new Promise(r=>{entered=r;});
+    const bridge=createBridge({enabled:true,now,sendTimeoutMs:50,verifyPoll:async()=>({supported:true}),
+        preparePollDelivery:async()=>{entered();await waiting;return async()=>{sends++;};}});
+    const p=bridge.propose(ctx(),request(full));
+    const c=ctx("confirmar envio "+p.id,{sock:{sendMessage:async()=>{throw Error("legacy send forbidden");}}});
+    const result=bridge.confirm(c,p.id);
+    await enteredPromise;
+    assert.equal((await result).status,"not_sent");
+    release();
+    await new Promise(r=>setImmediate(r));
+    assert.equal(sends,0);
+});
+test("prepared poll transport rechecks scope and proposal expiry before submission",async()=>{
+    for(const change of ["scope","expiry"]){
+        let clock=now(),sends=0;
+        const bridge=createBridge({enabled:true,now:()=>clock,verifyPoll:async()=>({supported:true}),
+            preparePollDelivery:async c=>{
+                if(change==="scope")c.sessionId="other";
+                else clock+=60001;
+                return async()=>{sends++;};
+            }});
+        const p=bridge.propose(ctx(),request(full));
+        const c=ctx("confirmar envio "+p.id,{sock:{sendMessage:async()=>{throw Error("legacy send forbidden");}}});
+        assert.equal((await bridge.confirm(c,p.id)).status,"not_sent");
+        assert.equal(sends,0);
+    }
+});
+test("prepared transport submits once and never falls back to a legacy send",async()=>{
+    let attempts=0,legacy=0;
+    const bridge=createBridge({enabled:true,now,verifyPoll:async()=>({supported:true}),
+        preparePollDelivery:async(c,p)=>{assert.deepEqual(p,full);return async()=>{attempts++;throw Error("uncertain");};}});
+    const p=bridge.propose(ctx(),request(full));
+    const c=ctx("confirmar envio "+p.id,{sock:{sendMessage:async()=>{legacy++;}}});
+    assert.equal((await bridge.confirm(c,p.id)).status,"unconfirmed");
+    await assert.rejects(bridge.confirm(c,p.id),/invalid_confirmation/);
+    assert.equal(attempts,1);
+    assert.equal(legacy,0);
+});
