@@ -42,17 +42,18 @@ function createNaturalDiagnostics({registry,readHosting=snapshot,botName=()=>""}
                 try{
                     if(!registry.list(ctx).some(d=>d.name===s.name))throw Error("unavailable");
                     const view=s.arguments.view;
-                    let result;
+                    let result,recovered=false;
                     try{result=await readHosting(ctx,view);}
                     catch(e){
                         // Only these explicit transient OS read errors justify one retry of a pure snapshot.
                         if(!["EAGAIN","EINTR"].includes(e?.code))throw e;
                         if(!allowed(ctx)||ctx.naturalOwnerVerified!==true||!registry.list(ctx).some(d=>d.name===s.name))throw Error("unavailable");
                         result=await readHosting(ctx,view);
-                        lines.push("",s.label+": consulta recuperada após falha temporária.");
+                        recovered=true;
                     }
                     if(result?.view!==view||!Array.isArray(result.lines)||!result.lines.length||result.lines.length>10||result.lines.some(l=>typeof l!=="string"||l.length>300))throw Error("invalid_result");
                     lines.push("",s.label+":",...result.lines);
+                    if(recovered)lines.push("consulta recuperada após falha temporária.");
                     if(view==="resources")lines.push(...interpretResources(result.evidence));
                     completed++;
                 }catch{
