@@ -27,7 +27,7 @@ function createProtocol({key,now=Date.now}={}){
         return JSON.parse(wire.payload);
     }
     function draftValid(d){
-        return d?.language==="javascript"&&typeof d.source==="string"&&d.source.trim()&&Buffer.byteLength(d.source)<=16384&&!d.source.includes("\0")&&Buffer.from(d.source,"utf8").toString("utf8")===d.source&&typeof d.hash==="string"&&HEX.test(d.hash)&&hash(d.source)===d.hash;
+        return ["javascript","python"].includes(d?.language)&&typeof d.source==="string"&&d.source.trim()&&Buffer.byteLength(d.source)<=16384&&!d.source.includes("\0")&&Buffer.from(d.source,"utf8").toString("utf8")===d.source&&typeof d.hash==="string"&&HEX.test(d.hash)&&hash(d.source)===d.hash;
     }
     function fresh(b){
         const time=now();
@@ -38,7 +38,7 @@ function createProtocol({key,now=Date.now}={}){
             if(!draftValid(draft))throw Error("invalid_draft");
             prune();if(pending.size>=MAX_PENDING)throw Error("busy");
             const id=crypto.randomBytes(16).toString("hex"),issuedAt=now(),expiresAt=issuedAt+MAX_AGE;
-            const body={version:1,id,issuedAt,expiresAt,language:"javascript",source:draft.source,hash:draft.hash};
+            const body={version:1,id,issuedAt,expiresAt,language:draft.language,source:draft.source,hash:draft.hash};
             const wire=seal("request",body);
             pending.set(id,{hash:draft.hash,expiresAt});
             return {id,wire};
