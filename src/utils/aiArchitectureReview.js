@@ -36,10 +36,11 @@ function analyzeDraft(name,source){
     if(!/\bexecute\s*(?::|\()/.test(source))warn("execute_unverified","execute");
     if(files.has(name))warn("existing_path","target");
     let references=0;
-    for(const match of source.matchAll(/\brequire\s*\(\s*(["'])([a-zA-Z0-9_@./-]{1,160})\1\s*\)/g)){
+    for(const match of source.matchAll(/\brequire\s*\(\s*(["'])([a-zA-Z0-9_@.:/-]{1,160})\1\s*\)/g)){
         if(++references>100){warn("reference_limit","require");break;}
         const ref=match[2];
-        if(ref.startsWith(".")){
+        if(ref.startsWith("/")||ref.includes(":")&&!isBuiltin(ref))warn("reference_unreviewed",ref);
+        else if(ref.startsWith(".")){
             const dest=path.posix.normalize(path.posix.join(path.posix.dirname(name),ref));
             if(![dest,dest+".js",dest+".cjs",dest+".json"].some(p=>files.has(p)))warn("internal_reference_unverified",ref);
             else warn("internal_reference_review",ref);
