@@ -41,6 +41,11 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
         return "Developer Console\nJavaScript: "+(s?.js?"on":"off")+"\nPython: "+(s?.py?"on":"off")+"\nTerminal: "+(s?.shell?"on":"off")+"\nWhatsApp: "+(s?.wa?"on":"off")+"\nWorker: "+(typeof runDraft==="function"?"configurado":"indisponível")+"\nRascunhos isolados; resultados visíveis nesta conversa.";
     }
     return Object.freeze({
+        async sweepExpired(){
+            if(busy)return false;
+            busy=true;
+            try{await sweep();return true;}finally{busy=false;}
+        },
         async handle(ctx){
             if(enabled!==true||!allowedOwnerChat(ctx)||typeof ctx.sessionId!=="string"||!ctx.sessionId||ctx.sessionId.length>128||typeof ctx.sender!=="string"||!ctx.sender||ctx.sender.length>128||typeof ctx.message.key.id!=="string"||!ctx.message.key.id||ctx.message.key.id.length>128)return {handled:false};
             const req=requestKind(ctx);
@@ -155,6 +160,9 @@ async function processConsoleMessage(ctx){
         let runDraft;
         try{runDraft=configuredWorker();}catch{/* Invalid worker configuration fails closed; shell remains available. */}
         router=createConsoleRouter({enabled:true,runDraft,consumeInactive:true,enableBridge:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true"});
+        // Cleanup idle workspaces even when no new console message arrives.
+        const timer=setInterval(()=>{router.sweepExpired().catch(()=>{});},30000);
+        timer.unref();
     }
     const r=await router.handle(ctx);
     if(!r.handled)return false;
