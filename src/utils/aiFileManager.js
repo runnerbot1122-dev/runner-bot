@@ -1,0 +1,40 @@
+"use strict";
+const crypto=require("node:crypto");
+const {createWorkspace}=require("./aiWorkspace");
+const {inspect,allowed,TARGETS}=require("./aiDeveloperInspector");
+const hash=s=>crypto.createHash("sha256").update(s,"utf8").digest("hex");
+const NEW=/^src\/commands\/(?:member|menu)\/[a-z][a-z0-9_-]{0,39}\.js$/;
+async function createFileManager(ctx,{inspectSource=inspect}={}){
+    if(!allowed(ctx))throw Error("forbidden");
+    const workspace=await createWorkspace();
+    const entries=new Map();
+    let queue=Promise.resolve(),closed=false;
+    function serial(fn){const result=queue.then(()=>{if(closed)throw Error("closed_manager");return fn();});queue=result.catch(()=>{});return result;}
+    function get(name){const e=entries.get(name);if(!e)throw Error("unknown_file");return e;}
+    function describe(name,e){return {name,originalHash:e.originalHash,currentHash:e.currentHash,changed:e.originalHash!==e.currentHash};}
+    return Object.freeze({
+        importReviewed(target){return serial(async()=>{
+            if(!Object.hasOwn(TARGETS,target))throw Error("unknown_target");
+            const name=TARGETS[target];
+            if(entries.has(name))throw Error("already_exists");
+            const report=await inspectSource(ctx,target);
+            if(report.path!==name||typeof report.source!=="string"||hash(report.source)!==report.sha256)throw Error("invalid_snapshot");
+            await workspace.write(name,report.source);
+            const e={originalHash:report.sha256,currentHash:report.sha256};entries.set(name,e);return describe(name,e);
+        });},
+        create(name,source){return serial(async()=>{
+            if(typeof name!=="string"||!NEW.test(name)||entries.has(name)||Object.values(TARGETS).includes(name))throw Error("invalid_new_file");
+            await workspace.write(name,source);
+            const e={originalHash:null,currentHash:hash(source)};entries.set(name,e);return describe(name,e);
+        });},
+        edit(name,expectedHash,source){return serial(async()=>{
+            const e=get(name);
+            if(expectedHash!==e.currentHash)throw Error("edit_conflict");
+            await workspace.write(name,source);e.currentHash=hash(source);return describe(name,e);
+        });},
+        read(name){return serial(async()=>({ ...describe(name,get(name)),source:await workspace.read(name)}));},
+        list(){return serial(()=>[...entries].map(([name,e])=>describe(name,e)));},
+        close(){const result=queue.then(async()=>{closed=true;await workspace.close();entries.clear();});queue=result.catch(()=>{});return result;}
+    });
+}
+module.exports={createFileManager};
