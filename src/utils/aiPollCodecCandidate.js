@@ -1,5 +1,5 @@
 "use strict";
-// Candidate codec for offline acceptance only. No startup integration or socket access.
+// Candidate codec for offline tests or explicitly isolated manual acceptance. No bot startup integration.
 const {Reader}=require("protobufjs/minimal");
 const {inspectNestedExtensions,inspectOfflineExtensions}=require("./aiPollWireAdapter");
 const {validateAdvancedPoll}=require("./aiAdvancedPolls");
@@ -32,8 +32,8 @@ function extract(value){
     }
     return out;
 }
-function installCandidateCodec(baileys,{offline=false}={}){
-    if(offline!==true)throw Error("offline_only");
+function installCandidateCodec(baileys,{offline=false,isolatedAcceptance=false}={}){
+    if(offline===isolatedAcceptance||offline!==true&&isolatedAcceptance!==true)throw Error("offline_only");
     verifyLibrary(baileys);
     const codec=baileys?.proto?.Message?.PollCreationMessage;
     if(!codec||active.has(codec))throw Error("codec_unavailable");
