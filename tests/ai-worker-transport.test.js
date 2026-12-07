@@ -80,3 +80,16 @@ test("client deadline rejects even when authenticated worker has not completed",
         await entered;
     });
 });
+
+test("owner-defined command cases traverse authenticated TLS to the isolated worker",{timeout:90000,skip:process.env.AI_DEV_CONTAINER_RUNNER!=="1"},async()=>{
+    const {testCommand}=require("../src/utils/aiCommandTest");
+    await fixture(undefined,async(url,ca)=>{
+        const client=createWorkerClient({url,key,ca});
+        const source='module.exports={name:"echo",execute:async ctx=>{await ctx.reply(ctx.args[0]);}};';
+        const cases=[{args:["ok"],expected:"ok"}];
+        const result=await testCommand(source,cases,client);
+        assert.equal(result.status,"passed",result.output);
+        assert.equal(result.caseCount,1);
+        assert.equal(result.complete,false);
+    });
+});
