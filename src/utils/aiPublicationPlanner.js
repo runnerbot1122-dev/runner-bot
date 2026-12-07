@@ -121,7 +121,7 @@ function createPublicationPlanner(ctx,{manager,lookup=lookupBase,check=checkSour
             if(active||!lastBranch||lastBranch.publication!=="branch_created"||lastBranch.id!==id||current.message.key.id===branchOrigin||current.text!=="confirmar commit "+id||commitExpiresAt<=now())throw Error("invalid_commit_confirmation");
             const plan=lastBranch;active=true;
             // Consume the commit authorization before attempting a write.
-            lastBranch=Object.freeze({...plan,publication:"commit_unconfirmed"});
+            lastBranch=Object.freeze({...plan,publication:"commit_aborted"});
             try{
                 const draft=await read(plan.path);
                 if(draft.currentHash!==plan.sourceHash)throw Error("draft_conflict");
@@ -131,6 +131,7 @@ function createPublicationPlanner(ctx,{manager,lookup=lookupBase,check=checkSour
                 if(fresh.currentHash!==plan.sourceHash)throw Error("draft_conflict");
                 if(commitExpiresAt<=now())throw Error("unknown_plan");
                 let result;
+                lastBranch=Object.freeze({...plan,publication:"commit_unconfirmed"});
                 try{result=await writeCommit(current,plan,fresh.source);}catch{result={status:"unconfirmed"};}
                 if(result?.status==="committed"&&result.branch===plan.branch&&result.baseSha===plan.baseSha&&result.sourceHash===plan.sourceHash&&typeof result.commitSha==="string"&&SHA.test(result.commitSha)&&result.commitSha!==plan.baseSha)lastBranch=Object.freeze({...plan,publication:"committed",commitSha:result.commitSha});
                 return {...lastBranch};
