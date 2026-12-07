@@ -27,3 +27,10 @@ test("formatted reports distinguish output from authoritative status",()=>{
     assert.match(text,/Erro na execução/);assert.match(text,/Saída do processo \(não verificada\)/);
     assert.match(text,/Código de saída: 1/);
 });
+
+test("preserves truncation metadata across normalization and formatting",()=>{
+    const r=normalizeResult({status:"passed",exitCode:0,output:"bounded",truncated:true});
+    assert.equal(r.truncated,true);
+    assert.equal(normalizeResult(r).truncated,true);
+    assert.match(formatResult(r),/\[Saída truncada\]/);
+});
