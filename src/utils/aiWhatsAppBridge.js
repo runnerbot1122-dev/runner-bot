@@ -30,7 +30,7 @@ function validate(request,{now=Date.now}={}){
 }
 // The trusted caller must display the exact preview and obtain a new explicit confirmation.
 // Never connect raw script stdout or arbitrary model calls directly to this dispatcher.
-function createBridge({enabled=false,now=Date.now,sendTimeoutMs=15000,verifyPoll=verifyAdvancedPoll}={}){
+function createBridge({enabled=false,now=Date.now,sendTimeoutMs=15000,verifyPoll=verifyAdvancedPoll,preparePollDelivery}={}){
     if(!Number.isInteger(sendTimeoutMs)||sendTimeoutMs<50||sendTimeoutMs>30000)throw Error("invalid_timeout");
     const pending=new Map(),recent=new Map();
     let active=false;
@@ -59,19 +59,25 @@ function createBridge({enabled=false,now=Date.now,sendTimeoutMs=15000,verifyPoll
             const operation=p.approved.operation;
             const outcome=(status,extra={})=>({operation,status,...extra});
             const delivery=Promise.resolve().then(async()=>{
-                let content=structuredClone(p.approved.content);
+                let content=structuredClone(p.approved.content),submitPrepared;
                 if(operation==="create_advanced_poll"){
                     let verified;
                     try{verified=await verifyPoll(structuredClone(content.poll),{now});}
                     catch{return outcome("not_sent");}
                     if(verified?.supported!==true)return outcome("unsupported");
                     if(expired||now()>=p.expiresAt)return outcome("not_sent");
-                    try{content=sendContent(content.poll,{now});}
-                    catch{return outcome("not_sent");}
+                    try{
+                        if(typeof preparePollDelivery==="function"){
+                            // A trusted adapter prepares a specific approved poll without sending.
+                            // No model-supplied function or alternate destination is accepted.
+                            submitPrepared=await preparePollDelivery(ctx,structuredClone(content.poll),{now});
+                            if(typeof submitPrepared!=="function")return outcome("not_sent");
+                        }else content=sendContent(content.poll,{now});
+                    }catch{return outcome("not_sent");}
                 }
-                if(expired||!allowed(ctx))return outcome("not_sent");
+                if(expired||now()>=p.expiresAt||!allowed(ctx)||scope(ctx)!==owner)return outcome("not_sent");
                 started=true;
-                const r=await ctx.sock.sendMessage(ctx.chat,content);
+                const r=await (submitPrepared?submitPrepared():ctx.sock.sendMessage(ctx.chat,content));
                 return outcome(r?.key?.id&&r.key.remoteJid===ctx.chat?"submitted":"unconfirmed");
             }).catch(()=>outcome(started?"unconfirmed":"not_sent")).finally(()=>{active=false;});
             const deadline=new Promise(resolve=>{timer=setTimeout(()=>{expired=true;resolve(outcome(started?"unconfirmed":"not_sent"));},sendTimeoutMs);});
