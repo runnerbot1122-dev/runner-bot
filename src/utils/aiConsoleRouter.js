@@ -6,6 +6,7 @@ const {createShellConsole}=require("./aiShellConsole");
 const {normalizeResult,normalizeFailure}=require("./aiConsoleResult");
 const {configuredWorker}=require("./aiWorkerClient");
 const {createBridge}=require("./aiWhatsAppBridge");
+const {createDraftAgent,generateDraft}=require("./aiDraftAgent");
 const TTL=600000,MAX_SESSIONS=8,MAX_SEEN=256;
 const PATH="src/commands/(?:member|menu)/[a-z][a-z0-9_-]{0,39}\\.js";
 const draftPattern=new RegExp("^\\\\[ \\t]+(new|edit)[ \\t]+("+PATH+")(?:"+ "[ \\t]+([a-f0-9]{64}))?\\r?\\n([\\s\\S]+)$");
@@ -14,6 +15,8 @@ function requestKind(ctx){
     const t=ctx.text;
     const control=ctx.prefix+"console";
     if(t===control||t.startsWith(control+" "))return {kind:"control",args:t.slice(control.length).trim().split(/\s+/).filter(Boolean)};
+    const change=/^(confirmar|cancelar) alteracao ([a-f0-9]{32})$/.exec(t);
+    if(change)return {kind:"change_"+change[1],id:change[2]};
     const delivery=/^(confirmar|cancelar) envio ([a-f0-9]{32})$/.exec(t);
     if(delivery)return {kind:"delivery_"+delivery[1],id:delivery[2]};
     const conf=/^(confirmar|cancelar) ([a-f0-9]{32})$/.exec(t);
@@ -21,7 +24,7 @@ function requestKind(ctx){
     if(/^[$~\\](?:[ \t]|\r?\n)/.test(t))return {kind:"runtime"};
     return null;
 }
-function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000}={}){
+function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode}={}){
     const sessions=new Map(),seen=new Map();
     const bridge=createBridge({enabled:enableBridge,now,sendTimeoutMs});
     let busy=false;
@@ -79,12 +82,13 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                     if(action==="on"&&runtime==="shell"&&!s.manager){
                         s.manager=await createFileManager(ctx);
                         s.terminal=createShellConsole(ctx,{manager:s.manager});
+                        if(typeof generateCode==="function")s.agent=createDraftAgent(ctx,{manager:s.manager,generate:generateCode,now});
                     }
                     if(action==="off"&&s.pending&&((runtime==="js"&&s.pending.language==="javascript")||(runtime==="py"&&s.pending.language==="python"))){
                         s.console.cancel(ctx,s.pending.id);s.pending=null;
                     }
                     if(action==="off"&&runtime==="shell"&&s.manager){
-                        await s.manager.close();s.manager=null;s.terminal=null;
+                        await s.manager.close();s.manager=null;s.terminal=null;s.agent=null;
                     }
                     if(action==="off"&&runtime==="wa"&&s.delivery){bridge.cancel(ctx,s.delivery.id);s.delivery=null;s.deliveryContext=null;}
                     s[runtime]=action==="on";s.expiresAt=now()+TTL;
@@ -94,6 +98,26 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                 s.expiresAt=now()+TTL;
                 if(s.pending&&s.pending.expiresAt<=now())s.pending=null;
                 if(s.delivery&&s.delivery.expiresAt<=now()){s.delivery=null;s.deliveryContext=null;}
+                if(req.kind==="change_confirmar"||req.kind==="change_cancelar"){
+                    if(!s.shell||!s.agent)return reply("Agente de código indisponível.");
+                    if(req.kind==="change_cancelar")return reply(s.agent.cancel(ctx,req.id)?"Alteração cancelada.":"Proposta inexistente.");
+                    const r=await s.agent.confirm(ctx,req.id);
+                    return reply("Rascunho atualizado: "+r.name+"\nSHA-256: "+r.hash+"\nNenhuma alteração na produção.");
+                }
+                if(/^\\[ \t]+ai(?:[ \t]|$)/.test(ctx.text)){
+                    if(!s.shell||!s.agent)return reply("Ative o terminal e configure o agente de código.");
+                    const review=/^\\[ \t]+ai review ([a-f0-9]{32}) ([1-8])$/.exec(ctx.text);
+                    if(review){
+                        const p=s.agent.review(ctx,review[1]),pages=p.source.match(/[\s\S]{1,1800}/gu)||[];
+                        const i=Number(review[2])-1;
+                        if(i>=pages.length)return reply("Página inexistente.");
+                        return reply("Código proposto (não executado) — "+(i+1)+"/"+pages.length+"\n"+pages[i]);
+                    }
+                    const m=/^\\[ \t]+ai[ \t]+(new|edit)[ \t]+([^ \t\r\n]+)\r?\n([\s\S]+)$/.exec(ctx.text);
+                    if(!m)return reply("Uso: \\ ai new/edit <arquivo> seguido de nova linha com a tarefa.");
+                    const p=await s.agent.propose(ctx,{mode:m[1],name:m[2],task:m[3]});
+                    return reply("Proposta de código: "+p.name+"\nResumo da IA (não verificado): "+p.summary+"\nSintaxe: aprovada; testes funcionais não executados.\n+"+p.added+" / -"+p.removed+"\n"+p.diff.slice(0,1800)+"\nRevise o código completo: \\ ai review "+p.id+" 1\nConfirme em até 120s: confirmar alteracao "+p.id+"\nOu: cancelar alteracao "+p.id);
+                }
                 if(req.kind==="delivery_confirmar"||req.kind==="delivery_cancelar"){
                     if(!s.wa||!s.delivery||s.delivery.id!==req.id)return reply("Envio inexistente ou expirado.");
                     if(req.kind==="delivery_cancelar"){
@@ -159,7 +183,7 @@ async function processConsoleMessage(ctx){
     if(!router){
         let runDraft;
         try{runDraft=configuredWorker();}catch{/* Invalid worker configuration fails closed; shell remains available. */}
-        router=createConsoleRouter({enabled:true,runDraft,consumeInactive:true,enableBridge:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true"});
+        router=createConsoleRouter({enabled:true,runDraft,consumeInactive:true,generateCode:process.env.BOT_DEV_CODE_AGENT==="true"&&process.env.GEMINI_API_KEY?generateDraft:undefined,enableBridge:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true"});
         // Cleanup idle workspaces even when no new console message arrives.
         const timer=setInterval(()=>{router.sweepExpired().catch(()=>{});},30000);
         timer.unref();
