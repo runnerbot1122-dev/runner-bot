@@ -1,6 +1,7 @@
 "use strict";
 const crypto=require("node:crypto");
 const {createWorkspace}=require("./aiWorkspace");
+const {applyPatch}=require("./aiPatchEngine");
 const {inspect,allowed,TARGETS}=require("./aiDeveloperInspector");
 const hash=s=>crypto.createHash("sha256").update(s,"utf8").digest("hex");
 const NEW=/^src\/commands\/(?:member|menu)\/[a-z][a-z0-9_-]{0,39}\.js$/;
@@ -31,6 +32,13 @@ async function createFileManager(ctx,{inspectSource=inspect}={}){
             const e=get(name);
             if(expectedHash!==e.currentHash)throw Error("edit_conflict");
             await workspace.write(name,source);e.currentHash=hash(source);return describe(name,e);
+        });},
+        applyPatch(name,patch){return serial(async()=>{
+            const e=get(name);
+            const before=await workspace.read(name);
+            if(hash(before)!==e.currentHash)throw Error("workspace_conflict");
+            const after=applyPatch(before,patch);
+            await workspace.write(name,after);e.currentHash=hash(after);return describe(name,e);
         });},
         read(name){return serial(async()=>({ ...describe(name,get(name)),source:await workspace.read(name)}));},
         list(){return serial(()=>[...entries].map(([name,e])=>describe(name,e)));},
