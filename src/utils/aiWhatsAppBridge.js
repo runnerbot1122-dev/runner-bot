@@ -1,5 +1,6 @@
 "use strict";
 const crypto=require("node:crypto");
+const {validateAdvancedPoll,sendContent,verifyAdvancedPoll}=require("./aiAdvancedPolls");
 const {allowedOwnerChat:allowed}=require("./aiOwnerChatAccess");
 const TTL=60000,MAX_PENDING=16,MAX_RECENT=128;
 function scope(ctx){
@@ -11,7 +12,7 @@ function text(value,max,multiline=false){
     if(typeof value!=="string"||!value.trim()||Buffer.byteLength(value)>max||Buffer.from(value,"utf8").toString("utf8")!==value||/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/.test(value)||(!multiline&&value.includes("\n")))throw Error("invalid_content");
     return value.trim();
 }
-function validate(request){
+function validate(request,{now=Date.now}={}){
     if(!exact(request,["operation","arguments"]))throw Error("invalid_request");
     const a=request.arguments;
     if(request.operation==="send_text"){
@@ -20,15 +21,16 @@ function validate(request){
     }
     if(request.operation==="create_poll"){
         if(!exact(a,["name","values","selectableCount"])||!Array.isArray(a.values)||a.values.length<2||a.values.length>8||a.selectableCount!==1)throw Error("invalid_arguments");
-        const name=text(a.name,150),values=a.values.map(v=>text(v,100));
+        const name=text(a.name,150),values=Array.from(a.values,v=>text(v,100));
         if(new Set(values.map(v=>v.normalize("NFKC").toLowerCase())).size!==values.length)throw Error("duplicate_options");
         return {operation:"create_poll",content:{poll:{name,values,selectableCount:1}}};
     }
+    if(request.operation==="create_advanced_poll")return {operation:request.operation,content:{poll:validateAdvancedPoll(a,{now})}};
     throw Error("unsupported_operation");
 }
 // The trusted caller must display the exact preview and obtain a new explicit confirmation.
 // Never connect raw script stdout or arbitrary model calls directly to this dispatcher.
-function createBridge({enabled=false,now=Date.now,sendTimeoutMs=15000}={}){
+function createBridge({enabled=false,now=Date.now,sendTimeoutMs=15000,verifyPoll=verifyAdvancedPoll}={}){
     if(!Number.isInteger(sendTimeoutMs)||sendTimeoutMs<50||sendTimeoutMs>30000)throw Error("invalid_timeout");
     const pending=new Map(),recent=new Map();
     let active=false;
@@ -37,7 +39,7 @@ function createBridge({enabled=false,now=Date.now,sendTimeoutMs=15000}={}){
     return Object.freeze({
         propose(ctx,request){
             const owner=authorize(ctx);prune();
-            const approved=validate(request);
+            const approved=validate(request,{now});
             if(pending.size>=MAX_PENDING||recent.size>=MAX_RECENT||recent.has(owner)||[...pending.values()].some(p=>p.owner===owner))throw Error("busy");
             const id=crypto.randomBytes(16).toString("hex"),expiresAt=now()+TTL;
             pending.set(id,{owner,origin:ctx.message.key.id,approved,expiresAt});
@@ -51,14 +53,28 @@ function createBridge({enabled=false,now=Date.now,sendTimeoutMs=15000}={}){
             if(active||recent.has(owner)||recent.size>=MAX_RECENT)throw Error("busy");
             if(typeof ctx.sock?.sendMessage!=="function")throw Error("bridge_unavailable");
             pending.delete(id);recent.set(owner,{expiresAt:now()+TTL});active=true;
-            let timer;
+            let timer,expired=false,started=false;
             // A deadline releases the caller, not the in-flight delivery lock.
             // The underlying Baileys send may still finish; never retry it automatically.
-            const delivery=Promise.resolve().then(()=>ctx.sock.sendMessage(ctx.chat,structuredClone(p.approved.content))).then(
-                r=>({operation:p.approved.operation,status:r?.key?.id&&r.key.remoteJid===ctx.chat?"submitted":"unconfirmed"}),
-                ()=>({operation:p.approved.operation,status:"unconfirmed"})
-            ).finally(()=>{active=false;});
-            const deadline=new Promise(resolve=>{timer=setTimeout(()=>resolve({operation:p.approved.operation,status:"unconfirmed"}),sendTimeoutMs);});
+            const operation=p.approved.operation;
+            const outcome=(status,extra={})=>({operation,status,...extra});
+            const delivery=Promise.resolve().then(async()=>{
+                let content=structuredClone(p.approved.content);
+                if(operation==="create_advanced_poll"){
+                    let verified;
+                    try{verified=await verifyPoll(structuredClone(content.poll),{now});}
+                    catch{return outcome("not_sent");}
+                    if(verified?.supported!==true)return outcome("unsupported");
+                    if(expired||now()>=p.expiresAt)return outcome("not_sent");
+                    try{content=sendContent(content.poll,{now});}
+                    catch{return outcome("not_sent");}
+                }
+                if(expired||!allowed(ctx))return outcome("not_sent");
+                started=true;
+                const r=await ctx.sock.sendMessage(ctx.chat,content);
+                return outcome(r?.key?.id&&r.key.remoteJid===ctx.chat?"submitted":"unconfirmed");
+            }).catch(()=>outcome(started?"unconfirmed":"not_sent")).finally(()=>{active=false;});
+            const deadline=new Promise(resolve=>{timer=setTimeout(()=>{expired=true;resolve(outcome(started?"unconfirmed":"not_sent"));},sendTimeoutMs);});
             try{return await Promise.race([delivery,deadline]);}
             finally{clearTimeout(timer);}
         },
