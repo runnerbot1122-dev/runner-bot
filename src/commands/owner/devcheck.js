@@ -11,6 +11,6 @@ module.exports={
         let result;
         try{result=await runCheck(ctx,target);}catch{await ctx.reply("❌ Verificação indisponível no momento.");return {ok:false};}
         await ctx.reply(formatCheck(result));
-        return {ok:true};
+        return {ok:result.status==="passed"};
     }
 };
