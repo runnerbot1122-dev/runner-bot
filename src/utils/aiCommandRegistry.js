@@ -45,7 +45,7 @@ function validate(tool,args){
 // Never unwrap view-once or disappearing media for AI tools.
 function hasStickerMedia(ctx){
     const msg=ctx?.message;
-    if(msg?.key?.remoteJid!==ctx.chat)return false;
+    if(!ctx||!msg?.key||msg.key.remoteJid!==ctx.chat)return false;
     const root=msg.message;
     if(!root||typeof root!=="object"||Array.isArray(root))return false;
     const kinds=["imageMessage","videoMessage","audioMessage"];
@@ -96,7 +96,7 @@ function createRegistry({loader,runCommand}){
             // Context must originate from the trusted message handler, never from model arguments.
             if(ctx?.isOwner!==true)throw fail("forbidden");
             if(typeof ctx.chat!=="string"||typeof ctx.sender!=="string"||!ctx.message?.key?.id||
-               ctx.message.key.fromMe!==false||typeof ctx.prefix!=="string"||!ctx.prefix||
+               (ctx.message.key.remoteJid!==undefined&&ctx.message.key.remoteJid!==ctx.chat)||ctx.message.key.fromMe!==false||typeof ctx.prefix!=="string"||!ctx.prefix||
                !ctx.sock||ctx.isGroup!==ctx.chat.endsWith("@g.us"))throw fail("invalid_context");
             if(!plain(request)||Object.keys(request).length!==2||!Object.hasOwn(request,"name")||!Object.hasOwn(request,"arguments"))throw fail("invalid_request");
             const tool=TOOLS.find(t=>t.name===request.name);
