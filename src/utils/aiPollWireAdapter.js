@@ -76,8 +76,12 @@ function inspectOfflineExtensions(bytes,envelopeTag){
     if(!Object.values(ENVELOPES).includes(envelopeTag))throw Error("unverified_envelope");
     const match=fields(bytes).filter(f=>f.tag===envelopeTag);
     if(match.length!==1||match[0].wire!==2)throw Error("invalid_wire");
+    return inspectNestedExtensions(match[0].data);
+}
+function inspectNestedExtensions(bytes){
     const out={};
-    for(const f of fields(match[0].data)){
+    if(bytes.length===0)return out;
+    for(const f of fields(bytes)){
         const key={9:"endTime",10:"hideParticipantName",11:"allowAddOption"}[f.tag];
         if(!key)continue;
         if(f.wire!==0||Object.hasOwn(out,key)||f.value>0x7fffffffffffffffn)throw Error("invalid_wire");
@@ -86,4 +90,4 @@ function inspectOfflineExtensions(bytes,envelopeTag){
     }
     return out;
 }
-module.exports={encodeOfflinePoll,inspectOfflineExtensions};
+module.exports={encodeOfflinePoll,inspectOfflineExtensions,inspectNestedExtensions};
