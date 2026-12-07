@@ -81,7 +81,8 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                         "\\ ai new/edit <arquivo> + tarefa em nova linha",
                         "\\ ai build <arquivo> + JSON {task,cases}",
                         "\\ ai inspect/diagnose/fix <rascunho>",
-                        "\\ ai test/fix-test <rascunho> + JSON de casos",
+                        "\\ ai test <rascunho> + JSON de casos",
+                        "\\ ai fix-test <rascunho> + JSON de casos",
                         "\\ ai review <id> <página>",
                         "\\ wa text/poll — operação revisável no chat",
                         "Confirmações são exibidas na proposta. Código não é instalado automaticamente."
