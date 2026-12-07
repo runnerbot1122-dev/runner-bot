@@ -3,9 +3,9 @@ const test=require("node:test");
 const assert=require("node:assert/strict");
 const fs=require("node:fs");
 const path=require("node:path");
-const {inspectNpmProject}=require("../src/utils/aiNpmOperations");
+const {inspectNpmProject,inspectNpmSnapshot}=require("../src/utils/aiNpmOperations");
 const manifest=JSON.stringify({dependencies:{example:"^1.0.0",other:"github:org/repo"}});
-const lock={lockfileVersion:3,packages:{"":{dependencies:{example:"^1.0.0",other:"github:org/repo"}},"node_modules/example":{version:"1.2.0",resolved:"https://registry.npmjs.org/example/-/example-1.2.0.tgz",integrity:"sha512-YWJj",hasInstallScript:true,engines:{node:">=22"}},"node_modules/other":{version:"2.0.0",resolved:"git+https://github.com/org/repo.git",link:true}}};
+const lock={lockfileVersion:3,packages:{"":{dependencies:{example:"^1.0.0",other:"github:org/repo"}},"node_modules/example":{version:"1.2.0",resolved:"https://registry.npmjs.org/example/-/example-1.2.0.tgz",integrity:"sha512-"+Buffer.alloc(64).toString("base64"),hasInstallScript:true,engines:{node:">=22"}},"node_modules/other":{version:"2.0.0",resolved:"git+https://github.com/org/repo.git",link:true}}};
 test("lists locked direct versions and supply-chain review indicators",()=>{
     const r=inspectNpmProject(manifest,JSON.stringify(lock));
     assert.equal(r.rootMatches,true);assert.equal(r.direct[0].lockedVersion,"1.2.0");
@@ -27,4 +27,12 @@ test("inspects actual repository lockfile without installation",()=>{
     assert.ok(r.direct.some(d=>d.name==="@whiskeysockets/baileys"&&d.lockedVersion==="6.7.24"));
     assert.ok(r.summary.externalOrUnknown>0);
     assert.ok(r.summary.packages>r.direct.length);
+});
+
+test("snapshot inspection verifies manifest and lockfile hashes",async()=>{
+    const crypto=require("node:crypto");
+    const files={"package.json":manifest,"package-lock.json":JSON.stringify(lock)};
+    const snapshot={commit:"a".repeat(40),list:()=>Object.entries(files).map(([name,s])=>({name,bytes:Buffer.byteLength(s),sha256:crypto.createHash("sha256").update(s).digest("hex")})),read:async name=>files[name]};
+    assert.equal((await inspectNpmSnapshot(snapshot)).commit,snapshot.commit);
+    await assert.rejects(inspectNpmSnapshot({...snapshot,read:async()=>""}),/snapshot_conflict/);
 });
