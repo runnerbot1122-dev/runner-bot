@@ -7,5 +7,6 @@ module.exports={name:"devhost",description:"Diagnóstico local da hospedagem no 
     if(ctx.args?.length!==1||!Object.hasOwn(VIEWS,view)){await ctx.reply("Use "+ctx.prefix+"devhost status|resources|version");return {ok:false};}
     let result;
     try{result=snapshot(ctx,view);}catch{await ctx.reply("Diagnóstico indisponível.");return {ok:false};}
-    await ctx.reply(formatReport(result));return {ok:true};
+    const {reportTable,sendTable}=require("../../utils/aiRichMessages");
+    await sendTable(ctx,reportTable("Hospedagem — diagnóstico local",result.lines));return {ok:true};
 }};
