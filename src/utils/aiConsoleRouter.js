@@ -106,6 +106,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                         "\\ git publish <rascunho> + JSON de casos — teste e plano (privado)",
                         "\\ git recover <id> — consulta remota de branch e PRs (privado)",
                         "\\ agent plan <objetivo> | agent status | agent cancel <id> (privado)",
+                        "\\ agent resume <id> — preparar retomada de diagnóstico (privado)",
                         "\\ wa text/poll — operação revisável no chat",
                         "Confirmações são exibidas na proposta. Código não é instalado automaticamente."
                     ].join("\n"));
@@ -150,8 +151,9 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                     return reply("Rascunho atualizado: "+r.name+"\nSHA-256: "+r.hash+"\nNenhuma alteração na produção.");
                 }
                 const agentPlan=/^\\[ \t]+agent[ \t]+plan[ \t]+([^\r\n]+)$/.exec(ctx.text);
+                const agentResume=/^\\[ \t]+agent[ \t]+resume[ \t]+([a-f0-9]{32})$/.exec(ctx.text);
                 const agentCancel=/^\\[ \t]+agent[ \t]+cancel[ \t]+([a-f0-9]{32})$/.exec(ctx.text);
-                if(req.kind==="diagnostic_confirm"||agentPlan||agentCancel||ctx.text==="\\ agent status"){
+                if(req.kind==="diagnostic_confirm"||agentPlan||agentResume||agentCancel||ctx.text==="\\ agent status"){
                     if(ctx.isGroup)return reply("Diagnóstico planejado somente no privado do dono.");
                     if(!s.shell||!s.diagnostic)return reply("Planejador de diagnósticos indisponível.");
                     try{
@@ -164,12 +166,13 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                             }
                             return reply(formatDiagnosticPlan(p));
                         }
+                        if(agentResume)return reply(formatDiagnosticPlan(s.diagnostic.prepareRecovery(ctx,agentResume[1])));
                         if(agentCancel)return reply(s.diagnostic.cancel(ctx,agentCancel[1])?"Diagnóstico cancelado.":"Plano inexistente ou expirado.");
                         if(req.kind==="diagnostic_confirm")return reply(formatDiagnosticResult(await s.diagnostic.confirm(ctx,req.id)));
                         const r=s.diagnostic.status(ctx);
                         return reply(r?formatDiagnosticResult(r):"Nenhum diagnóstico concluído nesta sessão.");
                     }catch(e){
-                        const errors={invalid_selection:"Seleção da IA inválida; nenhuma ferramenta foi executada.",selector_unavailable:"Planejamento por IA indisponível; nenhuma ferramenta foi executada.",selector_incomplete:"Resposta incompleta da IA; nenhuma ferramenta foi executada.",selector_output_limit:"Resposta da IA excedeu o limite; nenhuma ferramenta foi executada.",unsupported_goal:"Objetivo não reconhecido. Use diagnóstico completo, diagnóstico da hospedagem, diagnóstico do GitHub ou diagnóstico do ping/menu/menuia/fig.",invalid_goal:"Objetivo inválido.",tool_unavailable:"Uma das ferramentas está indisponível. Nenhuma etapa iniciada.",invalid_confirmation:"Confirmação inválida ou expirada.",busy:"Já existe um diagnóstico pendente."};
+                        const errors={recovery_unavailable:"Retomada indisponível, expirada ou já utilizada. Confira o resultado anterior.",invalid_selection:"Seleção da IA inválida; nenhuma ferramenta foi executada.",selector_unavailable:"Planejamento por IA indisponível; nenhuma ferramenta foi executada.",selector_incomplete:"Resposta incompleta da IA; nenhuma ferramenta foi executada.",selector_output_limit:"Resposta da IA excedeu o limite; nenhuma ferramenta foi executada.",unsupported_goal:"Objetivo não reconhecido. Use diagnóstico completo, diagnóstico da hospedagem, diagnóstico do GitHub ou diagnóstico do ping/menu/menuia/fig.",invalid_goal:"Objetivo inválido.",tool_unavailable:"Uma das ferramentas está indisponível. Nenhuma etapa iniciada.",invalid_confirmation:"Confirmação inválida ou expirada.",busy:"Já existe um diagnóstico pendente."};
                         if(Object.hasOwn(errors,e?.message))return reply(errors[e.message]);
                         throw e;
                     }
