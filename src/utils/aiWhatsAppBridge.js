@@ -1,6 +1,6 @@
 "use strict";
 const crypto=require("node:crypto");
-const {allowed}=require("./aiDeveloperInspector");
+const {allowedOwnerChat:allowed}=require("./aiOwnerChatAccess");
 const TTL=60000,MAX_PENDING=16,MAX_RECENT=128;
 function scope(ctx){
     if(!allowed(ctx)||typeof ctx.sessionId!=="string"||!ctx.sessionId||ctx.sessionId.length>128||typeof ctx.sender!=="string"||!ctx.sender||ctx.sender.length>128||typeof ctx.message.key.id!=="string"||!ctx.message.key.id||ctx.message.key.id.length>128)throw Error("forbidden");
