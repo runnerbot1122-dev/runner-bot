@@ -28,7 +28,8 @@ function validate(request){
 }
 // The trusted caller must display the exact preview and obtain a new explicit confirmation.
 // Never connect raw script stdout or arbitrary model calls directly to this dispatcher.
-function createBridge({enabled=false,now=Date.now}={}){
+function createBridge({enabled=false,now=Date.now,sendTimeoutMs=15000}={}){
+    if(!Number.isInteger(sendTimeoutMs)||sendTimeoutMs<50||sendTimeoutMs>30000)throw Error("invalid_timeout");
     const pending=new Map(),recent=new Map();
     let active=false;
     function authorize(ctx){if(enabled!==true)throw Error("bridge_disabled");return scope(ctx);}
@@ -50,12 +51,16 @@ function createBridge({enabled=false,now=Date.now}={}){
             if(active||recent.has(owner)||recent.size>=MAX_RECENT)throw Error("busy");
             if(typeof ctx.sock?.sendMessage!=="function")throw Error("bridge_unavailable");
             pending.delete(id);recent.set(owner,{expiresAt:now()+TTL});active=true;
-            try{
-                const r=await ctx.sock.sendMessage(ctx.chat,structuredClone(p.approved.content));
-                if(!r?.key?.id||r.key.remoteJid!==ctx.chat)return {operation:p.approved.operation,status:"unconfirmed"};
-                return {operation:p.approved.operation,status:"submitted"};
-            }catch{return {operation:p.approved.operation,status:"unconfirmed"};}
-            finally{active=false;}
+            let timer;
+            // A deadline releases the caller, not the in-flight delivery lock.
+            // The underlying Baileys send may still finish; never retry it automatically.
+            const delivery=Promise.resolve().then(()=>ctx.sock.sendMessage(ctx.chat,structuredClone(p.approved.content))).then(
+                r=>({operation:p.approved.operation,status:r?.key?.id&&r.key.remoteJid===ctx.chat?"submitted":"unconfirmed"}),
+                ()=>({operation:p.approved.operation,status:"unconfirmed"})
+            ).finally(()=>{active=false;});
+            const deadline=new Promise(resolve=>{timer=setTimeout(()=>resolve({operation:p.approved.operation,status:"unconfirmed"}),sendTimeoutMs);});
+            try{return await Promise.race([delivery,deadline]);}
+            finally{clearTimeout(timer);}
         },
         cancel(ctx,id){
             const owner=authorize(ctx);prune();const p=pending.get(id);
