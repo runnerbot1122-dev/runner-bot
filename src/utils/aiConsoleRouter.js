@@ -46,7 +46,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
         for(const [k,exp] of seen)if(exp<=t)seen.delete(k);
     }
     function status(s){
-        return "Developer Console\nJavaScript: "+(s?.js?"on":"off")+"\nPython: "+(s?.py?"on":"off")+"\nTerminal: "+(s?.shell?"on":"off")+"\nWhatsApp: "+(s?.wa?"on":"off")+"\nWorker: "+(typeof runDraft==="function"?"configurado":"indisponível")+"\nRascunhos isolados; resultados visíveis nesta conversa.";
+        return "Developer Console\nJavaScript: "+(s?.js?"on":"off")+"\nPython: "+(s?.py?"on":"off")+"\nTerminal: "+(s?.shell?"on":"off")+"\nWhatsApp: "+(s?.wa?"on":"off")+"\nDeveloper Agent: "+(s?.agent?"ativo":typeof generateCode==="function"?"disponível (ative o terminal)":"indisponível")+"\nWorker: "+(typeof runDraft==="function"?"configurado":"indisponível")+"\nRascunhos isolados; resultados visíveis nesta conversa.";
     }
     return Object.freeze({
         async sweepExpired(){
@@ -72,6 +72,20 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                 if(req.kind==="control"){
                     const [runtime,action,...rest]=req.args;
                     if(!req.args.length||(runtime==="status"&&!action))return reply(status(s));
+                    if(runtime==="help"&&!action)return reply([
+                        "Developer Console — ajuda",
+                        ctx.prefix+"console status | js on/off | py on/off | shell on/off | wa on/off | close",
+                        "$ <JavaScript CommonJS> | $await ... | $const ... (modo async isolado)",
+                        "~ <Python>",
+                        "\\ ai context — contrato do projeto",
+                        "\\ ai new/edit <arquivo> + tarefa em nova linha",
+                        "\\ ai build <arquivo> + JSON {task,cases}",
+                        "\\ ai inspect/diagnose/fix <rascunho>",
+                        "\\ ai test/fix-test <rascunho> + JSON de casos",
+                        "\\ ai review <id> <página>",
+                        "\\ wa text/poll — operação revisável no chat",
+                        "Confirmações são exibidas na proposta. Código não é instalado automaticamente."
+                    ].join("\n"));
                     if(runtime==="close"&&!action){
                         if(s)await close(key,s);
                         return reply("Console encerrada; rascunhos descartados.");
@@ -111,7 +125,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                     return reply("Rascunho atualizado: "+r.name+"\nSHA-256: "+r.hash+"\nNenhuma alteração na produção.");
                 }
                 if(/^\\[ \t]+ai(?:[ \t]|$)/.test(ctx.text)){
-                    if(!s.shell||!s.agent)return reply("Ative o terminal e configure o agente de código.");
+                    if(!s.shell||!s.agent)return reply("Ative o terminal e configure o agente de código. Consulte "+ctx.prefix+"console help.");
                     if(ctx.text==="\\ ai context"){
                         const p=projectContext();
                         return reply("Project Context v"+p.schemaVersion+"\n"+p.moduleSystem+" | Baileys "+p.dependencies.baileys.lockedVersion+" (lockfile)\n"+p.commandContract.export+"\nContexto: "+Object.keys(p.commandContract.context).join(", ")+"\n"+p.commandContract.usage+"\nContrato revisado; não é inventário completo do projeto.");
@@ -224,7 +238,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                 if(req.kind==="confirmar"){
                     if(!s.pending||s.pending.id!==req.id)return reply("Confirmação inexistente ou expirada.");
                     const draft=s.console.confirm(ctx,req.id);s.pending=null;
-                    if(typeof runDraft!=="function"||!(draft.language==="javascript"?s.js:s.py))return reply("Runtime indisponível.");
+                    if(typeof runDraft!=="function"||!(["javascript","javascript_async"].includes(draft.language)?s.js:s.py))return reply("Runtime indisponível.");
                     let r;
                     try{r=normalizeResult(await runDraft(draft));}catch(e){r=normalizeFailure(e);}
                     return reply([r.label,"Saída não verificada:",r.output||"(sem saída)",...(r.truncated?["[Saída truncada]"]:[])].join("\n"));
@@ -242,7 +256,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                     return reply([r.label,r.output||"(sem saída)",...(r.truncated?["[Saída truncada]"]:[])].join("\n"));
                 }
                 const draft=parseConsole(ctx.text);
-                if(!draft||!(draft.language==="javascript"?s.js:s.py))return reply("Runtime desativado.");
+                if(!draft||!(["javascript","javascript_async"].includes(draft.language)?s.js:s.py))return reply("Runtime desativado.");
                 const p=s.console.propose(ctx);s.pending=p;
                 return reply("Rascunho "+p.language+" ("+p.bytes+" bytes)\nSHA-256: "+p.hash+"\nConfirme em até 60s: confirmar "+p.id+"\nA saída será visível nesta conversa.");
             }catch{return reply("Não foi possível concluir a operação da console.");}
