@@ -1,0 +1,30 @@
+name: Plogme Static Compatibility Audit
+on:
+  push:
+    branches: [feat/ai-terminal-v2]
+    paths:
+      - scripts/audit-plogme.py
+      - scripts/test-audit-plogme.py
+      - .github/workflows/plogme-static-audit.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  static-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Test static inspector
+        run: python3 scripts/test-audit-plogme.py
+      - name: Download exact Cody-locked package and inspect without executing
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$(mktemp)"
+          trap 'rm -f "$archive"' EXIT
+          curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 50331648 \
+            https://registry.npmjs.org/plogme/-/plogme-2.2.21.tgz --output "$archive"
+          python3 scripts/audit-plogme.py "$archive"
