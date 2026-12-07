@@ -68,3 +68,10 @@ test("group tables require explicit public-content designation before even fallb
     assert.equal(await sendTable(g,t,{enabled:true,groupSafe:true,baileys:require("@whiskeysockets/baileys")}),"native_submitted");
     assert.equal(relays[0][0],chat);
 });
+
+test("ordinary members retain public command help in groups",async()=>{
+    const {commandHelp}=require("../src/utils/aiCommandHelp");
+    const replies=[];
+    await commandHelp({...ctx,isOwner:false,prefix:"7",reply:async text=>replies.push(text)},"ping",new Map([["ping",{category:"member",description:"Teste"}]]));
+    assert.match(replies[0],/7ping/);
+});
