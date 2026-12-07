@@ -45,3 +45,38 @@ jobs:
         env:
           AI_DEV_CONTAINER_RUNNER: '1'
         run: node --test --test-concurrency=1 tests/ai-test-runner.test.js tests/ai-developer-console.test.js tests/ai-python-runtime.test.js tests/ai-project-test-runner.test.js
+  dependency-provisioning:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feat/ai-terminal-v2'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build dependency-only context from exact commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          context="$(mktemp -d)"
+          trap 'rm -rf "$context"' EXIT
+          for file in package.json package-lock.json; do
+            git show "HEAD:$file" > "$context/$file"
+          done
+          git show HEAD:scripts/Dockerfile.ai-dependencies > "$context/Dockerfile"
+          (cd "$context" && sha256sum package.json package-lock.json) > "$RUNNER_TEMP/ai-deps-expected.txt"
+          docker build --tag "ai-project-deps:$GITHUB_SHA" "$context"
+      - name: Validate dependency image offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="ai-project-deps:$GITHUB_SHA"
+          args=(--rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges=true --pids-limit 64 --memory 512m --cpus 1 --tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m --env NPM_CONFIG_CACHE=/tmp/npm-cache)
+          docker run "${args[@]}" "$image" sha256sum package.json package-lock.json > "$RUNNER_TEMP/ai-deps-observed.txt"
+          cmp "$RUNNER_TEMP/ai-deps-expected.txt" "$RUNNER_TEMP/ai-deps-observed.txt"
+          docker run "${args[@]}" "$image" node --version
+          docker run "${args[@]}" "$image" npm ls --depth=0 --offline
+      - name: Remove development dependency image
+        if: always()
+        run: docker image rm "ai-project-deps:$GITHUB_SHA" || true
