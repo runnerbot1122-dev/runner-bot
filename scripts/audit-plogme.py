@@ -36,7 +36,7 @@ def inspect_archive(path, expected=EXPECTED):
                 raise ValueError("archive entry limit")
             name = item.name
             parts = PurePosixPath(name).parts
-            if not SAFE_PATH.fullmatch(name) or ".." in parts or name in seen:
+            if not (SAFE_PATH.fullmatch(name) or name == "package" and item.isdir()) or ".." in parts or name in seen:
                 raise ValueError("unexpected archive path or duplicate")
             seen.add(name)
             if item.isdir():
