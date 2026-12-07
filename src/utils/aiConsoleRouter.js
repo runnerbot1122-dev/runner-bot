@@ -12,6 +12,7 @@ const {analyzeDraft,formatArchitecture}=require("./aiArchitectureReview");
 const {diagnoseDraft,formatDiagnosis}=require("./aiBugDetection");
 const {testCommand,validateCases}=require("./aiCommandTest");
 const {createPublicationPlanner,lookupBase,formatPlan}=require("./aiPublicationPlanner");
+const {createBranch}=require("./aiBranchManager");
 const TTL=600000,MAX_SESSIONS=8,MAX_SEEN=256;
 const PATH="src/commands/(?:member|menu)/[a-z][a-z0-9_-]{0,39}\\.js";
 const draftPattern=new RegExp("^\\\\[ \\t]+(new|edit)[ \\t]+("+PATH+")(?:"+ "[ \\t]+([a-f0-9]{64}))?\\r?\\n([\\s\\S]+)$");
@@ -20,6 +21,8 @@ function requestKind(ctx){
     const t=ctx.text;
     const control=ctx.prefix+"console";
     if(t===control||t.startsWith(control+" "))return {kind:"control",args:t.slice(control.length).trim().split(/\s+/).filter(Boolean)};
+    const branch=/^confirmar branch ([a-f0-9]{32})$/.exec(t);
+    if(branch)return {kind:"branch_confirm",id:branch[1]};
     const change=/^(confirmar|cancelar) alteracao ([a-f0-9]{32})$/.exec(t);
     if(change)return {kind:"change_"+change[1],id:change[2]};
     const delivery=/^(confirmar|cancelar) envio ([a-f0-9]{32})$/.exec(t);
@@ -30,7 +33,7 @@ function requestKind(ctx){
     if(/^[$~\\](?:[ \t]|\r?\n)/.test(t))return {kind:"runtime"};
     return null;
 }
-function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode,lookupPublicationBase}={}){
+function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode,lookupPublicationBase,writePublicationBranch}={}){
     const sessions=new Map(),seen=new Map();
     const bridge=createBridge({enabled:enableBridge,now,sendTimeoutMs});
     let busy=false;
@@ -86,6 +89,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                         "\\ ai fix-test <rascunho> + JSON de casos",
                         "\\ ai review <id> <página>",
                         "\\ git plan <rascunho> | git plan-review <id> | git plan-cancel <id> (privado)",
+                        "\\ git branch-status — último resultado da criação (privado)",
                         "\\ wa text/poll — operação revisável no chat",
                         "Confirmações são exibidas na proposta. Código não é instalado automaticamente."
                     ].join("\n"));
@@ -106,7 +110,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                         s.manager=await createFileManager(ctx);
                         s.terminal=createShellConsole(ctx,{manager:s.manager});
                         if(typeof generateCode==="function")s.agent=createDraftAgent(ctx,{manager:s.manager,generate:generateCode,now,runDraft});
-                        if(!ctx.isGroup&&typeof lookupPublicationBase==="function")s.publication=createPublicationPlanner(ctx,{manager:s.manager,lookup:lookupPublicationBase,now});
+                        if(!ctx.isGroup&&typeof lookupPublicationBase==="function")s.publication=createPublicationPlanner(ctx,{manager:s.manager,lookup:lookupPublicationBase,now,createBranch:writePublicationBranch});
                     }
                     if(action==="off"&&s.pending&&((runtime==="js"&&["javascript","javascript_async"].includes(s.pending.language))||(runtime==="py"&&s.pending.language==="python"))){
                         s.console.cancel(ctx,s.pending.id);s.pending=null;
@@ -128,12 +132,29 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                     const r=await s.agent.confirm(ctx,req.id);
                     return reply("Rascunho atualizado: "+r.name+"\nSHA-256: "+r.hash+"\nNenhuma alteração na produção.");
                 }
+                if(req.kind==="branch_confirm"||ctx.text==="\\ git branch-status"){
+                    if(ctx.isGroup)return reply("Operações GitHub de publicação somente no privado.");
+                    if(!s.shell||!s.publication)return reply("Planejador GitHub indisponível.");
+                    try{
+                        if(req.kind==="branch_confirm"){
+                            if(typeof writePublicationBranch!=="function")return reply("Criação de branches desativada.");
+                            const p=await s.publication.confirmBranch(ctx,req.id);
+                            return reply(p.publication==="branch_created"?"Branch criada: "+p.branch+"\nCommit base: "+p.baseSha+"\nNenhum arquivo ou PR criado.":"Criação não confirmada: "+p.branch+"\nVerifique no GitHub; não haverá nova tentativa automática.");
+                        }
+                        const p=s.publication.branchStatus(ctx);
+                        return reply(p?"Último resultado nesta sessão: "+p.publication+"\nBranch: "+p.branch+"\nBase planejada: "+p.baseSha:"Nenhuma tentativa de criação nesta sessão.");
+                    }catch(e){
+                        const errors={base_conflict:"A branch base mudou. Prepare um novo plano.",draft_conflict:"O rascunho mudou. Prepare um novo plano.",invalid_confirmation:"Plano inexistente, expirado ou confirmação inválida.",unknown_plan:"Plano expirado.",remote_path_exists:"O caminho já existe no GitHub."};
+                        if(Object.hasOwn(errors,e?.message))return reply(errors[e.message]);
+                        throw e;
+                    }
+                }
                 const publication=/^\\[ \t]+git[ \t]+(plan|plan-review|plan-cancel)[ \t]+([^ \t\r\n]+)$/.exec(ctx.text);
                 if(publication){
                     if(ctx.isGroup)return reply("Planos de publicação do repositório são consultados no privado.");
                     if(!s.shell||!s.publication)return reply("Planejador GitHub indisponível. Ative o terminal e configure a consulta GitHub.");
                     try{
-                        if(publication[1]==="plan")return reply(formatPlan(await s.publication.prepare(ctx,publication[2])));
+                        if(publication[1]==="plan"){const p=await s.publication.prepare(ctx,publication[2]);return reply(formatPlan(p)+(typeof writePublicationBranch==="function"?"\nPara criar somente a branch proposta: confirmar branch "+p.id:""));}
                         if(publication[1]==="plan-review")return reply(formatPlan(await s.publication.review(ctx,publication[2])));
                         return reply(s.publication.cancel(ctx,publication[2])?"Plano cancelado.":"Plano inexistente ou expirado.");
                     }catch(e){
@@ -288,7 +309,7 @@ async function processConsoleMessage(ctx){
     if(!router){
         let runDraft;
         try{runDraft=configuredWorker();}catch{/* Invalid worker configuration fails closed; shell remains available. */}
-        router=createConsoleRouter({enabled:true,runDraft,consumeInactive:true,lookupPublicationBase:process.env.BOT_DEV_GITHUB_PLAN==="true"?lookupBase:undefined,generateCode:process.env.BOT_DEV_CODE_AGENT==="true"&&process.env.GEMINI_API_KEY?generateDraft:undefined,enableBridge:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true"});
+        router=createConsoleRouter({enabled:true,runDraft,consumeInactive:true,lookupPublicationBase:process.env.BOT_DEV_GITHUB_PLAN==="true"?lookupBase:undefined,writePublicationBranch:process.env.BOT_DEV_GITHUB_BRANCH==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?createBranch:undefined,generateCode:process.env.BOT_DEV_CODE_AGENT==="true"&&process.env.GEMINI_API_KEY?generateDraft:undefined,enableBridge:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true"});
         // Cleanup idle workspaces even when no new console message arrives.
         const timer=setInterval(()=>{router.sweepExpired().catch(()=>{});},30000);
         timer.unref();
