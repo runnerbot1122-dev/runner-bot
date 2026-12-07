@@ -1,0 +1,54 @@
+"use strict";
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const baileys=require("@whiskeysockets/baileys");
+const {installCandidateCodec}=require("../src/utils/aiPollCodecCandidate");
+const {encodeOfflinePoll}=require("../src/utils/aiPollWireAdapter");
+const now=()=>Date.parse("2026-12-07T21:00:00.000Z");
+const p={name:"Preferência",values:["Estável","Beta"],selectableCount:1};
+test("candidate is explicitly offline only and rejects a foreign codec before mutation",()=>{
+    const c=baileys.proto.Message.PollCreationMessage;
+    const original=c.encode;
+    assert.throws(()=>installCandidateCodec(baileys),/offline_only/);
+    assert.throws(()=>installCandidateCodec({proto:{Message:{PollCreationMessage:c}}},{offline:true}),/codec_version_unverified/);
+    assert.equal(c.encode,original);
+});
+test("candidate preserves absence and all explicit boolean combinations across repeated reconstruction",async()=>{
+    const states=[undefined,false,true],samples=[];
+    for(const hideVoter of states)for(const canAddOption of states){
+        const args={...p,...(hideVoter===undefined?{}:{hideVoter}),...(canAddOption===undefined?{}:{canAddOption})};
+        samples.push({r:await encodeOfflinePoll(args,{baileys,now}),hideVoter,canAddOption});
+    }
+    const message=baileys.proto.Message;
+    const codec=message.PollCreationMessage;
+    const originals=Object.fromEntries(["encode","decode","fromObject","toObject"].map(k=>[k,codec[k]]));
+    const restore=installCandidateCodec(baileys,{offline:true});
+    try{
+        for(const {r,hideVoter,canAddOption} of samples){
+            let m=message.decode(r.bytes);
+            for(let i=0;i<5;i++){
+                const poll=m[r.envelope];
+                for(const [key,value] of [["hideParticipantName",hideVoter],["allowAddOption",canAddOption]]){
+                    assert.equal(Object.hasOwn(poll,key),value!==undefined);
+                    if(value!==undefined)assert.equal(poll[key],value);
+                }
+                assert.deepEqual(Buffer.from(message.encode(m).finish()),r.bytes);
+                m=message.fromObject(JSON.parse(JSON.stringify(message.toObject(m,{longs:String,bytes:String}))));
+            }
+        }
+    }finally{restore();}
+    for(const [k,v] of Object.entries(originals))assert.equal(codec[k],v);
+    console.log("Candidate reconstruction matrix: 45 iterations");
+});
+test("candidate refuses invalid extension wire types and repeated fields",()=>{
+    const c=baileys.proto.Message.PollCreationMessage;
+    const restore=installCandidateCodec(baileys,{offline:true});
+    try{
+        for(const bytes of [[0x50,2],[0x50,1,0x50,0],[0x52,1,1],[0x48,0],[0x58,0x80]]){
+            assert.throws(()=>c.decode(Buffer.from(bytes)),/invalid_(wire|extension)/);
+        }
+        const plain=c.decode(Buffer.from([0x12,1,0x41]));
+        assert.equal(plain.name,"A");
+        assert.equal(Object.hasOwn(plain,"hideParticipantName"),false);
+    }finally{restore();}
+});
