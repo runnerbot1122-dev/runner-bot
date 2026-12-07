@@ -6,12 +6,16 @@ function scope(ctx){
     if(!allowed(ctx)||typeof ctx.sessionId!=="string"||!ctx.sessionId||ctx.sessionId.length>128||typeof ctx.sender!=="string"||!ctx.sender||ctx.sender.length>128||typeof ctx.message.key.id!=="string"||!ctx.message.key.id)throw Error("forbidden");
     return JSON.stringify([ctx.sessionId,ctx.chat,ctx.sender]);
 }
+function compactJavaScript(text){
+    return typeof text==="string"&&/^\$(?:(?:const|let|var|await|return|throw|if|for|while|async|function|class)\b|console\s*\.)/.test(text);
+}
 function parseConsole(text){
     if(typeof text!=="string")return null;
     const match=/^([$\u007e\\])(?:[ \t]+|\r?\n)([\s\S]*)$/.exec(text);
-    if(!match)return null;
-    const language=match[1]==="$"?"javascript":match[1]==="~"?"python":"shell";
-    const source=match[2];
+    const compact=!match&&compactJavaScript(text);
+    if(!match&&!compact)return null;
+    const language=compact?"javascript_async":match[1]==="$"?"javascript":match[1]==="~"?"python":"shell";
+    const source=compact?text.slice(1):match[2];
     if(!source.trim()||Buffer.byteLength(source)>MAX_BYTES||source.includes("\0")||Buffer.from(source,"utf8").toString("utf8")!==source)throw Error("invalid_source");
     return {language,source};
 }
@@ -24,7 +28,7 @@ function createConsole({now=Date.now,enablePython=false}={}){
             const owner=scope(ctx);
             const request=parseConsole(ctx.text);
             if(!request)throw Error("invalid_request");
-            if(request.language!=="javascript"&&!(enablePython===true&&request.language==="python"))throw Error("runtime_unavailable");
+            if(!["javascript","javascript_async"].includes(request.language)&&!(enablePython===true&&request.language==="python"))throw Error("runtime_unavailable");
             prune();
             if(pending.size>=MAX_PENDING)throw Error("busy");
             if([...pending.values()].some(p=>p.owner===owner))throw Error("pending_confirmation");
@@ -51,4 +55,4 @@ function createConsole({now=Date.now,enablePython=false}={}){
         }
     });
 }
-module.exports={parseConsole,createConsole};
+module.exports={parseConsole,createConsole,compactJavaScript};
