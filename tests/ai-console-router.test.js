@@ -68,3 +68,62 @@ test("expired session discards its workspace before subsequent requests",async()
     try{assert.match((await r.handle(ctx("\\ ls"))).text,/workspace vazio/);}
     finally{await r.handle(ctx("7console close"));}
 });
+
+test("group WhatsApp bridge works independently of code worker and sends only after confirmation",async()=>{
+    const calls=[];
+    const sock={sendMessage:async(...args)=>{calls.push(args);return {key:{id:"sent",remoteJid:chat}};}};
+    const r=createConsoleRouter({enabled:true,enableBridge:true});
+    assert.match((await r.handle(ctx("7console wa on"))).text,/WhatsApp: on/);
+    const p=await r.handle(ctx("\\ wa poll Qual versão? | Stable | Beta",{sock}));
+    assert.match(p.text,/Qual versão\?/);assert.match(p.text,/Stable/);
+    const id=/confirmar envio ([a-f0-9]{32})/.exec(p.text)[1];
+    assert.equal(calls.length,0);
+    assert.deepEqual(await r.handle(ctx("confirmar envio "+id,{isOwner:false,sock})),{handled:false});
+    assert.deepEqual(await r.handle(ctx("confirmar envio "+id,{sessionId:"other",sock})),{handled:false});
+    const c=ctx("confirmar envio "+id,{sock});
+    assert.match((await r.handle(c)).text,/Envio submetido/);
+    assert.deepEqual(calls,[[chat,{poll:{name:"Qual versão?",values:["Stable","Beta"],selectableCount:1}}]]);
+    assert.deepEqual(await r.handle(c),{handled:true});
+    await r.handle(ctx("7console close"));
+    assert.deepEqual(await r.handle(c),{handled:true});
+    assert.equal(calls.length,1);
+});
+test("bridge cancellation, disable and expiry revoke pending sends",async()=>{
+    let t=0,calls=0;
+    const r=createConsoleRouter({enabled:true,enableBridge:true,now:()=>t});
+    const sock={sendMessage:async()=>{calls++;return {key:{id:"sent",remoteJid:chat}};}};
+    const propose=async()=>/confirmar envio ([a-f0-9]{32})/.exec((await r.handle(ctx("\\ wa text Olá, grupo!",{sock}))).text)[1];
+    await r.handle(ctx("7console wa on"));
+    let id=await propose();
+    assert.match((await r.handle(ctx("cancelar envio "+id,{sock}))).text,/cancelado/);
+    assert.match((await r.handle(ctx("confirmar envio "+id,{sock}))).text,/inexistente ou expirado/);
+    id=await propose();
+    await r.handle(ctx("7console wa off"));
+    await r.handle(ctx("7console wa on"));
+    assert.match((await r.handle(ctx("confirmar envio "+id,{sock}))).text,/inexistente ou expirado/);
+    id=await propose();
+    t=60001;
+    assert.match((await r.handle(ctx("confirmar envio "+id,{sock}))).text,/inexistente ou expirado/);
+    id=await propose();
+    await r.handle(ctx("7console close"));
+    await r.handle(ctx("7console wa on"));
+    assert.match((await r.handle(ctx("confirmar envio "+id,{sock}))).text,/inexistente ou expirado/);
+    assert.equal(calls,0);
+    await r.handle(ctx("7console close"));
+});
+test("WhatsApp bridge opt-in and validates input before any dispatch",async()=>{
+    const disabled=createConsoleRouter({enabled:true});
+    assert.match((await disabled.handle(ctx("7console wa on"))).text,/indisponível/);
+    const r=createConsoleRouter({enabled:true,enableBridge:true});
+    await r.handle(ctx("7console wa on"));
+    assert.match((await r.handle(ctx("\\ wa poll Pergunta | Uma"))).text,/Não foi possível/);
+    assert.match((await r.handle(ctx("\\ wa raw {}"))).text,/Uso:/);
+    let calls=0;
+    const sock={sendMessage:async(...args)=>{calls++;assert.deepEqual(args,[chat,{text:"Olá, grupo!"}]);throw Error("uncertain");}};
+    const p=await r.handle(ctx("\\ wa text Olá, grupo!",{sock}));
+    const id=/confirmar envio ([a-f0-9]{32})/.exec(p.text)[1];
+    assert.match((await r.handle(ctx("confirmar envio "+id,{sock}))).text,/Não foi possível confirmar/);
+    assert.match((await r.handle(ctx("confirmar envio "+id,{sock}))).text,/inexistente ou expirado/);
+    assert.equal(calls,1);
+    await r.handle(ctx("7console close"));
+});
