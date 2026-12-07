@@ -162,3 +162,44 @@ test("actual relayMessage preserves scoped extension through direct, own-device 
     assert.equal(nested.encode,original);
     console.log("Actual Baileys relayMessage exercised with synthetic network/Signal boundary: private, companion, group, ordinary poll and text.");
 });
+
+test("transport identity experiment exposes reconstruction and deep-clone limits",{skip:!path},async()=>{
+    const {createOfflineRelay}=require("./fixtures/ai-poll-relay-fixture");
+    const {root}=protobuf.parse(fs.readFileSync(path,"utf8"),{keepCase:true});
+    const independent=root.lookupType("proto.Message");
+    const fixture=createOfflineRelay(baileys,{patchMessageBeforeSending:async m=>structuredClone(m)});
+    const nested=baileys.proto.Message.PollCreationMessage,original=nested.encode;
+    const p={name:"Preferência",values:["Estável","Beta"],selectableCount:1,hideVoter:true,canAddOption:false};
+    const r=await encodeOfflinePoll(p,{baileys,now});
+    const base=baileys.generateWAMessageFromContent(fixture.recipient,baileys.proto.Message.decode(r.bytes),{userJid:fixture.me,messageId:"clone-fixture"});
+    const target=base.message[r.envelope];
+    const extension=new WeakMap([[target,true]]);
+    let hits=0;
+    try{
+        nested.encode=function(message,writer){
+            const out=original.call(this,message,writer);
+            if(!extension.has(message))return out;
+            hits++;
+            return out.uint32(80).bool(true).uint32(88).bool(false);
+        };
+        const reconstructed=baileys.proto.WebMessageInfo.decode(baileys.proto.WebMessageInfo.encode(base).finish());
+        assert.notEqual(reconstructed.message[r.envelope],target);
+        assert.equal(hits,1);
+        const plain=Buffer.from(baileys.encodeWAMessage(reconstructed.message));
+        const bytes=plain.subarray(0,-plain.at(-1));
+        const restored=independent.decode(bytes)[r.envelope];
+        assert.equal(Object.hasOwn(restored,"hideParticipantName"),false);
+        assert.equal(Object.hasOwn(restored,"allowAddOption"),false);
+        await fixture.sock.relayMessage(fixture.recipient,base.message,{messageId:base.key.id});
+        for(const packet of fixture.encrypted){
+            const data=packet.data;
+            const message=independent.decode(data.subarray(0,-data.at(-1)));
+            const inner=message.deviceSentMessage?.message||message;
+            assert.equal(Object.hasOwn(inner[r.envelope],"hideParticipantName"),false);
+            assert.equal(Object.hasOwn(inner[r.envelope],"allowAddOption"),false);
+        }
+        assert.equal(hits,1);
+        assert.ok(fixture.encrypted.length>0);
+    }finally{nested.encode=original;}
+    console.log("Identity-only encoder is not safe for deep-clone hooks or stored-message reconstruction; live delivery remains blocked.");
+});
