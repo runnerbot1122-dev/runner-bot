@@ -5,6 +5,7 @@ const crypto=require("node:crypto");
 const {createCommitWriter}=require("../src/utils/aiCommitWriter");
 const {createBranchManager}=require("../src/utils/aiBranchManager");
 const {createBaseLookup}=require("../src/utils/aiPublicationPlanner");
+const {createPullRequestWriter}=require("../src/utils/aiPullRequestWriter");
 const {createConsoleRouter}=require("../src/utils/aiConsoleRouter");
 const repo="runnerbot1122-dev/runner-bot",base="feat/ai-terminal-v2",sha="a".repeat(40),oid="b".repeat(40),id="1".repeat(32),sender="12345678901@s.whatsapp.net",name="src/commands/member/commitfixture.js";
 const source='module.exports={name:"commitfixture",execute:async ctx=>{await ctx.reply("ok");}};';
@@ -43,8 +44,14 @@ function simulatedGitHub(){
     const branches=new Map([[base,sha]]),files=new Map(),writes=[];
     const request=async(url,opts)=>{
         if(opts.method==="GET"){
-            if(url.includes("/git/ref/heads/"))return response({ref:"refs/heads/"+base,object:{type:"commit",sha:branches.get(base)}});
-            if(url.includes("/contents/"))return response([]);
+            if(url.includes("/git/ref/heads/")){
+                const ref=url.split("/git/ref/heads/")[1];
+                return response({ref:"refs/heads/"+ref,object:{type:"commit",sha:branches.get(ref)}});
+            }
+            if(url.includes("/contents/")){
+                if(url.endsWith("?ref="+oid))return response({type:"file",path:name,encoding:"base64",content:Buffer.from(source).toString("base64"),size:Buffer.byteLength(source)});
+                return response([]);
+            }
         }
         if(url.endsWith("/git/refs")){
             const body=JSON.parse(opts.body),branch=body.ref.slice("refs/heads/".length);
@@ -62,12 +69,19 @@ function simulatedGitHub(){
             files.set(branch,Buffer.from(file.contents,"base64").toString("utf8"));branches.set(branch,oid);
             return response(success(input));
         }
+        if(url.endsWith("/pulls")){
+            const input=JSON.parse(opts.body);
+            assert.equal(input.base,base);assert.equal(input.draft,true);
+            assert.equal(branches.get(input.head),oid);
+            writes.push("pr");
+            return response({number:42,state:"open",draft:true,head:{ref:input.head,sha:oid,repo:{full_name:repo}},base:{ref:base,sha,repo:{full_name:repo}},html_url:"https://github.com/"+repo+"/pull/42"},201);
+        }
         throw Error("unexpected route");
     };
-    return {branches,files,writes,lookup:createBaseLookup({request,token:()=>"read-fixture"}),create:createBranchManager({request,token:()=>"write-fixture"}),commit:createCommitWriter({request,token:()=>"write-fixture"})};
+    return {branches,files,writes,lookup:createBaseLookup({request,token:()=>"read-fixture"}),create:createBranchManager({request,token:()=>"write-fixture"}),commit:createCommitWriter({request,token:()=>"write-fixture"}),pr:createPullRequestWriter({request,token:()=>"write-fixture"})};
 }
 async function setup(g){
-    const router=createConsoleRouter({enabled:true,lookupPublicationBase:g.lookup,writePublicationBranch:g.create,writePublicationCommit:g.commit});
+    const router=createConsoleRouter({enabled:true,lookupPublicationBase:g.lookup,writePublicationBranch:g.create,writePublicationCommit:g.commit,writePublicationPR:g.pr});
     await router.handle(ctx("7console shell on"));
     await router.handle(ctx("\\ new "+name+"\n"+source));
     const p=await router.handle(ctx("\\ git plan "+name));
@@ -103,6 +117,34 @@ test("concurrent branch head change cannot overwrite the remote branch",async()=
         assert.equal(g.branches.get(branch),"c".repeat(40));
         assert.equal(g.files.size,0);
         assert.match((await router.handle(ctx("confirmar commit "+planId))).text,/inválida/);
+        assert.deepEqual(g.writes,["branch","commit"]);
+    }finally{await router.handle(ctx("7console close"));}
+});
+
+test("complete console publication reaches a reviewed draft PR and preserves the development base",async()=>{
+    const g=simulatedGitHub(),{router,planId}=await setup(g);
+    try{
+        await router.handle(ctx("confirmar branch "+planId));
+        const c=await router.handle(ctx("confirmar commit "+planId));
+        assert.match(c.text,/confirmar pr/);
+        assert.deepEqual(g.writes,["branch","commit"]);
+        const p=await router.handle(ctx("confirmar pr "+planId));
+        assert.match(p.text,/PR rascunho aberto:/);
+        assert.match(p.text,/pull\/42/);
+        assert.equal(g.branches.get(base),sha);
+        assert.deepEqual(g.writes,["branch","commit","pr"]);
+        assert.match((await router.handle(ctx("\\ git branch-status"))).text,/pr_opened/);
+        assert.match((await router.handle(ctx("confirmar pr "+planId))).text,/inválida/);
+        assert.deepEqual(g.writes,["branch","commit","pr"]);
+    }finally{await router.handle(ctx("7console close"));}
+});
+test("changed head prevents PR submission",async()=>{
+    const g=simulatedGitHub(),{router,planId}=await setup(g);
+    try{
+        await router.handle(ctx("confirmar branch "+planId));
+        await router.handle(ctx("confirmar commit "+planId));
+        g.branches.set("ai-draft/"+planId,"c".repeat(40));
+        assert.match((await router.handle(ctx("confirmar pr "+planId))).text,/verificação prévia falhou/);
         assert.deepEqual(g.writes,["branch","commit"]);
     }finally{await router.handle(ctx("7console close"));}
 });
