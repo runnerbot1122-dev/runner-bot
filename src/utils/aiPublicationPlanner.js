@@ -48,10 +48,10 @@ function createBaseLookup({request=fetch,token=()=>process.env.BOT_GITHUB_READ_T
     };
 }
 const lookupBase=createBaseLookup();
-function createPublicationPlanner(ctx,{manager,lookup=lookupBase,check=checkSource,now=Date.now,createBranch,writeCommit}={}){
+function createPublicationPlanner(ctx,{manager,lookup=lookupBase,check=checkSource,now=Date.now,createBranch,writeCommit,openPullRequest}={}){
     const owner=scope(ctx);
     if(!manager||typeof manager.read!=="function"||typeof lookup!=="function"||typeof check!=="function")throw Error("invalid_workspace");
-    let pending=null,active=false,origin=null,lastBranch=null,branchOrigin=null,commitExpiresAt=0;
+    let pending=null,active=false,origin=null,lastBranch=null,branchOrigin=null,commitExpiresAt=0,prOrigin=null,prExpiresAt=0;
     function auth(c){if(scope(c)!==owner)throw Error("forbidden");if(pending&&pending.expiresAt<=now())pending=null;}
     async function read(name){
         const draft=await manager.read(name);
@@ -134,6 +134,25 @@ function createPublicationPlanner(ctx,{manager,lookup=lookupBase,check=checkSour
                 lastBranch=Object.freeze({...plan,publication:"commit_unconfirmed"});
                 try{result=await writeCommit(current,plan,fresh.source);}catch{result={status:"unconfirmed"};}
                 if(result?.status==="committed"&&result.branch===plan.branch&&result.baseSha===plan.baseSha&&result.sourceHash===plan.sourceHash&&typeof result.commitSha==="string"&&SHA.test(result.commitSha)&&result.commitSha!==plan.baseSha)lastBranch=Object.freeze({...plan,publication:"committed",commitSha:result.commitSha});
+                if(lastBranch.publication==="committed"){prOrigin=current.message.key.id;prExpiresAt=now()+TTL;}
+                return {...lastBranch};
+            }finally{active=false;}
+        },
+        async confirmPullRequest(current,id){
+            auth(current);
+            if(typeof openPullRequest!=="function")throw Error("github_write_not_configured");
+            if(active||!lastBranch||lastBranch.publication!=="committed"||lastBranch.id!==id||current.message.key.id===prOrigin||current.text!=="confirmar pr "+id||prExpiresAt<=now())throw Error("invalid_pr_confirmation");
+            const plan=lastBranch;active=true;
+            lastBranch=Object.freeze({...plan,publication:"pr_aborted"});
+            try{
+                const draft=await read(plan.path);
+                if(draft.currentHash!==plan.sourceHash)throw Error("draft_conflict");
+                if(prExpiresAt<=now())throw Error("unknown_plan");
+                lastBranch=Object.freeze({...plan,publication:"pr_unconfirmed"});
+                let result;
+                try{result=await openPullRequest(current,plan);}catch{result={status:"unconfirmed"};}
+                if(result?.status==="opened"&&result.commitSha===plan.commitSha&&result.branch===plan.branch&&Number.isSafeInteger(result.number)&&result.number>0&&result.url==="https://github.com/"+REPO+"/pull/"+result.number)lastBranch=Object.freeze({...plan,publication:"pr_opened",prNumber:result.number,prUrl:result.url});
+                else if(["conflict","preflight_unavailable"].includes(result?.status))lastBranch=Object.freeze({...plan,publication:"pr_aborted"});
                 return {...lastBranch};
             }finally{active=false;}
         },
