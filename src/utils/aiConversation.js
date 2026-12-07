@@ -36,7 +36,8 @@ async function askConversation({chat,sender,sessionId,sock,provider,text,fallbac
         ];
         const respond=()=>askWithFallback(provider,messages,fallback);
         const result=agentContext ? await require("./aiFunctionCalling").runAgent({ctx:{...agentContext,text},messages,provider,fallback:respond}) : await respond();
-        memory.complete(task,text,result.text);
+        // Keep raw administrative metrics out of provider-bound conversation history.
+        memory.complete(task,text,result.diagnostic?"Consulta local de hospedagem respondida; métricas não armazenadas no histórico.":result.text);
         return result;
     } finally {memory.abort(task);}
 }
