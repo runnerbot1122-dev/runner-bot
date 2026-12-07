@@ -3,6 +3,7 @@ const {getRegistry}=require("./aiCommandRegistry");
 const {getBotName}=require("./botNameStore");
 const {createOrchestrator}=require("./aiAgentOrchestrator");
 const {createNaturalDiagnostics}=require("./aiNaturalDiagnostics");
+const {selectWithGemini}=require("./aiToolSelection");
 function directCall(text,botName){
     let value=String(text||"").trim();
     const name=String(botName||"").trim();
@@ -98,7 +99,7 @@ let agent;
 function runAgent(options){
     if(!agent){
         const registry=getRegistry();
-        agent=createAgent({registry,naturalDiagnostics:process.env.BOT_DEV_ORCHESTRATOR==="true"?createNaturalDiagnostics({registry,botName:getBotName}):undefined});
+        agent=createAgent({registry,naturalDiagnostics:process.env.BOT_DEV_ORCHESTRATOR==="true"?createNaturalDiagnostics({registry,botName:getBotName,selectTools:process.env.BOT_DEV_ORCHESTRATOR_AI==="true"&&process.env.GEMINI_API_KEY?selectWithGemini:undefined}):undefined});
     }
     return agent(options);
 }
