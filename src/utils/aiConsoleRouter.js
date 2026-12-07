@@ -4,6 +4,7 @@ const {createConsole,parseConsole}=require("./aiDeveloperConsole");
 const {createFileManager}=require("./aiFileManager");
 const {createShellConsole}=require("./aiShellConsole");
 const {normalizeResult,normalizeFailure}=require("./aiConsoleResult");
+const {configuredWorker}=require("./aiWorkerClient");
 const TTL=600000,MAX_SESSIONS=8,MAX_SEEN=256;
 const PATH="src/commands/(?:member|menu)/[a-z][a-z0-9_-]{0,39}\\.js";
 const draftPattern=new RegExp("^\\\\[ \\t]+(new|edit)[ \\t]+("+PATH+")(?:"+ "[ \\t]+([a-f0-9]{64}))?\\r?\\n([\\s\\S]+)$");
@@ -89,7 +90,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft}={}){
                     const draft=s.console.confirm(ctx,req.id);s.pending=null;
                     if(typeof runDraft!=="function"||!(draft.language==="javascript"?s.js:s.py))return reply("Runtime indisponível.");
                     let r;
-                    try{r=normalizeResult(await runDraft(draft));}catch(e){r=normalizeFailure(e);}
+                    try{const raw=await runDraft(draft);r={...normalizeResult(raw),truncated:raw.truncated===true||normalizeResult(raw).truncated};}catch(e){r=normalizeFailure(e);}
                     return reply([r.label,"Saída não verificada:",r.output||"(sem saída)",...(r.truncated?["[Saída truncada]"]:[])].join("\n"));
                 }
                 if(ctx.text.startsWith("\\")){
@@ -116,7 +117,11 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft}={}){
 let router;
 async function processConsoleMessage(ctx){
     if(process.env.BOT_DEV_CONSOLE!=="true")return false;
-    if(!router)router=createConsoleRouter({enabled:true});
+    if(!router){
+        let runDraft;
+        try{runDraft=configuredWorker();}catch{/* Invalid worker configuration fails closed; shell remains available. */}
+        router=createConsoleRouter({enabled:true,runDraft});
+    }
     const r=await router.handle(ctx);
     if(!r.handled)return false;
     if(r.text)await ctx.reply(r.text);
