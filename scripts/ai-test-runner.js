@@ -7,7 +7,7 @@ const os=require("node:os");
 const path=require("node:path");
 const {promisify}=require("node:util");
 const exec=promisify(execFile);
-const IMAGE="node:20-bookworm-slim";
+const IMAGE="node:20-bookworm-slim",PYTHON_IMAGE="python:3.12-slim-bookworm";
 const MAX_SOURCE=65536,MAX_OUTPUT=32768;
 let active=false;
 const WORKER=[
@@ -24,6 +24,15 @@ function validate(source,testSource){
 }
 async function runDraftTests(source,testSource){
     validate(source,testSource);
+    return runContainer("javascript",JSON.stringify({source,testSource}));
+}
+async function runPythonDraft(source){
+    if(typeof source!=="string"||!source.trim()||Buffer.byteLength(source)>16384||source.includes("\0")||Buffer.from(source,"utf8").toString("utf8")!==source)throw Error("invalid_source");
+    return runContainer("python",source);
+}
+async function runContainer(language,input){
+    const python=language==="python";
+    const imageName=python?PYTHON_IMAGE:IMAGE;
     if(process.platform!=="linux"||process.env.AI_DEV_CONTAINER_RUNNER!=="1")throw Error("runner_disabled");
     if(active)throw Error("busy");
     active=true;
@@ -34,12 +43,12 @@ async function runDraftTests(source,testSource){
         const base=["--config",config,"--host","unix:///var/run/docker.sock"];
         const env={PATH:process.env.PATH||"/usr/bin:/bin",HOME:config,LANG:"C"};
         // Resolve the locally provisioned image once, so tag changes cannot change this run.
-        const image=await exec("docker",[...base,"image","inspect","--format","{{.Id}}",IMAGE],{env,timeout:5000,maxBuffer:4096});
+        const image=await exec("docker",[...base,"image","inspect","--format","{{.Id}}",imageName],{env,timeout:5000,maxBuffer:4096});
         const id=image.stdout.trim();
         if(!/^sha256:[a-f0-9]{64}$/.test(id))throw Error("image_unavailable");
         try{
             return await new Promise((resolve,reject)=>{
-                const args=[...base,"run","--pull=never","--name",name,"--init","--network","none","--ipc","none","--read-only","--cap-drop","ALL","--security-opt","no-new-privileges=true","--pids-limit","64","--memory","128m","--memory-swap","128m","--cpus","1","--user","65534:65534","--tmpfs","/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777","--ulimit","core=0","--log-driver","local","--log-opt","max-size=1m","--log-opt","max-file=1","--log-opt","compress=false","-i","--entrypoint","node",id,"-e",WORKER];
+                const args=[...base,"run","--pull=never","--name",name,"--init","--network","none","--ipc","none","--read-only","--cap-drop","ALL","--security-opt","no-new-privileges=true","--pids-limit","64","--memory","128m","--memory-swap","128m","--cpus","1","--user","65534:65534","--tmpfs","/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777","--ulimit","core=0","--log-driver","local","--log-opt","max-size=1m","--log-opt","max-file=1","--log-opt","compress=false","--workdir","/tmp","-i",...(python?["--entrypoint","python3",id,"-I","-B","-u","-"]:["--entrypoint","node",id,"-e",WORKER])];
                 const child=spawn("docker",args,{env,shell:false,stdio:["pipe","pipe","pipe"]});
                 let bytes=0,reason=null;const chunks=[];
                 const stop=r=>{if(!reason){reason=r;child.kill("SIGKILL");}};
@@ -57,7 +66,7 @@ async function runDraftTests(source,testSource){
                     clearTimeout(timer);
                     resolve({status:reason||(code===0?"passed":code===1?"failed":"runner_error"),exitCode:code,output:Buffer.concat(chunks).toString("utf8"),imageId:id});
                 });
-                child.stdin.end(JSON.stringify({source,testSource}));
+                child.stdin.end(input);
             });
         }finally{
             try{await exec("docker",[...base,"rm","-f",name],{env,timeout:10000,maxBuffer:8192});}
@@ -67,4 +76,4 @@ async function runDraftTests(source,testSource){
         try{if(config)await fs.rm(config,{recursive:true,force:true});}finally{active=false;}
     }
 }
-module.exports={runDraftTests};
+module.exports={runDraftTests,runPythonDraft};
