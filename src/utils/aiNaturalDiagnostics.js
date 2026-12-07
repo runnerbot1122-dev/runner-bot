@@ -1,6 +1,7 @@
 "use strict";
 const {allowed}=require("./aiDeveloperInspector");
 const {snapshot}=require("./aiHostingStatus");
+const {interpretResources}=require("./aiDiagnosticInterpretation");
 const {catalogFor,validateSelection}=require("./aiToolSelection");
 function normalize(s){return s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\s+/g," ").trim();}
 function hostingGoal(text,botName){
@@ -44,6 +45,7 @@ function createNaturalDiagnostics({registry,readHosting=snapshot,botName=()=>""}
                     const result=await readHosting(ctx,view);
                     if(result?.view!==view||!Array.isArray(result.lines)||!result.lines.length||result.lines.length>10||result.lines.some(l=>typeof l!=="string"||l.length>300))throw Error("invalid_result");
                     lines.push("",s.label+":",...result.lines);
+                    if(view==="resources")lines.push(...interpretResources(result.evidence));
                     completed++;
                 }catch{
                     lines.push("",s.label+": não consegui confirmar esta consulta.");
@@ -52,7 +54,6 @@ function createNaturalDiagnostics({registry,readHosting=snapshot,botName=()=>""}
             }
             if(!completed)lines[0]="Não consegui obter os dados do processo.";
             else if(completed!==steps.length)lines[0]="Consegui consultar parte dos dados do processo:";
-            if(ids.includes("hosting_resources")&&completed>0)lines.push("Para dizer se o consumo está alto, preciso do limite de memória da hospedagem e do histórico de uso.");
             return reply(lines.join("\n"));
         }finally{busy.delete(key);active--;}
     };
