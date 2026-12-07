@@ -84,3 +84,81 @@ test("isolated nested codec extension survives actual pre-encryption serializer 
     assert.equal(Object.hasOwn(unpatched,"hideParticipantName"),false);
     console.log("Scoped test-only codec extension survived actual Baileys pre-encryption serializer; live relay not exercised.");
 });
+
+test("actual relayMessage preserves scoped extension through direct, own-device and group serialization",{skip:!path},async()=>{
+    const {createOfflineRelay}=require("./fixtures/ai-poll-relay-fixture");
+    const {root}=protobuf.parse(fs.readFileSync(path,"utf8"),{keepCase:true});
+    const independent=root.lookupType("proto.Message");
+    const fixture=createOfflineRelay(baileys);
+    const nested=baileys.proto.Message.PollCreationMessage;
+    const original=nested.encode;
+    const extension=new WeakMap();
+    const p={name:"Preferência",values:["Estável","Beta"],selectableCount:1,endDate,hideVoter:true,canAddOption:false};
+    const wanted={endTime:Date.parse(endDate)/1000,hideParticipantName:true,allowAddOption:false};
+    function decode(data){
+        const pad=data[data.length-1];
+        assert.ok(pad>=1&&pad<=16&&data.subarray(-pad).every(x=>x===pad));
+        return independent.decode(data.subarray(0,-pad));
+    }
+    function pollFrom(message){
+        const m=message.deviceSentMessage?.message||message;
+        return m.pollCreationMessage||m.pollCreationMessageV3;
+    }
+    function verifyCaptured(packets){
+        let count=0,own=0;
+        for(const packet of packets){
+            const message=decode(packet.data),poll=pollFrom(message);
+            if(!poll)continue;
+            count++;
+            if(message.deviceSentMessage)own++;
+            assert.equal(poll.name,p.name);
+            assert.deepEqual(poll.options.map(o=>o.optionName),p.values);
+            assert.equal(poll.selectableOptionsCount,p.selectableCount);
+            assert.equal(String(poll.endTime),String(wanted.endTime));
+            assert.equal(poll.hideParticipantName,true);
+            assert.equal(poll.allowAddOption,false);
+            assert.ok(Object.hasOwn(poll,"allowAddOption"));
+        }
+        return {count,own};
+    }
+    try{
+        nested.encode=function(message,writer){
+            const out=original.call(this,message,writer),ext=extension.get(message);
+            return ext?out.uint32(72).int64(ext.endTime).uint32(80).bool(ext.hideParticipantName).uint32(88).bool(ext.allowAddOption):out;
+        };
+        for(const [jid,kind] of [[fixture.recipient,"direct"],[fixture.group,"group"]]){
+            const r=await encodeOfflinePoll(p,{baileys,now,timestampUnit:"seconds"});
+            const m=baileys.generateWAMessageFromContent(jid,baileys.proto.Message.decode(r.bytes),{userJid:fixture.me,messageId:"fixture-"+kind});
+            const target=m.message[r.envelope];
+            // Bind after message construction, which clones the nested object.
+            extension.set(target,wanted);
+            const before=fixture.encrypted.length;
+            assert.equal(await fixture.sock.relayMessage(jid,m.message,{messageId:m.key.id}),m.key.id);
+            const packets=fixture.encrypted.slice(before),verified=verifyCaptured(packets);
+            assert.ok(verified.count>0);
+            if(kind==="direct"){
+                assert.ok(verified.own>0);
+                assert.ok(verified.count>verified.own);
+            }else assert.equal(verified.count,1);
+            assert.equal(fixture.stanzas.at(-1).attrs.to,jid);
+            extension.delete(target);
+        }
+        const ordinary=await baileys.generateWAMessageContent({poll:{name:"Normal",values:["A","B"],selectableCount:1}},{});
+        const before=fixture.encrypted.length;
+        await fixture.sock.relayMessage(fixture.recipient,ordinary,{messageId:"ordinary-poll"});
+        for(const packet of fixture.encrypted.slice(before)){
+            const poll=pollFrom(decode(packet.data));
+            assert.ok(poll);
+            for(const k of ["endTime","hideParticipantName","allowAddOption"])assert.equal(Object.hasOwn(poll,k),false);
+        }
+        const text=baileys.proto.Message.fromObject({conversation:"ordinary"});
+        const mark=fixture.encrypted.length;
+        await fixture.sock.relayMessage(fixture.recipient,text,{messageId:"ordinary-text"});
+        for(const packet of fixture.encrypted.slice(mark)){
+            const message=decode(packet.data);
+            assert.equal((message.deviceSentMessage?.message||message).conversation,"ordinary");
+        }
+    }finally{nested.encode=original;}
+    assert.equal(nested.encode,original);
+    console.log("Actual Baileys relayMessage exercised with synthetic network/Signal boundary: private, companion, group, ordinary poll and text.");
+});
