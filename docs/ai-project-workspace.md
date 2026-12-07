@@ -1,0 +1,5 @@
+# Project Workspace
+
+Development-host-only snapshot from a trusted checkout and an exact Git commit SHA. The snapshot copies eligible tracked regular files, including the dependency manifests, source, tests and documentation. It excludes symlinks, untracked files, repository metadata, runtime storage, sessions and private configuration paths. This is a path-based selection, not a secret scanner: tracked eligible source must still be reviewed before it is shared or run. The snapshot is read-only through its API and disposable. It is not yet a full runnable project or a real Git working tree. Assets, private configuration, dependencies and other ineligible files are intentionally absent. No production paths, remote repository fetches, arbitrary commands or WhatsApp access are provided.
+
+Limits: 2500 files, 2 MiB per file, 32 MiB total. Each file has a SHA-256 fingerprint and the snapshot retains the base commit. The next stage must establish an isolated test worker with reviewed fixtures, a separate writable checkout and dependency provisioning; do not run the snapshot on the production host.
