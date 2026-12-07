@@ -67,3 +67,56 @@ test("console prepares and cancels plans privately without model or write access
         assert.match((await r.handle(g("\\ git plan "+name))).text,/no privado/);
     }finally{await r.handle(ctx("7console close"));await r.handle(g("7console close"));}
 });
+
+test("branch confirmation is one-use and verifies draft and remote base again",async()=>{
+    const baseCtx=ctx(),manager=await createFileManager(baseCtx);
+    let calls=0,remote=sha;
+    try{
+        await manager.create(name,source);
+        const p=createPublicationPlanner(baseCtx,{manager,lookup:async(c,path)=>({...await lookup(c,path),baseSha:remote}),createBranch:async(c,plan)=>{calls++;return {status:"created",branch:plan.branch,baseSha:plan.baseSha};}});
+        let plan=await p.prepare(ctx(),name);
+        await assert.rejects(p.confirmBranch(ctx("confirmar branch "+plan.id,{sessionId:"other"}),plan.id),/forbidden/);
+        remote="b".repeat(40);
+        await assert.rejects(p.confirmBranch(ctx("confirmar branch "+plan.id),plan.id),/base_conflict/);
+        assert.equal(calls,0);
+        plan=await p.prepare(ctx(),name);
+        await manager.edit(name,plan.sourceHash,source+"\n");
+        await assert.rejects(p.confirmBranch(ctx("confirmar branch "+plan.id),plan.id),/draft_conflict/);
+        assert.equal(calls,0);
+        plan=await p.prepare(ctx(),name);
+        const result=await p.confirmBranch(ctx("confirmar branch "+plan.id),plan.id);
+        assert.equal(result.publication,"branch_created");
+        assert.equal(result.branch,plan.branch);
+        assert.deepEqual(p.branchStatus(ctx()),result);
+        await assert.rejects(p.confirmBranch(ctx("confirmar branch "+plan.id),plan.id),/invalid_confirmation/);
+        assert.equal(calls,1);
+    }finally{await manager.close();}
+});
+test("uncertain branch submission is recorded without automatic retry",async()=>{
+    const baseCtx=ctx(),manager=await createFileManager(baseCtx);let calls=0;
+    try{
+        await manager.create(name,source);
+        const p=createPublicationPlanner(baseCtx,{manager,lookup,createBranch:async()=>{calls++;throw Error("network");}});
+        const plan=await p.prepare(ctx(),name);
+        const result=await p.confirmBranch(ctx("confirmar branch "+plan.id),plan.id);
+        assert.equal(result.publication,"branch_unconfirmed");
+        assert.equal(p.branchStatus(ctx()).branch,plan.branch);
+        await assert.rejects(p.confirmBranch(ctx("confirmar branch "+plan.id),plan.id),/invalid_confirmation/);
+        assert.equal(calls,1);
+    }finally{await manager.close();}
+});
+test("console branch creation requires explicit confirmation and a configured writer",async()=>{
+    let calls=0;
+    const r=createConsoleRouter({enabled:true,lookupPublicationBase:lookup,writePublicationBranch:async(c,p)=>{calls++;return {status:"created",branch:p.branch,baseSha:p.baseSha};}});
+    try{
+        await r.handle(ctx("7console shell on"));
+        await r.handle(ctx("\\ new "+name+"\n"+source));
+        const p=await r.handle(ctx("\\ git plan "+name));
+        const id=/confirmar branch ([a-f0-9]{32})/.exec(p.text)[1];
+        assert.equal(calls,0);
+        assert.match((await r.handle(ctx("confirmar branch "+id))).text,/Branch criada/);
+        assert.match((await r.handle(ctx("\\ git branch-status"))).text,/branch_created/);
+        assert.match((await r.handle(ctx("confirmar branch "+id))).text,/confirmação inválida/);
+        assert.equal(calls,1);
+    }finally{await r.handle(ctx("7console close"));}
+});
