@@ -1,0 +1,39 @@
+"use strict";
+// Reviewed interface summary, not a dump of source files or runtime state.
+// Keep the contract in sync with loader.js, handler.js and commandRunner.js.
+const manifest=require("../../package.json");
+const lock=require("../../package-lock.json");
+function projectContext(){
+    if(manifest.type!=="commonjs"||lock.lockfileVersion!==3||lock.packages?.[""]?.dependencies?.["@whiskeysockets/baileys"]!==manifest.dependencies?.["@whiskeysockets/baileys"])throw Error("project_context_mismatch");
+    const baileys=lock.packages?.["node_modules/@whiskeysockets/baileys"]?.version;
+    if(typeof baileys!=="string"||! /^\d+\.\d+\.\d+$/.test(baileys))throw Error("project_context_mismatch");
+    return {
+        schemaVersion:1,
+        moduleSystem:"CommonJS",
+        dependencies:{baileys:{package:"@whiskeysockets/baileys",lockedVersion:baileys}},
+        commandContract:{
+            directories:["src/commands/member","src/commands/menu"],
+            export:"module.exports = { name, description, execute: async (ctx) => { ... } }",
+            name:"string or array of aliases; normalized to lowercase; first registered alias wins",
+            category:"Inferred from directory if absent. Omit explicit category; do not request privileged categories.",
+            execute:"async function taking the existing trusted ctx object",
+            context:{
+                args:"array of argument strings",
+                command:"resolved command name",
+                prefix:"configured command prefix",
+                isGroup:"boolean",
+                isOwner:"trusted boolean; never modify",
+                isAdmin:"trusted boolean; never modify",
+                reply:"await ctx.reply(text)",
+                replyNYX:"await ctx.replyNYX(text, 'bot' or 'user')",
+                react:"await ctx.react(emoji)"
+            },
+            argumentNote:"The normal command runner converts first-argument on/off aliases to 1/0 for most commands.",
+            usage:"Use ctx.prefix instead of a hardcoded prefix. Validate arguments, await replies, and handle expected errors.",
+            example:"module.exports = { name: 'exemplo', description: 'Mostra uma mensagem', execute: async (ctx) => { await ctx.reply('Exemplo'); } };"
+        },
+        boundaries:["Generate only the requested draft. Use reviewed context methods for replies. Do not invent helper imports or modify trusted identity, permissions, loader or configuration.","No direct socket, network calls, file access, new dependencies or administrative actions in this initial draft workflow.","No loaded command inventory, private source, session data, secrets or deployment information is included. Check alias collisions and functionality before publishing."],
+        evidence:["package.json","package-lock.json","src/core/loader.js","src/core/handler.js","src/core/commandRunner.js","src/commands/member/dado.js","src/commands/member/ping.js","src/commands/menu/menuia.js"]
+    };
+}
+module.exports={projectContext};
