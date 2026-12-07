@@ -47,9 +47,9 @@ function requestKind(ctx){
     if(/^[$~\\](?:[ \t]|\r?\n)/.test(t))return {kind:"runtime"};
     return null;
 }
-function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode,lookupPublicationBase,writePublicationBranch,writePublicationCommit,writePublicationPR,queryPublicationCI,queryPublicationRecovery,diagnosticRegistry,selectDiagnosticTools,verifyPoll=verifyAdvancedPoll}={}){
+function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode,lookupPublicationBase,writePublicationBranch,writePublicationCommit,writePublicationPR,queryPublicationCI,queryPublicationRecovery,diagnosticRegistry,selectDiagnosticTools,verifyPoll=verifyAdvancedPoll,preparePollDelivery}={}){
     const sessions=new Map(),seen=new Map();
-    const bridge=createBridge({enabled:enableBridge,now,sendTimeoutMs,verifyPoll});
+    const bridge=createBridge({enabled:enableBridge,now,sendTimeoutMs,verifyPoll,preparePollDelivery});
     let busy=false;
     const reply=(text)=>({handled:true,text});
     const scope=c=>JSON.stringify([c.sessionId,c.chat,c.sender]);
