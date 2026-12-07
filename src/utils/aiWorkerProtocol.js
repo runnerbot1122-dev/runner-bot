@@ -27,7 +27,7 @@ function createProtocol({key,now=Date.now}={}){
         return JSON.parse(wire.payload);
     }
     function draftValid(d){
-        return ["javascript","python","command_test"].includes(d?.language)&&typeof d.source==="string"&&d.source.trim()&&Buffer.byteLength(d.source)<=16384&&!d.source.includes("\0")&&Buffer.from(d.source,"utf8").toString("utf8")===d.source&&typeof d.hash==="string"&&HEX.test(d.hash)&&hash(d.source)===d.hash;
+        return ["javascript","javascript_async","python","command_test"].includes(d?.language)&&typeof d.source==="string"&&d.source.trim()&&Buffer.byteLength(d.source)<=16384&&!d.source.includes("\0")&&Buffer.from(d.source,"utf8").toString("utf8")===d.source&&typeof d.hash==="string"&&HEX.test(d.hash)&&hash(d.source)===d.hash;
     }
     function fresh(b){
         const time=now();
