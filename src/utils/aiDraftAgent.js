@@ -6,6 +6,7 @@ const {createPatch,preview}=require("./aiPatchEngine");
 const {checkSource}=require("./aiExecutionEngine");
 const {projectContext}=require("./aiProjectContext");
 const {analyzeDraft}=require("./aiArchitectureReview");
+const {astReview}=require("./aiBugDetection");
 const PATH=/^src\/commands\/(?:member|menu)\/[a-z][a-z0-9_-]{0,39}\.js$/;
 const hash=s=>crypto.createHash("sha256").update(s,"utf8").digest("hex");
 const TTL=120000,MAX_SOURCE=8192;
@@ -45,7 +46,7 @@ function createDraftAgent(ctx,{manager,generate=generateDraft,check=checkSource,
     if(ctx.isGroup&&!ownsGroupWorkspace(manager,ctx))throw Error("forbidden");
     let pending=null,active=false;
     function auth(c){if(scope(c)!==owner)throw Error("forbidden");if(pending&&pending.expiresAt<=now())pending=null;}
-    function details(p){const d=preview(p.patch);return {id:p.id,name:p.name,mode:p.mode,summary:p.summary,hash:p.patch.resultHash,added:d.added,removed:d.removed,diff:d.text,truncated:d.truncated,syntax:"passed",architecture:p.architecture,expiresAt:p.expiresAt,applied:false};}
+    function details(p){const d=preview(p.patch);return {id:p.id,name:p.name,mode:p.mode,summary:p.summary,hash:p.patch.resultHash,added:d.added,removed:d.removed,diff:d.text,truncated:d.truncated,syntax:"passed",architecture:p.architecture,diagnosis:structuredClone(p.diagnosis),expiresAt:p.expiresAt,applied:false};}
     return Object.freeze({
         async propose(current,{mode,name,task}={}){
             auth(current);
@@ -68,7 +69,8 @@ function createDraftAgent(ctx,{manager,generate=generateDraft,check=checkSource,
                 const syntax=await check(output.source);
                 if(syntax?.status!=="passed"||syntax.exitCode!==0)throw Error("syntax_failed");
                 const architecture=analyzeDraft(name,output.source);
-                pending={architecture,id:crypto.randomBytes(16).toString("hex"),origin:current.message.key.id,name,mode,source:output.source,summary:output.summary,baseHash,patch,expiresAt:now()+TTL};
+                const diagnosis={...astReview(output.source),syntax:"passed",executed:false};
+                pending={architecture,diagnosis,id:crypto.randomBytes(16).toString("hex"),origin:current.message.key.id,name,mode,source:output.source,summary:output.summary,baseHash,patch,expiresAt:now()+TTL};
                 return details(pending);
             }finally{active=false;}
         },
