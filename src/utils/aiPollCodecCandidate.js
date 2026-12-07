@@ -1,7 +1,8 @@
 "use strict";
 // Candidate codec for offline acceptance only. No startup integration or socket access.
 const {Reader}=require("protobufjs/minimal");
-const {inspectNestedExtensions}=require("./aiPollWireAdapter");
+const {inspectNestedExtensions,inspectOfflineExtensions}=require("./aiPollWireAdapter");
+const {validateAdvancedPoll}=require("./aiAdvancedPolls");
 const fs=require("node:fs");
 const path=require("node:path");
 const active=new WeakSet();
@@ -93,4 +94,33 @@ function installCandidateCodec(baileys,{offline=false}={}){
         restored=true;
     };
 }
-module.exports={installCandidateCodec};
+// The exact Plogme 2.2.21 generator uses milliseconds in the ordinary
+// and V3 branches (static audit #298). Other envelopes remain out of scope.
+async function prepareOfflineCandidatePoll(args,{baileys,now=Date.now}={}){
+    verifyLibrary(baileys);
+    const message=baileys.proto.Message;
+    if(!active.has(message.PollCreationMessage))throw Error("candidate_not_installed");
+    const p=validateAdvancedPoll(args,{now});
+    const key=p.selectableCount===1?"pollCreationMessageV3":"pollCreationMessage";
+    const tag=key==="pollCreationMessageV3"?64:49;
+    const base=await baileys.generateWAMessageContent({poll:{name:p.name,values:p.values,selectableCount:p.selectableCount}},{});
+    if(!active.has(message.PollCreationMessage))throw Error("candidate_not_installed");
+    const keys=Object.keys(base).filter(k=>/^pollCreationMessage(?:V\d+)?$/.test(k)&&base[k]);
+    if(keys.length!==1||keys[0]!==key)throw Error("unverified_envelope");
+    const ext={};
+    if(Object.hasOwn(p,"endDate"))ext.endTime=Date.parse(p.endDate);
+    if(Object.hasOwn(p,"hideVoter"))ext.hideParticipantName=p.hideVoter;
+    if(Object.hasOwn(p,"canAddOption"))ext.allowAddOption=p.canAddOption;
+    const m=message.fromObject({...base,[key]:{...base[key],...ext}});
+    const bytes=Buffer.from(message.encode(m).finish());
+    const observed=inspectOfflineExtensions(bytes,tag);
+    if(JSON.stringify(observed)!==JSON.stringify({...ext,...(Object.hasOwn(ext,"endTime")?{endTime:String(ext.endTime)}:{})}))throw Error("extension_not_preserved");
+    const decoded=message.decode(bytes),poll=decoded[key];
+    if(!poll||poll.name!==p.name||poll.selectableOptionsCount!==p.selectableCount||JSON.stringify(poll.options.map(o=>o.optionName))!==JSON.stringify(p.values))throw Error("base_poll_mismatch");
+    // Verify that all remaining known fields, including the poll secret, are unchanged.
+    for(const k of names)delete decoded[key][k];
+    if(!Buffer.from(message.encode(decoded).finish()).equals(Buffer.from(message.encode(base).finish())))throw Error("base_poll_changed");
+    // The caller receives only an offline result, not a socket action.
+    return {message:m,bytes,envelope:key,envelopeTag:tag,timestampUnit:Object.hasOwn(ext,"endTime")?"milliseconds":null,delivery:"disabled"};
+}
+module.exports={installCandidateCodec,prepareOfflineCandidatePoll};
