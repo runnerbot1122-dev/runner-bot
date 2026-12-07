@@ -4,6 +4,7 @@ const {allowed}=require("./aiDeveloperInspector");
 const {checkSource}=require("./aiExecutionEngine");
 const {astReview}=require("./aiBugDetection");
 const {analyzeDraft}=require("./aiArchitectureReview");
+const {testCommand,validateCases}=require("./aiCommandTest");
 const REPO="runnerbot1122-dev/runner-bot",BASE="feat/ai-terminal-v2";
 const PATH=/^src\/commands\/(?:member|menu)\/[a-z][a-z0-9_-]{0,39}\.js$/;
 const SHA=/^[a-f0-9]{40}$/,HASH=/^[a-f0-9]{64}$/;
@@ -48,7 +49,7 @@ function createBaseLookup({request=fetch,token=()=>process.env.BOT_GITHUB_READ_T
     };
 }
 const lookupBase=createBaseLookup();
-function createPublicationPlanner(ctx,{manager,lookup=lookupBase,check=checkSource,now=Date.now,createBranch,writeCommit,openPullRequest}={}){
+function createPublicationPlanner(ctx,{manager,lookup=lookupBase,check=checkSource,now=Date.now,createBranch,writeCommit,openPullRequest,runDraft}={}){
     const owner=scope(ctx);
     if(!manager||typeof manager.read!=="function"||typeof lookup!=="function"||typeof check!=="function")throw Error("invalid_workspace");
     let pending=null,active=false,origin=null,lastBranch=null,branchOrigin=null,commitExpiresAt=0,prOrigin=null,prExpiresAt=0;
@@ -60,7 +61,7 @@ function createPublicationPlanner(ctx,{manager,lookup=lookupBase,check=checkSour
         return draft;
     }
     return Object.freeze({
-        async prepare(current,name){
+        async prepare(current,name,{cases}={}){
             auth(current);
             if(active||pending)throw Error("busy");
             if(typeof name!=="string"||!PATH.test(name))throw Error("invalid_path");
@@ -70,12 +71,20 @@ function createPublicationPlanner(ctx,{manager,lookup=lookupBase,check=checkSour
                 const syntax=await check(draft.source);
                 if(syntax?.status!=="passed"||syntax.exitCode!==0)throw Error("syntax_failed");
                 if(astReview(draft.source).status!=="no_obvious_findings"||analyzeDraft(name,draft.source).status!=="no_obvious_findings")throw Error("review_required");
+                let functional=null;
+                if(cases!==undefined){
+                    if(typeof runDraft!=="function")throw Error("runner_unavailable");
+                    const fixed=validateCases(cases);
+                    const tested=await testCommand(draft.source,fixed,runDraft);
+                    if(tested.status!=="passed"||tested.sourceHash!==draft.currentHash)throw Error("publication_test_failed");
+                    functional=Object.freeze({suite:tested.suite,caseCount:tested.caseCount,sourceHash:tested.sourceHash,requestHash:tested.requestHash,complete:false});
+                }
                 const base=await lookup(current,name);
                 if(base?.repository!==REPO||base.base!==BASE||typeof base.baseSha!=="string"||!SHA.test(base.baseSha)||base.path!==name||base.absent!==true)throw Error("invalid_base");
                 const currentDraft=await read(name);
                 if(currentDraft.currentHash!==draft.currentHash)throw Error("draft_conflict");
                 const id=crypto.randomBytes(16).toString("hex");
-                pending=Object.freeze({id,repository:REPO,base:BASE,baseSha:base.baseSha,branch:"ai-draft/"+id,path:name,sourceHash:draft.currentHash,bytes:Buffer.byteLength(draft.source),commitMessage:"feat: add "+name.split("/").pop().slice(0,-3)+" command",expiresAt:now()+TTL,publication:"not_started",functionalTests:"not_attested"});
+                pending=Object.freeze({id,repository:REPO,base:BASE,baseSha:base.baseSha,branch:"ai-draft/"+id,path:name,sourceHash:draft.currentHash,bytes:Buffer.byteLength(draft.source),commitMessage:"feat: add "+name.split("/").pop().slice(0,-3)+" command",expiresAt:now()+TTL,publication:"not_started",functionalTests:functional?"passed_simulated_context":"not_attested",...(functional?{functional}: {})});
                 origin=current.message.key.id;
                 return {...pending};
             }finally{active=false;}
@@ -164,6 +173,6 @@ function createPublicationPlanner(ctx,{manager,lookup=lookupBase,check=checkSour
     });
 }
 function formatPlan(p){
-    return ["Plano de publicação (somente leitura)","Repositório: "+p.repository,"Base: "+p.base,"Commit base: "+p.baseSha,"Nova branch proposta: "+p.branch,"Arquivo: "+p.path,"SHA-256: "+p.sourceHash,"Commit sugerido: "+p.commitMessage,"ID: "+p.id,"Validade: 120s. Testes funcionais não atestados neste plano.","Nenhuma branch, commit ou PR criado."].join("\n");
+    return ["Plano de publicação (somente leitura)","Repositório: "+p.repository,"Base: "+p.base,"Commit base: "+p.baseSha,"Nova branch proposta: "+p.branch,"Arquivo: "+p.path,"SHA-256: "+p.sourceHash,"Commit sugerido: "+p.commitMessage,"ID: "+p.id,"Validade: 120s.",p.functionalTests==="passed_simulated_context"?"Testes funcionais: "+p.functional.caseCount+" caso(s) aprovados em contexto simulado. Não valida WhatsApp real.":"Testes funcionais não atestados neste plano.","Nenhuma branch, commit ou PR criado."].join("\n");
 }
 module.exports={createBaseLookup,lookupBase,createPublicationPlanner,formatPlan};
