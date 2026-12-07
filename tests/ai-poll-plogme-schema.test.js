@@ -203,3 +203,70 @@ test("transport identity experiment exposes reconstruction and deep-clone limits
     }finally{nested.encode=original;}
     console.log("Identity-only encoder is not safe for deep-clone hooks or stored-message reconstruction; live delivery remains blocked.");
 });
+
+test("reversible codec extension retains advanced poll fields across cloning, storage and real relay",{skip:!path},async()=>{
+    const {installTestCodec}=require("./fixtures/ai-poll-codec-compatibility");
+    const {createOfflineRelay}=require("./fixtures/ai-poll-relay-fixture");
+    const {root}=protobuf.parse(fs.readFileSync(path,"utf8"),{keepCase:true});
+    const independent=root.lookupType("proto.Message");
+    const fixture=await createOfflineRelay(baileys,{patchMessageBeforeSending:async m=>structuredClone(m)});
+    const p={name:"Preferência",values:["Estável","Beta"],selectableCount:1,endDate,hideVoter:true,canAddOption:false};
+    const expected={endTime:Date.parse(endDate)/1000,hideParticipantName:true,allowAddOption:false};
+    const r=await encodeOfflinePoll(p,{baileys,now,timestampUnit:"seconds"});
+    const ordinary=await baileys.generateWAMessageContent({poll:{name:"Normal",values:["A","B"],selectableCount:1}},{});
+    const baseline=Buffer.from(baileys.proto.Message.encode(ordinary).finish());
+    const codec=baileys.proto.Message.PollCreationMessage;
+    const original=codec.encode;
+    const restore=installTestCodec(baileys);
+    try{
+        assert.throws(()=>installTestCodec(baileys),/codec_unavailable/);
+        const decoded=baileys.proto.Message.decode(r.bytes);
+        const verify=poll=>{
+            for(const key of Object.keys(expected)){
+                assert.ok(Object.hasOwn(poll,key));
+                assert.equal(poll[key],expected[key]);
+            }
+            assert.equal(poll.name,p.name);
+            assert.deepEqual(poll.options.map(o=>o.optionName),p.values);
+        };
+        verify(decoded[r.envelope]);
+        assert.deepEqual(Buffer.from(baileys.proto.Message.encode(decoded).finish()),r.bytes);
+        const m=baileys.generateWAMessageFromContent(fixture.recipient,decoded,{userJid:fixture.me,messageId:"persistent-test"});
+        verify(m.message[r.envelope]);
+        const stored=baileys.proto.WebMessageInfo.encode(m).finish();
+        const reconstructed=baileys.proto.WebMessageInfo.decode(stored);
+        verify(reconstructed.message[r.envelope]);
+        const json=baileys.proto.WebMessageInfo.toObject(reconstructed,{longs:String,bytes:String});
+        const restored=baileys.proto.WebMessageInfo.fromObject(JSON.parse(JSON.stringify(json)));
+        verify(restored.message[r.envelope]);
+        for(const jid of [fixture.recipient,fixture.group]){
+            const start=fixture.encrypted.length;
+            await fixture.sock.relayMessage(jid,restored.message,{messageId:"persistent-"+start});
+            let count=0;
+            for(const packet of fixture.encrypted.slice(start)){
+                const data=packet.data,pad=data.at(-1);
+                assert.ok(pad>=1&&pad<=16&&data.subarray(-pad).every(x=>x===pad));
+                const outer=independent.decode(data.subarray(0,-pad));
+                const inner=outer.deviceSentMessage?.message||outer;
+                const poll=inner[r.envelope];
+                if(!poll)continue;
+                count++;
+                assert.equal(String(poll.endTime),String(expected.endTime));
+                assert.equal(poll.hideParticipantName,true);
+                assert.equal(poll.allowAddOption,false);
+                assert.ok(Object.hasOwn(poll,"allowAddOption"));
+                assert.deepEqual(poll.options.map(o=>o.optionName),p.values);
+            }
+            assert.ok(count>0);
+        }
+        assert.ok(Buffer.from(baileys.proto.Message.encode(ordinary).finish()).equals(baseline));
+        assert.ok(Buffer.from(baileys.proto.Message.encode(baileys.proto.Message.decode(baseline)).finish()).equals(baseline));
+        for(const invalid of [{hideParticipantName:"false"},{allowAddOption:0},{endTime:NaN},{endTime:0},{endTime:"9007199254740992"}]){
+            assert.throws(()=>codec.fromObject({...decoded[r.envelope],...invalid}),/invalid_extension/);
+        }
+    }finally{restore();}
+    restore();
+    assert.equal(codec.encode,original);
+    assert.equal(Object.hasOwn(baileys.proto.Message.decode(r.bytes)[r.envelope],"hideParticipantName"),false);
+    console.log("Reversible codec experiment retained fields after binary/JSON reconstruction and deep-cloning relay.");
+});
