@@ -19,6 +19,7 @@ const {monitorCI,formatCI}=require("./aiCIMonitor");
 const {recoverPublication,formatRecovery}=require("./aiPublicationRecovery");
 const {createDiagnosticPlanner,formatPlan:formatDiagnosticPlan,formatResult:formatDiagnosticResult}=require("./aiDiagnosticPlanner");
 const {selectWithGemini}=require("./aiToolSelection");
+const {readCapabilities,formatCapabilities}=require("./aiMessageCapabilities");
 const TTL=600000,MAX_SESSIONS=8,MAX_SEEN=256;
 const PATH="src/commands/(?:member|menu)/[a-z][a-z0-9_-]{0,39}\\.js";
 const draftPattern=new RegExp("^\\\\[ \\t]+(new|edit)[ \\t]+("+PATH+")(?:"+ "[ \\t]+([a-f0-9]{64}))?\\r?\\n([\\s\\S]+)$");
@@ -106,6 +107,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                         "\\ git publish <rascunho> + JSON de casos — teste e plano (privado)",
                         "\\ git recover <id> — consulta remota de branch e PRs (privado)",
                         "\\ agent plan <objetivo> | agent status | agent cancel <id> (privado)",
+                        "\\ wa capabilities — verificar codificação local de mensagens (privado)",
                         "\\ agent resume <id> — preparar retomada de diagnóstico (privado)",
                         "\\ wa text/poll — operação revisável no chat",
                         "Confirmações são exibidas na proposta. Código não é instalado automaticamente."
@@ -149,6 +151,12 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                     if(req.kind==="change_cancelar")return reply(s.agent.cancel(ctx,req.id)?"Alteração cancelada.":"Proposta inexistente.");
                     const r=await s.agent.confirm(ctx,req.id);
                     return reply("Rascunho atualizado: "+r.name+"\nSHA-256: "+r.hash+"\nNenhuma alteração na produção.");
+                }
+                if(ctx.text==="\\ wa capabilities"){
+                    if(ctx.isGroup)return reply("Verificação de capacidades somente no privado.");
+                    if(!s.shell)return reply("Ative o terminal para verificar as capacidades.");
+                    try{return reply(formatCapabilities(await readCapabilities(ctx)));}
+                    catch{return reply("Não consegui confirmar as capacidades locais de mensagens.");}
                 }
                 const agentPlan=/^\\[ \t]+agent[ \t]+plan[ \t]+([^\r\n]+)$/.exec(ctx.text);
                 const agentResume=/^\\[ \t]+agent[ \t]+resume[ \t]+([a-f0-9]{32})$/.exec(ctx.text);
