@@ -16,7 +16,7 @@ function parseConsole(text){
     return {language,source};
 }
 // In-memory, one-use proposals. No subprocess, network or socket access in this module.
-function createConsole({now=Date.now}={}){
+function createConsole({now=Date.now,enablePython=false}={}){
     const pending=new Map();
     function prune(){const time=now();for(const [id,p] of pending)if(p.expiresAt<=time)pending.delete(id);}
     return Object.freeze({
@@ -24,14 +24,14 @@ function createConsole({now=Date.now}={}){
             const owner=scope(ctx);
             const request=parseConsole(ctx.text);
             if(!request)throw Error("invalid_request");
-            if(request.language!=="javascript")throw Error("runtime_unavailable");
+            if(request.language!=="javascript"&&!(enablePython===true&&request.language==="python"))throw Error("runtime_unavailable");
             prune();
             if(pending.size>=MAX_PENDING)throw Error("busy");
             if([...pending.values()].some(p=>p.owner===owner))throw Error("pending_confirmation");
             const id=crypto.randomBytes(16).toString("hex");
             const hash=crypto.createHash("sha256").update(request.source,"utf8").digest("hex");
             const expiresAt=now()+TTL;
-            pending.set(id,{owner,origin:ctx.message.key.id,source:request.source,hash,expiresAt});
+            pending.set(id,{owner,origin:ctx.message.key.id,language:request.language,source:request.source,hash,expiresAt});
             return {id,language:request.language,hash,bytes:Buffer.byteLength(request.source),expiresAt};
         },
         confirm(ctx,id){
@@ -41,7 +41,7 @@ function createConsole({now=Date.now}={}){
             if(!p||p.owner!==owner||p.origin===ctx.message.key.id)throw Error("invalid_confirmation");
             if(ctx.text!=="confirmar "+id)throw Error("invalid_confirmation");
             pending.delete(id);
-            return {language:"javascript",source:p.source,hash:p.hash};
+            return {language:p.language,source:p.source,hash:p.hash};
         },
         cancel(ctx,id){
             const owner=scope(ctx);prune();
