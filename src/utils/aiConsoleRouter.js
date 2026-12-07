@@ -9,6 +9,7 @@ const {createBridge}=require("./aiWhatsAppBridge");
 const {createDraftAgent,generateDraft}=require("./aiDraftAgent");
 const {projectContext}=require("./aiProjectContext");
 const {analyzeDraft,formatArchitecture}=require("./aiArchitectureReview");
+const {diagnoseDraft,formatDiagnosis}=require("./aiBugDetection");
 const TTL=600000,MAX_SESSIONS=8,MAX_SEEN=256;
 const PATH="src/commands/(?:member|menu)/[a-z][a-z0-9_-]{0,39}\\.js";
 const draftPattern=new RegExp("^\\\\[ \\t]+(new|edit)[ \\t]+("+PATH+")(?:"+ "[ \\t]+([a-f0-9]{64}))?\\r?\\n([\\s\\S]+)$");
@@ -112,6 +113,13 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                         const p=projectContext();
                         return reply("Project Context v"+p.schemaVersion+"\n"+p.moduleSystem+" | Baileys "+p.dependencies.baileys.lockedVersion+" (lockfile)\n"+p.commandContract.export+"\nContexto: "+Object.keys(p.commandContract.context).join(", ")+"\n"+p.commandContract.usage+"\nContrato revisado; não é inventário completo do projeto.");
                     }
+                    const diagnose=/^\\[ \t]+ai diagnose ([^ \t\r\n]+)$/.exec(ctx.text);
+                    if(diagnose){
+                        const draft=await s.manager.read(diagnose[1]);
+                        if(draft.originalHash!==null)return reply("Somente rascunhos novos são elegíveis.");
+                        const r=await diagnoseDraft(draft.name,draft.source);
+                        return reply(formatDiagnosis(r)+"\n"+formatArchitecture(r.architecture));
+                    }
                     const inspect=/^\\[ \t]+ai inspect ([^ \t\r\n]+)$/.exec(ctx.text);
                     if(inspect){
                         const draft=await s.manager.read(inspect[1]);
@@ -128,7 +136,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                     const m=/^\\[ \t]+ai[ \t]+(new|edit)[ \t]+([^ \t\r\n]+)\r?\n([\s\S]+)$/.exec(ctx.text);
                     if(!m)return reply("Uso: \\ ai new/edit <arquivo> seguido de nova linha com a tarefa.");
                     const p=await s.agent.propose(ctx,{mode:m[1],name:m[2],task:m[3]});
-                    return reply("Proposta de código: "+p.name+"\nResumo da IA (não verificado): "+p.summary+"\nSintaxe: aprovada; testes funcionais não executados.\n"+formatArchitecture(p.architecture)+"\n+"+p.added+" / -"+p.removed+"\n"+p.diff.slice(0,1800)+"\nRevise o código completo: \\ ai review "+p.id+" 1\nConfirme em até 120s: confirmar alteracao "+p.id+"\nOu: cancelar alteracao "+p.id);
+                    return reply("Proposta de código: "+p.name+"\nResumo da IA (não verificado): "+p.summary+"\nSintaxe: aprovada; testes funcionais não executados.\n"+formatArchitecture(p.architecture)+"\n"+formatDiagnosis(p.diagnosis)+"\n+"+p.added+" / -"+p.removed+"\n"+p.diff.slice(0,1800)+"\nRevise o código completo: \\ ai review "+p.id+" 1\nConfirme em até 120s: confirmar alteracao "+p.id+"\nOu: cancelar alteracao "+p.id);
                 }
                 if(req.kind==="delivery_confirmar"||req.kind==="delivery_cancelar"){
                     if(!s.wa||!s.delivery||s.delivery.id!==req.id)return reply("Envio inexistente ou expirado.");
