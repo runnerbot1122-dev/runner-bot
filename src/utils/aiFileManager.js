@@ -1,7 +1,7 @@
 "use strict";
 const crypto=require("node:crypto");
 const {createWorkspace}=require("./aiWorkspace");
-const {applyPatch}=require("./aiPatchEngine");
+const {applyPatch,createPatch}=require("./aiPatchEngine");
 const {inspect,allowed,TARGETS}=require("./aiDeveloperInspector");
 const hash=s=>crypto.createHash("sha256").update(s,"utf8").digest("hex");
 const NEW=/^src\/commands\/(?:member|menu)\/[a-z][a-z0-9_-]{0,39}\.js$/;
@@ -21,12 +21,12 @@ async function createFileManager(ctx,{inspectSource=inspect}={}){
             const report=await inspectSource(ctx,target);
             if(report.path!==name||typeof report.source!=="string"||hash(report.source)!==report.sha256)throw Error("invalid_snapshot");
             await workspace.write(name,report.source);
-            const e={originalHash:report.sha256,currentHash:report.sha256};entries.set(name,e);return describe(name,e);
+            const e={originalHash:report.sha256,currentHash:report.sha256,originalSource:report.source};entries.set(name,e);return describe(name,e);
         });},
         create(name,source){return serial(async()=>{
             if(typeof name!=="string"||!NEW.test(name)||entries.has(name)||Object.values(TARGETS).includes(name))throw Error("invalid_new_file");
             await workspace.write(name,source);
-            const e={originalHash:null,currentHash:hash(source)};entries.set(name,e);return describe(name,e);
+            const e={originalHash:null,currentHash:hash(source),originalSource:""};entries.set(name,e);return describe(name,e);
         });},
         edit(name,expectedHash,source){return serial(async()=>{
             const e=get(name);
@@ -39,6 +39,11 @@ async function createFileManager(ctx,{inspectSource=inspect}={}){
             if(hash(before)!==e.currentHash)throw Error("workspace_conflict");
             const after=applyPatch(before,patch);
             await workspace.write(name,after);e.currentHash=hash(after);return describe(name,e);
+        });},
+        diff(name){return serial(async()=>{
+            const e=get(name),source=await workspace.read(name);
+            if(hash(source)!==e.currentHash)throw Error("workspace_conflict");
+            return { ...describe(name,e),patch:createPatch(e.originalSource,source)};
         });},
         read(name){return serial(async()=>({ ...describe(name,get(name)),source:await workspace.read(name)}));},
         list(){return serial(()=>[...entries].map(([name,e])=>describe(name,e)));},
