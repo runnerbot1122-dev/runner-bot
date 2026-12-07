@@ -1,0 +1,67 @@
+"use strict";
+const crypto=require("node:crypto");
+const {allowed}=require("./aiDeveloperInspector");
+const TTL=60000,MAX_PENDING=16,MAX_RECENT=128;
+function scope(ctx){
+    if(!allowed(ctx)||typeof ctx.sessionId!=="string"||!ctx.sessionId||ctx.sessionId.length>128||typeof ctx.sender!=="string"||!ctx.sender||ctx.sender.length>128||typeof ctx.message.key.id!=="string"||!ctx.message.key.id||ctx.message.key.id.length>128)throw Error("forbidden");
+    return JSON.stringify([ctx.sessionId,ctx.chat,ctx.sender]);
+}
+function exact(obj,keys){return obj!==null&&typeof obj==="object"&&Object.getPrototypeOf(obj)===Object.prototype&&Object.keys(obj).length===keys.length&&keys.every(k=>Object.hasOwn(obj,k));}
+function text(value,max,multiline=false){
+    if(typeof value!=="string"||!value.trim()||Buffer.byteLength(value)>max||Buffer.from(value,"utf8").toString("utf8")!==value||/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/.test(value)||(!multiline&&value.includes("\n")))throw Error("invalid_content");
+    return value.trim();
+}
+function validate(request){
+    if(!exact(request,["operation","arguments"]))throw Error("invalid_request");
+    const a=request.arguments;
+    if(request.operation==="send_text"){
+        if(!exact(a,["text"]))throw Error("invalid_arguments");
+        return {operation:"send_text",content:{text:text(a.text,1500,true)}};
+    }
+    if(request.operation==="create_poll"){
+        if(!exact(a,["name","values","selectableCount"])||!Array.isArray(a.values)||a.values.length<2||a.values.length>8||a.selectableCount!==1)throw Error("invalid_arguments");
+        const name=text(a.name,150),values=a.values.map(v=>text(v,100));
+        if(new Set(values.map(v=>v.normalize("NFKC").toLowerCase())).size!==values.length)throw Error("duplicate_options");
+        return {operation:"create_poll",content:{poll:{name,values,selectableCount:1}}};
+    }
+    throw Error("unsupported_operation");
+}
+// The trusted caller must display the exact preview and obtain a new explicit confirmation.
+// Never connect raw script stdout or arbitrary model calls directly to this dispatcher.
+function createBridge({enabled=false,now=Date.now}={}){
+    const pending=new Map(),recent=new Map();
+    let active=false;
+    function authorize(ctx){if(enabled!==true)throw Error("bridge_disabled");return scope(ctx);}
+    function prune(){const t=now();for(const m of [pending,recent])for(const [id,p] of m)if(p.expiresAt<=t)m.delete(id);}
+    return Object.freeze({
+        propose(ctx,request){
+            const owner=authorize(ctx);prune();
+            const approved=validate(request);
+            if(pending.size>=MAX_PENDING||recent.size>=MAX_RECENT||recent.has(owner)||[...pending.values()].some(p=>p.owner===owner))throw Error("busy");
+            const id=crypto.randomBytes(16).toString("hex"),expiresAt=now()+TTL;
+            pending.set(id,{owner,origin:ctx.message.key.id,approved,expiresAt});
+            return {id,expiresAt,operation:approved.operation,preview:structuredClone(approved.content)};
+        },
+        async confirm(ctx,id){
+            const owner=authorize(ctx);prune();
+            if(typeof id!=="string"||!/^[a-f0-9]{32}$/.test(id)||ctx.text!=="confirmar envio "+id)throw Error("invalid_confirmation");
+            const p=pending.get(id);
+            if(!p||p.owner!==owner||p.origin===ctx.message.key.id)throw Error("invalid_confirmation");
+            if(active||recent.has(owner)||recent.size>=MAX_RECENT)throw Error("busy");
+            if(typeof ctx.sock?.sendMessage!=="function")throw Error("bridge_unavailable");
+            pending.delete(id);recent.set(owner,{expiresAt:now()+TTL});active=true;
+            try{
+                const r=await ctx.sock.sendMessage(ctx.chat,structuredClone(p.approved.content));
+                if(!r?.key?.id||r.key.remoteJid!==ctx.chat)return {operation:p.approved.operation,status:"unconfirmed"};
+                return {operation:p.approved.operation,status:"submitted"};
+            }catch{return {operation:p.approved.operation,status:"unconfirmed"};}
+            finally{active=false;}
+        },
+        cancel(ctx,id){
+            const owner=authorize(ctx);prune();const p=pending.get(id);
+            if(!p||p.owner!==owner)return false;
+            pending.delete(id);return true;
+        }
+    });
+}
+module.exports={createBridge,validate};
