@@ -29,7 +29,7 @@ function normalizeResult(result){
     if((result.status==="passed"&&code!==0)||(result.status==="failed"&&code!==1))throw Error("invalid_result");
     if(typeof result.output!=="string")throw Error("invalid_result");
     const output=sanitize(result.output);
-    return Object.freeze({status:result.status,label:STATUSES[result.status],exitCode:code,output:output.text,truncated:output.truncated,outputTrusted:false});
+    return Object.freeze({status:result.status,label:STATUSES[result.status],exitCode:code,output:output.text,truncated:output.truncated||result.truncated===true,outputTrusted:false});
 }
 function normalizeFailure(error){
     const key=typeof error?.message==="string"&&Object.hasOwn(ERRORS,error.message)?error.message:"runner_unavailable";
