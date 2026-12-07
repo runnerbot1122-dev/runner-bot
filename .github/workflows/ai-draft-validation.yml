@@ -1,0 +1,35 @@
+name: AI Draft Validation
+on:
+  push:
+    branches: ['ai-draft/*']
+    paths: ['src/commands/member/*.js', 'src/commands/menu/*.js']
+permissions:
+  contents: read
+jobs:
+  syntax-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '20'
+      - name: Validate single new command without executing it
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          read -r -a parents <<< "$(git rev-list --parents -n 1 HEAD)"
+          test "${#parents[@]}" -eq 2
+          mapfile -d '' -t changes < <(git diff-tree --no-commit-id --name-status -z --no-renames -r HEAD)
+          test "${#changes[@]}" -eq 2
+          test "${changes[0]}" = A
+          file="${changes[1]}"
+          [[ "$file" =~ ^src/commands/(member|menu)/[a-z][a-z0-9_-]{0,39}\.js$ ]]
+          test "$(git ls-tree HEAD -- "$file" | cut -d ' ' -f 1)" = 100644
+          test -f "$file" && test ! -L "$file"
+          test "$(wc -c < "$file")" -le 8192
+          node --check "$file"
