@@ -151,3 +151,16 @@ test("a stalled group send does not freeze other console operations",{timeout:50
         assert.equal(calls,1);
     }finally{release();await r.handle(ctx("7console close"));}
 });
+
+test("scheduled cleanup can reclaim idle sessions without a new message",async()=>{
+    let t=0;
+    const r=createConsoleRouter({enabled:true,now:()=>t});
+    await r.handle(ctx("7console shell on"));
+    await r.handle(ctx("\\ new src/commands/member/example.js\nmodule.exports=1;"));
+    t=600001;
+    assert.equal(await r.sweepExpired(),true);
+    assert.match((await r.handle(ctx("7console status"))).text,/Terminal: off/);
+    await r.handle(ctx("7console shell on"));
+    try{assert.match((await r.handle(ctx("\\ ls"))).text,/workspace vazio/);}
+    finally{await r.handle(ctx("7console close"));}
+});
