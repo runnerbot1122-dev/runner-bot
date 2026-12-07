@@ -48,10 +48,10 @@ function createBaseLookup({request=fetch,token=()=>process.env.BOT_GITHUB_READ_T
     };
 }
 const lookupBase=createBaseLookup();
-function createPublicationPlanner(ctx,{manager,lookup=lookupBase,check=checkSource,now=Date.now}={}){
+function createPublicationPlanner(ctx,{manager,lookup=lookupBase,check=checkSource,now=Date.now,createBranch}={}){
     const owner=scope(ctx);
     if(!manager||typeof manager.read!=="function"||typeof lookup!=="function"||typeof check!=="function")throw Error("invalid_workspace");
-    let pending=null,active=false;
+    let pending=null,active=false,origin=null,lastBranch=null;
     function auth(c){if(scope(c)!==owner)throw Error("forbidden");if(pending&&pending.expiresAt<=now())pending=null;}
     async function read(name){
         const draft=await manager.read(name);
@@ -76,6 +76,7 @@ function createPublicationPlanner(ctx,{manager,lookup=lookupBase,check=checkSour
                 if(currentDraft.currentHash!==draft.currentHash)throw Error("draft_conflict");
                 const id=crypto.randomBytes(16).toString("hex");
                 pending=Object.freeze({id,repository:REPO,base:BASE,baseSha:base.baseSha,branch:"ai-draft/"+id,path:name,sourceHash:draft.currentHash,bytes:Buffer.byteLength(draft.source),commitMessage:"feat: add "+name.split("/").pop().slice(0,-3)+" command",expiresAt:now()+TTL,publication:"not_started",functionalTests:"not_attested"});
+                origin=current.message.key.id;
                 return {...pending};
             }finally{active=false;}
         },
@@ -90,6 +91,32 @@ function createPublicationPlanner(ctx,{manager,lookup=lookupBase,check=checkSour
                 if(!pending||pending.id!==id)throw Error("unknown_plan");
                 return {...pending};
             }finally{active=false;}
+        },
+        async confirmBranch(current,id){
+            auth(current);
+            if(typeof createBranch!=="function")throw Error("github_write_not_configured");
+            if(active||!pending||pending.id!==id||current.message.key.id===origin||current.text!=="confirmar branch "+id)throw Error("invalid_confirmation");
+            const plan=pending;active=true;
+            // Consume the plan before any external side effect, including uncertain outcomes.
+            pending=null;origin=null;
+            try{
+                const draft=await read(plan.path);
+                if(draft.currentHash!==plan.sourceHash)throw Error("draft_conflict");
+                const base=await lookup(current,plan.path);
+                if(base?.repository!==plan.repository||base.base!==plan.base||base.baseSha!==plan.baseSha||base.path!==plan.path||base.absent!==true)throw Error("base_conflict");
+                if(plan.expiresAt<=now())throw Error("unknown_plan");
+                const fresh=await read(plan.path);
+                if(fresh.currentHash!==plan.sourceHash)throw Error("draft_conflict");
+                if(plan.expiresAt<=now())throw Error("unknown_plan");
+                let result;
+                try{result=await createBranch(current,plan);}catch{result={status:"unconfirmed"};}
+                lastBranch=Object.freeze({...plan,publication:result?.status==="created"&&result.branch===plan.branch&&result.baseSha===plan.baseSha?"branch_created":"branch_unconfirmed"});
+                return {...lastBranch};
+            }finally{active=false;}
+        },
+        branchStatus(current){
+            auth(current);
+            return lastBranch?{...lastBranch}:null;
         },
         cancel(current,id){auth(current);if(active||!pending||pending.id!==id)return false;pending=null;return true;}
     });
