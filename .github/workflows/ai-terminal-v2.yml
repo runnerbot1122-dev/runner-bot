@@ -18,7 +18,7 @@ jobs:
           node-version: '20'
       - name: Validate syntax
         run: |
-          for file in src/utils/aiWorkspace.js src/utils/aiExecutionEngine.js src/utils/aiFileManager.js src/utils/aiDependencyManager.js tests/ai-workspace.test.js tests/ai-execution-engine.test.js tests/ai-file-manager.test.js tests/ai-dependency-manager.test.js scripts/ai-test-runner.js tests/ai-test-runner.test.js src/utils/aiPatchEngine.js tests/ai-patch-engine.test.js src/utils/aiDeveloperConsole.js scripts/ai-console-runner.js tests/ai-developer-console.test.js src/utils/aiConsoleResult.js tests/ai-console-result.test.js; do
+          for file in src/utils/aiWorkspace.js src/utils/aiExecutionEngine.js src/utils/aiFileManager.js src/utils/aiDependencyManager.js tests/ai-workspace.test.js tests/ai-execution-engine.test.js tests/ai-file-manager.test.js tests/ai-dependency-manager.test.js scripts/ai-test-runner.js tests/ai-test-runner.test.js src/utils/aiPatchEngine.js tests/ai-patch-engine.test.js src/utils/aiDeveloperConsole.js scripts/ai-console-runner.js tests/ai-developer-console.test.js src/utils/aiConsoleResult.js tests/ai-console-result.test.js src/utils/aiWorkerProtocol.js tests/ai-worker-protocol.test.js; do
             node --check "$file" || exit 1
           done
       - run: npm ci --no-audit --no-fund
