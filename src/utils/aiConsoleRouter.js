@@ -14,6 +14,7 @@ const {testCommand,validateCases}=require("./aiCommandTest");
 const {createPublicationPlanner,lookupBase,formatPlan}=require("./aiPublicationPlanner");
 const {createBranch}=require("./aiBranchManager");
 const {writeCommit}=require("./aiCommitWriter");
+const {openPullRequest}=require("./aiPullRequestWriter");
 const TTL=600000,MAX_SESSIONS=8,MAX_SEEN=256;
 const PATH="src/commands/(?:member|menu)/[a-z][a-z0-9_-]{0,39}\\.js";
 const draftPattern=new RegExp("^\\\\[ \\t]+(new|edit)[ \\t]+("+PATH+")(?:"+ "[ \\t]+([a-f0-9]{64}))?\\r?\\n([\\s\\S]+)$");
@@ -22,6 +23,8 @@ function requestKind(ctx){
     const t=ctx.text;
     const control=ctx.prefix+"console";
     if(t===control||t.startsWith(control+" "))return {kind:"control",args:t.slice(control.length).trim().split(/\s+/).filter(Boolean)};
+    const pr=/^confirmar pr ([a-f0-9]{32})$/.exec(t);
+    if(pr)return {kind:"pr_confirm",id:pr[1]};
     const commit=/^confirmar commit ([a-f0-9]{32})$/.exec(t);
     if(commit)return {kind:"commit_confirm",id:commit[1]};
     const branch=/^confirmar branch ([a-f0-9]{32})$/.exec(t);
@@ -36,7 +39,7 @@ function requestKind(ctx){
     if(/^[$~\\](?:[ \t]|\r?\n)/.test(t))return {kind:"runtime"};
     return null;
 }
-function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode,lookupPublicationBase,writePublicationBranch,writePublicationCommit}={}){
+function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode,lookupPublicationBase,writePublicationBranch,writePublicationCommit,writePublicationPR}={}){
     const sessions=new Map(),seen=new Map();
     const bridge=createBridge({enabled:enableBridge,now,sendTimeoutMs});
     let busy=false;
@@ -113,7 +116,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                         s.manager=await createFileManager(ctx);
                         s.terminal=createShellConsole(ctx,{manager:s.manager});
                         if(typeof generateCode==="function")s.agent=createDraftAgent(ctx,{manager:s.manager,generate:generateCode,now,runDraft});
-                        if(!ctx.isGroup&&typeof lookupPublicationBase==="function")s.publication=createPublicationPlanner(ctx,{manager:s.manager,lookup:lookupPublicationBase,now,createBranch:writePublicationBranch,writeCommit:writePublicationCommit});
+                        if(!ctx.isGroup&&typeof lookupPublicationBase==="function")s.publication=createPublicationPlanner(ctx,{manager:s.manager,lookup:lookupPublicationBase,now,createBranch:writePublicationBranch,writeCommit:writePublicationCommit,openPullRequest:writePublicationPR});
                     }
                     if(action==="off"&&s.pending&&((runtime==="js"&&["javascript","javascript_async"].includes(s.pending.language))||(runtime==="py"&&s.pending.language==="python"))){
                         s.console.cancel(ctx,s.pending.id);s.pending=null;
@@ -135,14 +138,19 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                     const r=await s.agent.confirm(ctx,req.id);
                     return reply("Rascunho atualizado: "+r.name+"\nSHA-256: "+r.hash+"\nNenhuma alteração na produção.");
                 }
-                if(req.kind==="commit_confirm"||req.kind==="branch_confirm"||ctx.text==="\\ git branch-status"){
+                if(req.kind==="pr_confirm"||req.kind==="commit_confirm"||req.kind==="branch_confirm"||ctx.text==="\\ git branch-status"){
                     if(ctx.isGroup)return reply("Operações GitHub de publicação somente no privado.");
                     if(!s.shell||!s.publication)return reply("Planejador GitHub indisponível.");
                     try{
+                        if(req.kind==="pr_confirm"){
+                            if(typeof writePublicationPR!=="function")return reply("Abertura de PRs desativada.");
+                            const p=await s.publication.confirmPullRequest(ctx,req.id);
+                            return reply(p.publication==="pr_opened"?"PR rascunho aberto: "+p.prUrl+"\nBase: "+p.base+"\nNenhum merge ou deploy realizado.":p.publication==="pr_aborted"?"PR não enviado: verificação prévia falhou.":"Abertura não confirmada. Verifique a branch no GitHub; não haverá nova tentativa automática.");
+                        }
                         if(req.kind==="commit_confirm"){
                             if(typeof writePublicationCommit!=="function")return reply("Publicação de commits desativada.");
                             const p=await s.publication.confirmCommit(ctx,req.id);
-                            return reply(p.publication==="committed"?"Commit publicado: "+p.commitSha+"\nBranch: "+p.branch+"\nArquivo: "+p.path+"\nNenhum PR ou merge realizado.":"Commit não confirmado: "+p.branch+"\nVerifique no GitHub; não haverá nova tentativa automática.");
+                            return reply(p.publication==="committed"?"Commit publicado: "+p.commitSha+"\nBranch: "+p.branch+"\nArquivo: "+p.path+"\nNenhum PR ou merge realizado."+(typeof writePublicationPR==="function"?"\nPara abrir PR rascunho em até 120s: confirmar pr "+p.id:""):"Commit não confirmado: "+p.branch+"\nVerifique no GitHub; não haverá nova tentativa automática.");
                         }
                         if(req.kind==="branch_confirm"){
                             if(typeof writePublicationBranch!=="function")return reply("Criação de branches desativada.");
@@ -150,9 +158,9 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                             return reply(p.publication==="branch_created"?"Branch criada: "+p.branch+"\nCommit base: "+p.baseSha+"\nNenhum arquivo ou PR criado."+(typeof writePublicationCommit==="function"?"\nPara publicar o rascunho revisado em até 120s: confirmar commit "+p.id:""):"Criação não confirmada: "+p.branch+"\nVerifique no GitHub; não haverá nova tentativa automática.");
                         }
                         const p=s.publication.branchStatus(ctx);
-                        return reply(p?"Último resultado nesta sessão: "+p.publication+"\nBranch: "+p.branch+"\nBase planejada: "+p.baseSha+(p.commitSha?"\nCommit publicado: "+p.commitSha:""):"Nenhuma tentativa de criação nesta sessão.");
+                        return reply(p?"Último resultado nesta sessão: "+p.publication+"\nBranch: "+p.branch+"\nBase planejada: "+p.baseSha+(p.commitSha?"\nCommit publicado: "+p.commitSha:"")+(p.prUrl?"\nPR: "+p.prUrl:""):"Nenhuma tentativa de criação nesta sessão.");
                     }catch(e){
-                        const errors={invalid_commit_confirmation:"Confirmação de commit inválida ou expirada.",base_conflict:"A branch base mudou. Prepare um novo plano.",draft_conflict:"O rascunho mudou. Prepare um novo plano.",invalid_confirmation:"Plano inexistente, expirado ou confirmação inválida.",unknown_plan:"Plano expirado.",remote_path_exists:"O caminho já existe no GitHub."};
+                        const errors={invalid_pr_confirmation:"Confirmação de PR inválida ou expirada.",invalid_commit_confirmation:"Confirmação de commit inválida ou expirada.",base_conflict:"A branch base mudou. Prepare um novo plano.",draft_conflict:"O rascunho mudou. Prepare um novo plano.",invalid_confirmation:"Plano inexistente, expirado ou confirmação inválida.",unknown_plan:"Plano expirado.",remote_path_exists:"O caminho já existe no GitHub."};
                         if(Object.hasOwn(errors,e?.message))return reply(errors[e.message]);
                         throw e;
                     }
@@ -317,7 +325,7 @@ async function processConsoleMessage(ctx){
     if(!router){
         let runDraft;
         try{runDraft=configuredWorker();}catch{/* Invalid worker configuration fails closed; shell remains available. */}
-        router=createConsoleRouter({enabled:true,runDraft,consumeInactive:true,lookupPublicationBase:process.env.BOT_DEV_GITHUB_PLAN==="true"?lookupBase:undefined,writePublicationBranch:process.env.BOT_DEV_GITHUB_BRANCH==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?createBranch:undefined,writePublicationCommit:process.env.BOT_DEV_GITHUB_COMMIT==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?writeCommit:undefined,generateCode:process.env.BOT_DEV_CODE_AGENT==="true"&&process.env.GEMINI_API_KEY?generateDraft:undefined,enableBridge:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true"});
+        router=createConsoleRouter({enabled:true,runDraft,consumeInactive:true,lookupPublicationBase:process.env.BOT_DEV_GITHUB_PLAN==="true"?lookupBase:undefined,writePublicationBranch:process.env.BOT_DEV_GITHUB_BRANCH==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?createBranch:undefined,writePublicationCommit:process.env.BOT_DEV_GITHUB_COMMIT==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?writeCommit:undefined,writePublicationPR:process.env.BOT_DEV_GITHUB_PR==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?openPullRequest:undefined,generateCode:process.env.BOT_DEV_CODE_AGENT==="true"&&process.env.GEMINI_API_KEY?generateDraft:undefined,enableBridge:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true"});
         // Cleanup idle workspaces even when no new console message arrives.
         const timer=setInterval(()=>{router.sweepExpired().catch(()=>{});},30000);
         timer.unref();
