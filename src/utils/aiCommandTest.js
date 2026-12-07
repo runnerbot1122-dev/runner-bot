@@ -1,0 +1,35 @@
+"use strict";
+const crypto=require("node:crypto");
+const {normalizeResult}=require("./aiConsoleResult");
+const SUITE="command-replies-v1";
+const hash=s=>crypto.createHash("sha256").update(s,"utf8").digest("hex");
+function exact(o,keys){return o&&Object.getPrototypeOf(o)===Object.prototype&&Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k));}
+function str(s,max){return typeof s==="string"&&Buffer.byteLength(s)<=max&&!s.includes("\0")&&Buffer.from(s,"utf8").toString("utf8")===s;}
+function validateCases(cases){
+    if(!Array.isArray(cases)||cases.length<1||cases.length>3)throw Error("invalid_test_cases");
+    return Array.from(cases,c=>{
+        if(!exact(c,["args","expected"])||!Array.isArray(c.args)||c.args.length>8||!str(c.expected,500)||!c.expected.trim())throw Error("invalid_test_cases");
+        const args=Array.from(c.args,a=>{if(!str(a,100))throw Error("invalid_test_cases");return a;});
+        return {args,expected:c.expected};
+    });
+}
+function encodeTest(source,cases){
+    if(!str(source,8192)||!source.trim())throw Error("invalid_source");
+    const payload=JSON.stringify({suite:SUITE,source,cases:validateCases(cases)});
+    if(Buffer.byteLength(payload)>16384)throw Error("invalid_test_cases");
+    return {language:"command_test",source:payload,hash:hash(payload)};
+}
+function decodeTest(payload){
+    if(!str(payload,16384))throw Error("invalid_test_cases");
+    const value=JSON.parse(payload);
+    if(!exact(value,["suite","source","cases"])||value.suite!==SUITE||!str(value.source,8192)||!value.source.trim())throw Error("invalid_test_cases");
+    return {source:value.source,cases:validateCases(value.cases)};
+}
+async function testCommand(source,cases,runDraft){
+    if(typeof runDraft!=="function")throw Error("runner_unavailable");
+    const request=encodeTest(source,cases),raw=await runDraft(request);
+    if(raw?.hash!==request.hash)throw Error("unconfirmed_result");
+    const r=normalizeResult(raw);
+    return {...r,suite:SUITE,sourceHash:hash(source),requestHash:request.hash,caseCount:cases.length,complete:false};
+}
+module.exports={encodeTest,decodeTest,validateCases,testCommand};
