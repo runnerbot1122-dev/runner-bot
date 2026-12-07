@@ -8,6 +8,7 @@ const {projectContext}=require("./aiProjectContext");
 const {analyzeDraft}=require("./aiArchitectureReview");
 const {astReview,diagnoseDraft}=require("./aiBugDetection");
 const {testCommand,validateCases}=require("./aiCommandTest");
+const {parseScript}=require("meriyah");
 const PATH=/^src\/commands\/(?:member|menu)\/[a-z][a-z0-9_-]{0,39}\.js$/;
 const hash=s=>crypto.createHash("sha256").update(s,"utf8").digest("hex");
 const TTL=120000,MAX_SOURCE=8192;
@@ -57,6 +58,25 @@ function compareRepair(before,after){
     if(before.syntax!=="failed"&&total(b)>=total(a))throw Error("repair_no_improvement");
     return {beforeSyntax:before.syntax,afterSyntax:after.syntax,beforeFindings:total(a),afterFindings:total(b),functionalTests:false};
 }
+function verifyNewCommand(name,source){
+    // A deliberately narrow, reviewed command shape for the initial tested-build workflow.
+    const expected=name.split("/").pop().slice(0,-3);
+    const ast=parseScript(source);
+    const exports=ast.body.filter(n=>n.type==="ExpressionStatement"&&n.expression?.type==="AssignmentExpression"&&n.expression.operator==="="&&n.expression.left?.type==="MemberExpression"&&!n.expression.left.computed&&n.expression.left.object?.name==="module"&&n.expression.left.property?.name==="exports");
+    const object=exports.length===1?exports[0].expression.right:null;
+    if(object?.type!=="ObjectExpression")throw Error("command_contract_failed");
+    const names=object.properties.filter(p=>p.type==="Property"&&!p.computed&&(p.key?.name==="name"||p.key?.value==="name"));
+    const value=names.length===1?names[0].value:null;
+    const primary=value?.type==="ArrayExpression"?value.elements[0]:value;
+    if(primary?.type!=="Literal"||primary.value!==expected)throw Error("command_name_mismatch");
+    const diagnosis=astReview(source),architecture=analyzeDraft(name,source);
+    if(diagnosis.status!=="no_obvious_findings"||architecture.status!=="no_obvious_findings")throw Error("command_review_required");
+    return {diagnosis:{...diagnosis,syntax:"passed",executed:false},architecture};
+}
+function isNewMode(mode){return mode==="new"||mode==="build";}
+function validOutput(output){
+    return output&&Object.getPrototypeOf(output)===Object.prototype&&Object.keys(output).length===2&&Object.hasOwn(output,"source")&&Object.hasOwn(output,"summary")&&validString(output.source,MAX_SOURCE)&&validString(output.summary,600);
+}
 function createDraftAgent(ctx,{manager,generate=generateDraft,check=checkSource,now=Date.now,runDraft}={}){
     const owner=scope(ctx);
     if(!manager||typeof manager.read!=="function"||typeof manager.create!=="function"||typeof manager.edit!=="function"||typeof manager.list!=="function"||typeof generate!=="function"||typeof check!=="function")throw Error("invalid_workspace");
@@ -68,7 +88,7 @@ function createDraftAgent(ctx,{manager,generate=generateDraft,check=checkSource,
         async propose(current,{mode,name,task,cases}={}){
             auth(current);
             if(active||pending)throw Error("busy");
-            if(!["new","edit","fix","fix-test"].includes(mode)||typeof name!=="string"||!PATH.test(name)||!validString(task,3000))throw Error("invalid_request");
+            if(!["new","edit","fix","fix-test","build"].includes(mode)||typeof name!=="string"||!PATH.test(name)||!validString(task,3000))throw Error("invalid_request");
             active=true;
             try{
                 let before="",baseHash=null;
@@ -79,6 +99,33 @@ function createDraftAgent(ctx,{manager,generate=generateDraft,check=checkSource,
                     if(!validString(before,MAX_SOURCE)||hash(before)!==baseHash)throw Error("invalid_source");
                 }else if((await manager.list()).some(e=>e.name===name))throw Error("already_exists");
                 // The provider receives only the explicit task and new workspace draft, not repository or runtime data.
+                if(mode==="build"){
+                    if(typeof runDraft!=="function")throw Error("runner_unavailable");
+                    if(analyzeDraft(name,"").warnings.some(w=>w.code==="existing_path"))throw Error("command_path_exists");
+                    const fixedCases=validateCases(cases);
+                    let candidate="",feedback=null;
+                    for(let attempt=1;attempt<=2;attempt++){
+                        const output=await generate({task,name,source:candidate,functional:{suite:"command-replies-v1",status:feedback?"failed":"requested",cases:structuredClone(fixedCases),...(feedback?{feedback}:{})}});
+                        if(!validOutput(output))throw Error("invalid_generation");
+                        candidate=output.source;
+                        const syntax=await check(candidate);
+                        if(syntax?.status==="failed"){feedback="syntax_error";continue;}
+                        if(syntax?.status!=="passed"||syntax.exitCode!==0)throw Error("functional_unconfirmed");
+                        let review;
+                        try{review=verifyNewCommand(name,candidate);}catch(e){
+                            if(!["command_contract_failed","command_name_mismatch","command_review_required"].includes(e?.message))throw e;
+                            feedback=e.message;continue;
+                        }
+                        const tested=await testCommand(candidate,fixedCases,runDraft);
+                        if(tested.status==="failed"){feedback="reply_cases_failed";continue;}
+                        if(tested.status!=="passed")throw Error("functional_unconfirmed");
+                        const patch=createPatch("",candidate);
+                        const functional={suite:tested.suite,afterStatus:"passed",caseCount:tested.caseCount,sourceHash:tested.sourceHash,requestHash:tested.requestHash,attempts:attempt,complete:false};
+                        pending={...review,repair:null,functional,id:crypto.randomBytes(16).toString("hex"),origin:current.message.key.id,name,mode,source:candidate,summary:output.summary,baseHash:null,patch,expiresAt:now()+TTL};
+                        return details(pending);
+                    }
+                    throw Error("build_not_validated");
+                }
                 let baseline,baselineTest,testCases;
                 if(mode==="fix"||mode==="fix-test"){
                     baseline=await diagnoseDraft(name,before,{check});
@@ -93,7 +140,7 @@ function createDraftAgent(ctx,{manager,generate=generateDraft,check=checkSource,
                     if(baselineTest.status!=="failed")throw Error("functional_unconfirmed");
                 }
                 const output=await generate({task,name,source:before,...(baseline?{repair:{syntax:baseline.syntax,findings:baseline.findings,architecture:baseline.architecture.warnings}}:{}),...(baselineTest?{functional:{suite:baselineTest.suite,status:"failed",cases:testCases}}:{})});
-                if(!output||Object.getPrototypeOf(output)!==Object.prototype||Object.keys(output).length!==2||!Object.hasOwn(output,"source")||!Object.hasOwn(output,"summary")||!validString(output.source,MAX_SOURCE)||!validString(output.summary,600))throw Error("invalid_generation");
+                if(!validOutput(output))throw Error("invalid_generation");
                 const patch=createPatch(before,output.source);
                 if(patch.baseHash===patch.resultHash)throw Error("no_change");
                 const syntax=await check(output.source);
@@ -124,7 +171,8 @@ function createDraftAgent(ctx,{manager,generate=generateDraft,check=checkSource,
             if(active||!pending||pending.id!==id||pending.origin===current.message.key.id||current.text!=="confirmar alteracao "+id)throw Error("invalid_confirmation");
             const p=pending;pending=null;active=true;
             try{
-                const r=p.mode==="new"?await manager.create(p.name,p.source):await manager.edit(p.name,p.baseHash,p.source);
+                if(p.mode==="build"&&analyzeDraft(p.name,"").warnings.some(w=>w.code==="existing_path"))throw Error("command_path_exists");
+                const r=isNewMode(p.mode)?await manager.create(p.name,p.source):await manager.edit(p.name,p.baseHash,p.source);
                 if(r.currentHash!==p.patch.resultHash)throw Error("unconfirmed_result");
                 return {name:p.name,hash:r.currentHash,applied:true,scope:"draft_workspace"};
             }finally{active=false;}
