@@ -19,6 +19,27 @@ const WORKER=[
     'const r=spawnSync(process.execPath,["--test","/tmp/draft.test.cjs"],{stdio:"inherit",cwd:"/tmp",env:{PATH:"/usr/local/bin:/usr/bin:/bin",HOME:"/tmp",NODE_ENV:"test"}});',
     'process.exitCode=Number.isInteger(r.status)?r.status:1;'
 ].join("\n");
+const PROJECT_WORKER=[
+    'const fs=require("node:fs");',
+    'const path=require("node:path");',
+    'const {spawnSync}=require("node:child_process");',
+    'const input=JSON.parse(fs.readFileSync(0,"utf8"));',
+    'const root="/tmp/project";fs.mkdirSync(root);',
+    'for(const f of input.files){const dest=path.join(root,f.name);fs.mkdirSync(path.dirname(dest),{recursive:true});fs.writeFileSync(dest,f.source,{flag:"wx",mode:0o600});}',
+    'const r=spawnSync(process.execPath,["--test",...input.tests],{cwd:root,stdio:"inherit",env:{PATH:"/usr/local/bin:/usr/bin:/bin",HOME:"/tmp",TMPDIR:"/tmp",NODE_ENV:"test"}});',
+    'process.exitCode=Number.isInteger(r.status)?r.status:1;'
+].join("\n");
+const PROJECT_FILES=Object.freeze(["package.json","src/utils/aiWorkspace.js","src/utils/aiExecutionEngine.js","tests/ai-workspace.test.js","tests/ai-execution-engine.test.js"]);
+const PROJECT_TESTS=Object.freeze(["tests/ai-workspace.test.js","tests/ai-execution-engine.test.js"]);
+async function runProjectTests(files){
+    if(!Array.isArray(files)||files.length!==PROJECT_FILES.length)throw Error("invalid_project");
+    const seen=new Set();
+    for(const f of files){
+        if(!f||!PROJECT_FILES.includes(f.name)||seen.has(f.name)||typeof f.source!=="string"||Buffer.byteLength(f.source)>MAX_SOURCE)throw Error("invalid_project");
+        seen.add(f.name);
+    }
+    return runContainer("project",JSON.stringify({files,tests:PROJECT_TESTS}));
+}
 function validate(source,testSource){
     for(const s of [source,testSource])if(typeof s!=="string"||!s.trim()||Buffer.byteLength(s)>MAX_SOURCE)throw Error("invalid_source");
 }
@@ -31,7 +52,7 @@ async function runPythonDraft(source){
     return runContainer("python",source);
 }
 async function runContainer(language,input){
-    const python=language==="python";
+    const python=language==="python",project=language==="project";
     const imageName=python?PYTHON_IMAGE:IMAGE;
     if(process.platform!=="linux"||process.env.AI_DEV_CONTAINER_RUNNER!=="1")throw Error("runner_disabled");
     if(active)throw Error("busy");
@@ -48,11 +69,11 @@ async function runContainer(language,input){
         if(!/^sha256:[a-f0-9]{64}$/.test(id))throw Error("image_unavailable");
         try{
             return await new Promise((resolve,reject)=>{
-                const args=[...base,"run","--pull=never","--name",name,"--init","--network","none","--ipc","none","--read-only","--cap-drop","ALL","--security-opt","no-new-privileges=true","--pids-limit","64","--memory","128m","--memory-swap","128m","--cpus","1","--user","65534:65534","--tmpfs","/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777","--ulimit","core=0","--log-driver","local","--log-opt","max-size=1m","--log-opt","max-file=1","--log-opt","compress=false","--workdir","/tmp","-i",...(python?["--entrypoint","python3",id,"-I","-B","-u","-"]:["--entrypoint","node",id,"-e",WORKER])];
+                const args=[...base,"run","--pull=never","--name",name,"--init","--network","none","--ipc","none","--read-only","--cap-drop","ALL","--security-opt","no-new-privileges=true","--pids-limit","64","--memory","128m","--memory-swap","128m","--cpus","1","--user","65534:65534","--tmpfs","/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777","--ulimit","core=0","--log-driver","local","--log-opt","max-size=1m","--log-opt","max-file=1","--log-opt","compress=false","--workdir","/tmp","-i",...(python?["--entrypoint","python3",id,"-I","-B","-u","-"]:["--entrypoint","node",id,"-e",project?PROJECT_WORKER:WORKER])];
                 const child=spawn("docker",args,{env,shell:false,stdio:["pipe","pipe","pipe"]});
                 let bytes=0,reason=null;const chunks=[];
                 const stop=r=>{if(!reason){reason=r;child.kill("SIGKILL");}};
-                const timer=setTimeout(()=>stop("timeout"),15000);
+                const timer=setTimeout(()=>stop("timeout"),project?30000:15000);
                 const collect=c=>{
                     if(reason)return;
                     bytes+=c.length;
@@ -76,4 +97,4 @@ async function runContainer(language,input){
         try{if(config)await fs.rm(config,{recursive:true,force:true});}finally{active=false;}
     }
 }
-module.exports={runDraftTests,runPythonDraft};
+module.exports={runDraftTests,runPythonDraft,runProjectTests,PROJECT_FILES,PROJECT_TESTS};
