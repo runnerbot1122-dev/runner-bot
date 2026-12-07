@@ -734,8 +734,13 @@ async function handler(sock, m, opcoes = {}) {
             }
             if (naturalAllowed) {
                 const { processNaturalMessage } = require("../utils/aiNaturalConversation");
-                const responded = await processNaturalMessage({...ctx, text: texto,
-                    isCommand: naturalCommand, isInternal: mensagemInterna});
+                let naturalContext={...ctx,text:texto,isCommand:naturalCommand,isInternal:mensagemInterna,naturalOwnerVerified:false};
+                if(process.env.BOT_DEV_ORCHESTRATOR==="true"&&ctx.isOwner){
+                    const { authorizeConsole }=require("../utils/aiConsoleAuthorization");
+                    const authorized=await authorizeConsole(naturalContext,getPermissions);
+                    naturalContext=authorized?{...authorized,naturalOwnerVerified:true}:{...naturalContext,isOwner:false,isMaster:false};
+                }
+                const responded = await processNaturalMessage(naturalContext);
                 if (responded) return;
             }
         }
