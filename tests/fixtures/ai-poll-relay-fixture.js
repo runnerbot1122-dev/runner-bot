@@ -3,11 +3,31 @@
 // No actual connection, account state, session files, network or encryption keys.
 const {EventEmitter}=require("node:events");
 const path=require("node:path");
-function createOfflineRelay(baileys,{patchMessageBeforeSending=async m=>m}={}){
-    const base=path.dirname(require.resolve("@whiskeysockets/baileys"));
-    const modules=["Socket/groups.js","Socket/newsletter.js","Socket/messages-send.js"].map(p=>require.resolve(path.join(base,p)));
-    const cache=modules.map(p=>require.cache[p]);
-    const [groups,newsletter,messages]=modules;
+const {register}=require("node:module");
+const {pathToFileURL}=require("node:url");
+const base=path.dirname(require.resolve("@whiskeysockets/baileys"));
+const target=pathToFileURL(path.join(base,"Socket/messages-send.js")).href+"?ai-offline-relay=1";
+let factoryPromise,synthetic;
+function consumeSyntheticSocket(){
+    if(!synthetic)throw Error("missing_synthetic_socket");
+    const value=synthetic;
+    synthetic=null;
+    return value;
+}
+function loadFactory(){
+    if(!factoryPromise){
+        register(pathToFileURL(path.join(__dirname,"ai-poll-relay-loader.mjs")),{
+            parentURL:pathToFileURL(__filename).href,
+            data:{target,stub:pathToFileURL(path.join(__dirname,"ai-poll-relay-stub.mjs")).href}
+        });
+        factoryPromise=import(target).then(m=>{
+            if(typeof m.makeMessagesSocket!=="function")throw Error("missing_relay_factory");
+            return m.makeMessagesSocket;
+        });
+    }
+    return factoryPromise;
+}
+async function createOfflineRelay(baileys,{patchMessageBeforeSending=async m=>m}={}){
     const encrypted=[],stanzas=[],writes=[];
     const me="11111111111@s.whatsapp.net",recipient="22222222222@s.whatsapp.net";
     const group="33333333333-4444444444@g.us";
@@ -44,20 +64,18 @@ function createOfflineRelay(baileys,{patchMessageBeforeSending=async m=>m}={}){
         },
         async sendNode(stanza){stanzas.push(stanza);}
     };
+    const makeMessagesSocket=await loadFactory();
+    if(synthetic)throw Error("fixture_busy");
+    synthetic=fake;
     let sock;
     try{
-        require.cache[groups]={id:groups,filename:groups,loaded:true,exports:{makeGroupsSocket:()=>fake}};
-        require.cache[newsletter]={id:newsletter,filename:newsletter,loaded:true,exports:{makeNewsletterSocket:s=>s}};
-        delete require.cache[messages];
-        const {makeMessagesSocket}=require(messages);
         sock=makeMessagesSocket({logger,options:{},customUploadHosts:[],patchMessageBeforeSending,
             userDevicesCache:{get(user){
                 if(![me.split("@")[0],recipient.split("@")[0]].includes(user))throw Error("unexpected_device_lookup");
                 return [{user,device:1}];
             },set(){throw Error("unexpected_cache_write");}}});
-    }finally{
-        modules.forEach((p,i)=>{if(cache[i])require.cache[p]=cache[i];else delete require.cache[p];});
-    }
+        if(synthetic!==null)throw Error("synthetic_socket_not_consumed");
+    }finally{synthetic=null;}
     return {sock,encrypted,stanzas,writes,me,recipient,group};
 }
-module.exports={createOfflineRelay};
+module.exports={createOfflineRelay,consumeSyntheticSocket};
