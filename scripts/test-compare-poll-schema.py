@@ -20,7 +20,7 @@ message Message {
 """
 class SchemaTests(unittest.TestCase):
     def test_nested_fields_not_confused_with_outer_fields(self):
-        fields = audit.message_fields(BASE, "PollCreationMessage")
+        fields = audit.message_fields(BASE, "Message.PollCreationMessage")
         self.assertEqual(set(fields), {"name", "options", "selectableOptionsCount"})
         self.assertEqual(fields["options"], {"type":"Option","tag":3,"cardinality":"repeated"})
         self.assertEqual(set(audit.message_fields(BASE,"Message")), {"pollCreationMessage"})
@@ -35,6 +35,9 @@ class SchemaTests(unittest.TestCase):
         self.assertFalse(result["mapping_evidence"]["hideVoter"]["wire_field_in_baileys"])
         self.assertEqual(result["mapping_evidence"]["hideVoter"]["same_line"],[1])
         self.assertFalse(result["transport_approved"])
+    def test_unrelated_nested_poll_declaration_does_not_conflict(self):
+        extra = "message Unrelated { message PollCreationMessage { optional bool extra = 1; } }"
+        self.assertEqual(audit.message_fields(BASE+extra,"Message.PollCreationMessage"), audit.message_fields(BASE,"Message.PollCreationMessage"))
     def test_invalid_or_ambiguous_messages_fail(self):
         for source in ("message X {", "message X { optional bool a = 1; optional bool b = 1; }", "message X { optional bool a = 1; } message X { optional bool a = 1; }"):
             with self.assertRaises(ValueError):
