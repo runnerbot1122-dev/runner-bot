@@ -16,6 +16,7 @@ const {createBranch}=require("./aiBranchManager");
 const {writeCommit}=require("./aiCommitWriter");
 const {openPullRequest}=require("./aiPullRequestWriter");
 const {monitorCI,formatCI}=require("./aiCIMonitor");
+const {recoverPublication,formatRecovery}=require("./aiPublicationRecovery");
 const TTL=600000,MAX_SESSIONS=8,MAX_SEEN=256;
 const PATH="src/commands/(?:member|menu)/[a-z][a-z0-9_-]{0,39}\\.js";
 const draftPattern=new RegExp("^\\\\[ \\t]+(new|edit)[ \\t]+("+PATH+")(?:"+ "[ \\t]+([a-f0-9]{64}))?\\r?\\n([\\s\\S]+)$");
@@ -40,7 +41,7 @@ function requestKind(ctx){
     if(/^[$~\\](?:[ \t]|\r?\n)/.test(t))return {kind:"runtime"};
     return null;
 }
-function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode,lookupPublicationBase,writePublicationBranch,writePublicationCommit,writePublicationPR,queryPublicationCI}={}){
+function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode,lookupPublicationBase,writePublicationBranch,writePublicationCommit,writePublicationPR,queryPublicationCI,queryPublicationRecovery}={}){
     const sessions=new Map(),seen=new Map();
     const bridge=createBridge({enabled:enableBridge,now,sendTimeoutMs});
     let busy=false;
@@ -98,6 +99,8 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                         "\\ git plan <rascunho> | git plan-review <id> | git plan-cancel <id> (privado)",
                         "\\ git branch-status — último resultado da criação (privado)",
                         "\\ git ci [número do PR e SHA] — validação do commit (privado)",
+                        "\\ git publish <rascunho> + JSON de casos — teste e plano (privado)",
+                        "\\ git recover <id> — consulta remota de branch e PRs (privado)",
                         "\\ wa text/poll — operação revisável no chat",
                         "Confirmações são exibidas na proposta. Código não é instalado automaticamente."
                     ].join("\n"));
@@ -118,7 +121,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                         s.manager=await createFileManager(ctx);
                         s.terminal=createShellConsole(ctx,{manager:s.manager});
                         if(typeof generateCode==="function")s.agent=createDraftAgent(ctx,{manager:s.manager,generate:generateCode,now,runDraft});
-                        if(!ctx.isGroup&&typeof lookupPublicationBase==="function")s.publication=createPublicationPlanner(ctx,{manager:s.manager,lookup:lookupPublicationBase,now,createBranch:writePublicationBranch,writeCommit:writePublicationCommit,openPullRequest:writePublicationPR});
+                        if(!ctx.isGroup&&typeof lookupPublicationBase==="function")s.publication=createPublicationPlanner(ctx,{manager:s.manager,lookup:lookupPublicationBase,now,createBranch:writePublicationBranch,writeCommit:writePublicationCommit,openPullRequest:writePublicationPR,runDraft});
                     }
                     if(action==="off"&&s.pending&&((runtime==="js"&&["javascript","javascript_async"].includes(s.pending.language))||(runtime==="py"&&s.pending.language==="python"))){
                         s.console.cancel(ctx,s.pending.id);s.pending=null;
@@ -139,6 +142,28 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                     if(req.kind==="change_cancelar")return reply(s.agent.cancel(ctx,req.id)?"Alteração cancelada.":"Proposta inexistente.");
                     const r=await s.agent.confirm(ctx,req.id);
                     return reply("Rascunho atualizado: "+r.name+"\nSHA-256: "+r.hash+"\nNenhuma alteração na produção.");
+                }
+                const recover=/^\\[ \t]+git[ \t]+recover[ \t]+([a-f0-9]{32})$/.exec(ctx.text);
+                if(recover){
+                    if(ctx.isGroup)return reply("Recuperação GitHub somente no privado.");
+                    if(!s.shell||typeof queryPublicationRecovery!=="function")return reply("Recuperação GitHub indisponível.");
+                    try{return reply(formatRecovery(await queryPublicationRecovery(ctx,recover[1])));}
+                    catch{return reply("Não foi possível confirmar a publicação no GitHub. Nenhuma operação de escrita realizada.");}
+                }
+                const publish=/^\\[ \t]+git[ \t]+publish[ \t]+([^ \t\r\n]+)\r?\n([\s\S]+)$/.exec(ctx.text);
+                if(publish){
+                    if(ctx.isGroup)return reply("Publicação GitHub somente no privado.");
+                    if(!s.shell||!s.publication||typeof runDraft!=="function")return reply("Planejador ou worker isolado indisponível.");
+                    let cases;
+                    try{if(Buffer.byteLength(publish[2])>4096)throw Error("invalid_cases");cases=validateCases(JSON.parse(publish[2]));}
+                    catch{return reply("Casos inválidos. Informe JSON com args e expected.");}
+                    try{
+                        const p=await s.publication.prepare(ctx,publish[1],{cases});
+                        return reply(formatPlan(p)+(typeof writePublicationBranch==="function"?"\nPara criar somente a branch proposta: confirmar branch "+p.id:""));
+                    }catch(e){
+                        if(e?.message==="publication_test_failed")return reply("Testes falharam ou não foram confirmados. Nenhum plano de publicação criado.");
+                        throw e;
+                    }
                 }
                 const ci=/^\\[ \t]+git[ \t]+ci(?:[ \t]+([1-9][0-9]{0,9})[ \t]+([a-f0-9]{40}))?$/.exec(ctx.text);
                 if(ci){
@@ -338,7 +363,7 @@ async function processConsoleMessage(ctx){
     if(!router){
         let runDraft;
         try{runDraft=configuredWorker();}catch{/* Invalid worker configuration fails closed; shell remains available. */}
-        router=createConsoleRouter({enabled:true,runDraft,consumeInactive:true,lookupPublicationBase:process.env.BOT_DEV_GITHUB_PLAN==="true"?lookupBase:undefined,writePublicationBranch:process.env.BOT_DEV_GITHUB_BRANCH==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?createBranch:undefined,writePublicationCommit:process.env.BOT_DEV_GITHUB_COMMIT==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?writeCommit:undefined,writePublicationPR:process.env.BOT_DEV_GITHUB_PR==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?openPullRequest:undefined,queryPublicationCI:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?monitorCI:undefined,generateCode:process.env.BOT_DEV_CODE_AGENT==="true"&&process.env.GEMINI_API_KEY?generateDraft:undefined,enableBridge:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true"});
+        router=createConsoleRouter({enabled:true,runDraft,consumeInactive:true,lookupPublicationBase:process.env.BOT_DEV_GITHUB_PLAN==="true"?lookupBase:undefined,writePublicationBranch:process.env.BOT_DEV_GITHUB_BRANCH==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?createBranch:undefined,writePublicationCommit:process.env.BOT_DEV_GITHUB_COMMIT==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?writeCommit:undefined,writePublicationPR:process.env.BOT_DEV_GITHUB_PR==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?openPullRequest:undefined,queryPublicationCI:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?monitorCI:undefined,queryPublicationRecovery:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?recoverPublication:undefined,generateCode:process.env.BOT_DEV_CODE_AGENT==="true"&&process.env.GEMINI_API_KEY?generateDraft:undefined,enableBridge:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true"});
         // Cleanup idle workspaces even when no new console message arrives.
         const timer=setInterval(()=>{router.sweepExpired().catch(()=>{});},30000);
         timer.unref();
