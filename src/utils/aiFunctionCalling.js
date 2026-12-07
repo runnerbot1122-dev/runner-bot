@@ -1,6 +1,7 @@
 "use strict";
 const {getRegistry}=require("./aiCommandRegistry");
 const {getBotName}=require("./botNameStore");
+const {createOrchestrator}=require("./aiAgentOrchestrator");
 function directCall(text,botName){
     let value=String(text||"").trim();
     const name=String(botName||"").trim();
@@ -62,10 +63,13 @@ async function geminiPlan(messages,declarations){
     return parseGemini(await response.json());
 }
 function createAgent({registry,plan=geminiPlan,botName=getBotName}){
+    const orchestrate=createOrchestrator({registry,directCall,botName});
     return async ({ctx,messages,provider,fallback})=>{
         if(ctx.isOwner!==true)return fallback();
         const declarations=registry.list(ctx);
         if(!declarations.length)return fallback();
+        const sequence=await orchestrate(ctx,declarations);
+        if(sequence)return sequence;
         const direct=directCall(ctx.text,botName());
         let request=direct;
         if(!request){
