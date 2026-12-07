@@ -39,7 +39,7 @@ async function runDraftTests(source,testSource){
         if(!/^sha256:[a-f0-9]{64}$/.test(id))throw Error("image_unavailable");
         try{
             return await new Promise((resolve,reject)=>{
-                const args=[...base,"run","--pull=never","--name",name,"--init","--network","none","--ipc","none","--read-only","--cap-drop","ALL","--security-opt","no-new-privileges=true","--pids-limit","64","--memory","128m","--memory-swap","128m","--cpus","1","--user","65534:65534","--tmpfs","/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777","--ulimit","core=0","--log-driver","local","--log-opt","max-size=1m","--log-opt","max-file=1","-i","--entrypoint","node",id,"-e",WORKER];
+                const args=[...base,"run","--pull=never","--name",name,"--init","--network","none","--ipc","none","--read-only","--cap-drop","ALL","--security-opt","no-new-privileges=true","--pids-limit","64","--memory","128m","--memory-swap","128m","--cpus","1","--user","65534:65534","--tmpfs","/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777","--ulimit","core=0","--log-driver","local","--log-opt","max-size=1m","--log-opt","max-file=1","--log-opt","compress=false","-i","--entrypoint","node",id,"-e",WORKER];
                 const child=spawn("docker",args,{env,shell:false,stdio:["pipe","pipe","pipe"]});
                 let bytes=0,reason=null;const chunks=[];
                 const stop=r=>{if(!reason){reason=r;child.kill("SIGKILL");}};
