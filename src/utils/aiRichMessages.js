@@ -1,5 +1,6 @@
 "use strict";
 const {allowed}=require("./aiDeveloperInspector");
+const {allowedOwnerChat}=require("./aiOwnerChatAccess");
 function cell(v,max=300){
     if(typeof v!=="string"&&typeof v!=="number")throw Error("invalid_cell");
     const s=String(v).replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g," ").trim();
@@ -24,11 +25,12 @@ function buildNative(t,proto){
     if(!rows||rows.length!==t.rows.length+1||!rows[0].isHeading||JSON.stringify(rows.map(r=>r.items))!==JSON.stringify([t.headers,...t.rows]))throw Error("unsupported_native_table");
     return decoded;
 }
-async function sendTable(ctx,t,{enabled=process.env.BOT_RICH_TABLES==="true",baileys}={}){
+async function sendTable(ctx,t,{enabled=process.env.BOT_RICH_TABLES==="true",baileys,groupSafe=false}={}){
     // Structured data is trusted application output, never an arbitrary model-supplied protocol object.
     t=table(t.title,t.headers,t.rows,t.description);
+    if(ctx.isGroup===true&&!(groupSafe===true&&allowedOwnerChat(ctx)))throw Error("private_table_only");
     const fallback=async()=>{await ctx.reply(plain(t));return "plain";};
-    if(!enabled||!allowed(ctx)||typeof ctx.sock?.relayMessage!=="function"||!ctx.sock.user?.id)return fallback();
+    if(!enabled||!allowedOwnerChat(ctx)||typeof ctx.sock?.relayMessage!=="function"||!ctx.sock.user?.id)return fallback();
     let message;
     try{
         const lib=baileys||require("@whiskeysockets/baileys");
