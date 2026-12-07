@@ -127,3 +127,27 @@ test("WhatsApp bridge opt-in and validates input before any dispatch",async()=>{
     assert.equal(calls,1);
     await r.handle(ctx("7console close"));
 });
+
+test("live router consumes inactive explicit console requests without sending them to conversational AI",async()=>{
+    const r=createConsoleRouter({enabled:true,consumeInactive:true});
+    for(const text of ["$ console.log(5)","~ print(5)","\\ ls","confirmar "+"a".repeat(32)]){
+        assert.match((await r.handle(ctx(text))).text,/Console desativada/);
+    }
+    assert.deepEqual(await r.handle(ctx("olá")),{handled:false});
+    assert.deepEqual(await r.handle(ctx("$ 5",{isOwner:false})),{handled:false});
+});
+test("a stalled group send does not freeze other console operations",{timeout:5000},async()=>{
+    let release,calls=0;
+    const gate=new Promise(resolve=>{release=resolve;});
+    const sock={sendMessage:async()=>{calls++;await gate;return {key:{id:"sent",remoteJid:chat}};}};
+    const r=createConsoleRouter({enabled:true,enableBridge:true,sendTimeoutMs:50});
+    try{
+        await r.handle(ctx("7console wa on"));
+        const p=await r.handle(ctx("\\ wa text Teste",{sock}));
+        const id=/confirmar envio ([a-f0-9]{32})/.exec(p.text)[1];
+        assert.match((await r.handle(ctx("confirmar envio "+id,{sock}))).text,/Não foi possível confirmar/);
+        assert.match((await r.handle(ctx("7console status"))).text,/WhatsApp: on/);
+        assert.match((await r.handle(ctx("confirmar envio "+id,{sock}))).text,/inexistente ou expirado/);
+        assert.equal(calls,1);
+    }finally{release();await r.handle(ctx("7console close"));}
+});
