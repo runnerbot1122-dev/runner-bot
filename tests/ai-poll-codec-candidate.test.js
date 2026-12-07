@@ -2,7 +2,7 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
 const baileys=require("@whiskeysockets/baileys");
-const {installCandidateCodec}=require("../src/utils/aiPollCodecCandidate");
+const {installCandidateCodec,prepareOfflineCandidatePoll}=require("../src/utils/aiPollCodecCandidate");
 const {encodeOfflinePoll}=require("../src/utils/aiPollWireAdapter");
 const now=()=>Date.parse("2026-12-07T21:00:00.000Z");
 const p={name:"Preferência",values:["Estável","Beta"],selectableCount:1};
@@ -51,4 +51,26 @@ test("candidate refuses invalid extension wire types and repeated fields",()=>{
         assert.equal(plain.name,"A");
         assert.equal(Object.hasOwn(plain,"hideParticipantName"),false);
     }finally{restore();}
+});
+
+test("builder maps 54 advanced combinations to the audited normal/V3 millisecond representation",async()=>{
+    const {inspectOfflineExtensions}=require("../src/utils/aiPollWireAdapter");
+    const endDate="2026-12-08T05:00:00.123Z";
+    await assert.rejects(prepareOfflineCandidatePoll(p,{baileys,now}),/candidate_not_installed/);
+    const restore=installCandidateCodec(baileys,{offline:true});
+    let count=0;
+    try{
+        for(const selectableCount of [0,1,2])for(const hideVoter of [undefined,false,true])for(const canAddOption of [undefined,false,true])for(const expiry of [undefined,endDate]){
+            const args={...p,selectableCount,...(hideVoter===undefined?{}:{hideVoter}),...(canAddOption===undefined?{}:{canAddOption}),...(expiry?{endDate:expiry}:{})};
+            const r=await prepareOfflineCandidatePoll(args,{baileys,now});
+            const expected={...(expiry?{endTime:String(Date.parse(expiry))}:{}),...(hideVoter===undefined?{}:{hideParticipantName:hideVoter}),...(canAddOption===undefined?{}:{allowAddOption:canAddOption})};
+            assert.deepEqual(inspectOfflineExtensions(r.bytes,r.envelopeTag),expected);
+            assert.equal(r.envelope,selectableCount===1?"pollCreationMessageV3":"pollCreationMessage");
+            assert.equal(r.timestampUnit,expiry?"milliseconds":null);
+            assert.equal(r.delivery,"disabled");
+            count++;
+        }
+    }finally{restore();}
+    assert.equal(count,54);
+    console.log("Audited millisecond builder combinations:",count);
 });
