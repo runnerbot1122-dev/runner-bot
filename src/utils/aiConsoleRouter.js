@@ -5,6 +5,7 @@ const {createFileManager}=require("./aiFileManager");
 const {createShellConsole}=require("./aiShellConsole");
 const {normalizeResult,normalizeFailure}=require("./aiConsoleResult");
 const {configuredWorker}=require("./aiWorkerClient");
+const {createBridge}=require("./aiWhatsAppBridge");
 const TTL=600000,MAX_SESSIONS=8,MAX_SEEN=256;
 const PATH="src/commands/(?:member|menu)/[a-z][a-z0-9_-]{0,39}\\.js";
 const draftPattern=new RegExp("^\\\\[ \\t]+(new|edit)[ \\t]+("+PATH+")(?:"+ "[ \\t]+([a-f0-9]{64}))?\\r?\\n([\\s\\S]+)$");
@@ -13,17 +14,21 @@ function requestKind(ctx){
     const t=ctx.text;
     const control=ctx.prefix+"console";
     if(t===control||t.startsWith(control+" "))return {kind:"control",args:t.slice(control.length).trim().split(/\s+/).filter(Boolean)};
+    const delivery=/^(confirmar|cancelar) envio ([a-f0-9]{32})$/.exec(t);
+    if(delivery)return {kind:"delivery_"+delivery[1],id:delivery[2]};
     const conf=/^(confirmar|cancelar) ([a-f0-9]{32})$/.exec(t);
     if(conf)return {kind:conf[1],id:conf[2]};
     if(/^[$~\\](?:[ \t]|\r?\n)/.test(t))return {kind:"runtime"};
     return null;
 }
-function createConsoleRouter({enabled=false,now=Date.now,runDraft}={}){
+function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=false}={}){
     const sessions=new Map(),seen=new Map();
+    const bridge=createBridge({enabled:enableBridge,now});
     let busy=false;
     const reply=(text)=>({handled:true,text});
     const scope=c=>JSON.stringify([c.sessionId,c.chat,c.sender]);
     async function close(key,s){
+        if(s.delivery){bridge.cancel(s.deliveryContext,s.delivery.id);s.delivery=null;s.deliveryContext=null;}
         if(s.manager)await s.manager.close();
         sessions.delete(key);
     }
@@ -33,7 +38,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft}={}){
         for(const [k,exp] of seen)if(exp<=t)seen.delete(k);
     }
     function status(s){
-        return "Developer Console\nJavaScript: "+(s?.js?"on":"off")+"\nPython: "+(s?.py?"on":"off")+"\nTerminal: "+(s?.shell?"on":"off")+"\nWorker: "+(typeof runDraft==="function"?"configurado":"indisponível")+"\nRascunhos isolados; resultados visíveis nesta conversa.";
+        return "Developer Console\nJavaScript: "+(s?.js?"on":"off")+"\nPython: "+(s?.py?"on":"off")+"\nTerminal: "+(s?.shell?"on":"off")+"\nWhatsApp: "+(s?.wa?"on":"off")+"\nWorker: "+(typeof runDraft==="function"?"configurado":"indisponível")+"\nRascunhos isolados; resultados visíveis nesta conversa.";
     }
     return Object.freeze({
         async handle(ctx){
@@ -46,8 +51,8 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft}={}){
             try{
                 await sweep();
                 let s=sessions.get(key);
-                if(req.kind!=="control"&&!s)return {handled:false};
                 if(seen.has(event))return {handled:true};
+                if(req.kind!=="control"&&!s)return {handled:false};
                 if(seen.size>=MAX_SEEN)return reply("Limite de solicitações da console atingido.");
                 seen.set(event,now()+TTL);
                 if(req.kind==="control"){
@@ -57,12 +62,13 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft}={}){
                         if(s)await close(key,s);
                         return reply("Console encerrada; rascunhos descartados.");
                     }
-                    if(rest.length||!["js","py","shell"].includes(runtime)||!["on","off"].includes(action))return reply("Uso: "+ctx.prefix+"console status | js on/off | py on/off | shell on/off | close");
-                    if(action==="on"&&runtime!=="shell"&&typeof runDraft!=="function")return reply("Worker isolado indisponível; runtime não ativado.");
+                    if(rest.length||!["js","py","shell","wa"].includes(runtime)||!["on","off"].includes(action))return reply("Uso: "+ctx.prefix+"console status | js on/off | py on/off | shell on/off | wa on/off | close");
+                    if(action==="on"&&runtime==="wa"&&enableBridge!==true)return reply("Runtime WhatsApp indisponível.");
+                    if(action==="on"&&["js","py"].includes(runtime)&&typeof runDraft!=="function")return reply("Worker isolado indisponível; runtime não ativado.");
                     if(!s&&action==="off")return reply(status(s));
                     if(!s){
                         if(sessions.size>=MAX_SESSIONS)return reply("Limite de sessões atingido.");
-                        s={js:false,py:false,shell:false,console:createConsole({now,enablePython:true}),pending:null,manager:null,expiresAt:now()+TTL};
+                        s={js:false,py:false,shell:false,wa:false,delivery:null,deliveryContext:null,console:createConsole({now,enablePython:true}),pending:null,manager:null,expiresAt:now()+TTL};
                         sessions.set(key,s);
                     }
                     if(action==="on"&&runtime==="shell"&&!s.manager){
@@ -75,12 +81,40 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft}={}){
                     if(action==="off"&&runtime==="shell"&&s.manager){
                         await s.manager.close();s.manager=null;s.terminal=null;
                     }
+                    if(action==="off"&&runtime==="wa"&&s.delivery){bridge.cancel(ctx,s.delivery.id);s.delivery=null;s.deliveryContext=null;}
                     s[runtime]=action==="on";s.expiresAt=now()+TTL;
-                    if(!s.js&&!s.py&&!s.shell)await close(key,s);
+                    if(!s.js&&!s.py&&!s.shell&&!s.wa)await close(key,s);
                     return reply(status(s));
                 }
                 s.expiresAt=now()+TTL;
                 if(s.pending&&s.pending.expiresAt<=now())s.pending=null;
+                if(s.delivery&&s.delivery.expiresAt<=now()){s.delivery=null;s.deliveryContext=null;}
+                if(req.kind==="delivery_confirmar"||req.kind==="delivery_cancelar"){
+                    if(!s.wa||!s.delivery||s.delivery.id!==req.id)return reply("Envio inexistente ou expirado.");
+                    if(req.kind==="delivery_cancelar"){
+                        bridge.cancel(ctx,req.id);s.delivery=null;s.deliveryContext=null;return reply("Envio cancelado.");
+                    }
+                    const r=await bridge.confirm(ctx,req.id);
+                    s.delivery=null;s.deliveryContext=null;
+                    return reply(r.status==="submitted"?"Envio submetido ao WhatsApp.":"Não foi possível confirmar o envio. Não será repetido automaticamente.");
+                }
+                if(/^\\[ \t]+wa(?:[ \t]|$)/.test(ctx.text)){
+                    if(!s.wa)return reply("Runtime WhatsApp desativado.");
+                    const m=/^\\[ \t]+wa[ \t]+(text|poll)[ \t]+([\s\S]+)$/.exec(ctx.text);
+                    if(!m||Buffer.byteLength(m[2])>4000)return reply("Uso: \\ wa text <mensagem> | \\ wa poll <pergunta> | <opção 1> | <opção 2>");
+                    const [kind,body]=m.slice(1);
+                    let request;
+                    if(kind==="text")request={operation:"send_text",arguments:{text:body}};
+                    else{
+                        const [name,...values]=body.split("|").map(v=>v.trim());
+                        request={operation:"create_poll",arguments:{name,values,selectableCount:1}};
+                    }
+                    const p=bridge.propose(ctx,request);
+                    s.delivery={id:p.id,expiresAt:p.expiresAt};
+                    // Keep only the minimal trusted scope needed to cancel a pending proposal.
+                    s.deliveryContext={isOwner:ctx.isOwner,isGroup:ctx.isGroup,chat:ctx.chat,sender:ctx.sender,sessionId:ctx.sessionId,message:{key:{...ctx.message.key}}};
+                    return reply("Prévia do envio nesta conversa:\n"+JSON.stringify(p.preview,null,2)+"\nConfirme em até 60s: confirmar envio "+p.id+"\nOu: cancelar envio "+p.id);
+                }
                 if(req.kind==="cancelar"){
                     if(!s.pending||s.pending.id!==req.id)return reply("Confirmação inexistente ou expirada.");
                     s.console.cancel(ctx,req.id);s.pending=null;return reply("Execução cancelada.");
@@ -120,7 +154,7 @@ async function processConsoleMessage(ctx){
     if(!router){
         let runDraft;
         try{runDraft=configuredWorker();}catch{/* Invalid worker configuration fails closed; shell remains available. */}
-        router=createConsoleRouter({enabled:true,runDraft});
+        router=createConsoleRouter({enabled:true,runDraft,enableBridge:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true"});
     }
     const r=await router.handle(ctx);
     if(!r.handled)return false;
