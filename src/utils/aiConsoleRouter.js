@@ -1,6 +1,6 @@
 "use strict";
 const {allowedOwnerChat}=require("./aiOwnerChatAccess");
-const {createConsole,parseConsole}=require("./aiDeveloperConsole");
+const {createConsole,parseConsole,compactJavaScript}=require("./aiDeveloperConsole");
 const {createFileManager}=require("./aiFileManager");
 const {createShellConsole}=require("./aiShellConsole");
 const {normalizeResult,normalizeFailure}=require("./aiConsoleResult");
@@ -25,6 +25,7 @@ function requestKind(ctx){
     if(delivery)return {kind:"delivery_"+delivery[1],id:delivery[2]};
     const conf=/^(confirmar|cancelar) ([a-f0-9]{32})$/.exec(t);
     if(conf)return {kind:conf[1],id:conf[2]};
+    if(compactJavaScript(t))return {kind:"runtime",compact:true};
     if(/^[$~\\](?:[ \t]|\r?\n)/.test(t))return {kind:"runtime"};
     return null;
 }
@@ -64,6 +65,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                 await sweep();
                 let s=sessions.get(key);
                 if(seen.has(event))return {handled:true};
+                if(req.compact&&!s?.js)return {handled:false};
                 if(req.kind!=="control"&&!s)return consumeInactive===true?reply("Console desativada. Consulte "+ctx.prefix+"console status."): {handled:false};
                 if(seen.size>=MAX_SEEN)return reply("Limite de solicitações da console atingido.");
                 seen.set(event,now()+TTL);
@@ -88,7 +90,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                         s.terminal=createShellConsole(ctx,{manager:s.manager});
                         if(typeof generateCode==="function")s.agent=createDraftAgent(ctx,{manager:s.manager,generate:generateCode,now,runDraft});
                     }
-                    if(action==="off"&&s.pending&&((runtime==="js"&&s.pending.language==="javascript")||(runtime==="py"&&s.pending.language==="python"))){
+                    if(action==="off"&&s.pending&&((runtime==="js"&&["javascript","javascript_async"].includes(s.pending.language))||(runtime==="py"&&s.pending.language==="python"))){
                         s.console.cancel(ctx,s.pending.id);s.pending=null;
                     }
                     if(action==="off"&&runtime==="shell"&&s.manager){
@@ -264,4 +266,4 @@ async function processConsoleMessage(ctx){
     if(r.text)await ctx.reply(r.text);
     return true;
 }
-module.exports={createConsoleRouter,processConsoleMessage};
+module.exports={createConsoleRouter,processConsoleMessage,requestKind};
