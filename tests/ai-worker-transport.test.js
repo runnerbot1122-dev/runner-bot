@@ -35,12 +35,12 @@ test("configuration rejects insecure or noncanonical endpoint and invalid key",(
     for(const url of ["http://localhost/v1/console","https://user:pass@localhost/v1/console","https://localhost/other","https://localhost/v1/console?x=1"])assert.throws(()=>createWorkerClient({url,key}));
     assert.throws(()=>configuredWorker({BOT_DEV_WORKER_URL:"https://localhost/v1/console",BOT_DEV_WORKER_KEY:"bad"}),/invalid_worker_key/);
 });
-test("TLS client checks server certificate and worker rejects signatures and replays",async()=>{
+test("TLS client checks server certificate and worker rejects signatures and replays",{timeout:15000},async()=>{
     let calls=0;
     await fixture(async()=>{calls++;return {status:"passed",exitCode:0,output:"fixture"};},async(url,ca)=>{
         const d=draft("javascript","console.log(5)");
         await assert.rejects(createWorkerClient({url,key})(d));
-        await assert.rejects(createWorkerClient({url,key:Buffer.alloc(32,8),ca})(d));
+        await assert.rejects(createWorkerClient({url,key:Buffer.alloc(32,8),ca,timeoutMs:2000})(d));
         assert.equal(calls,0);
         const r=await createWorkerClient({url,key,ca})(d);
         assert.equal(r.output,"fixture");assert.equal(r.hash,d.hash);assert.equal(calls,1);
@@ -50,7 +50,7 @@ test("TLS client checks server certificate and worker rejects signatures and rep
         assert.equal(calls,2);
     });
 });
-test("group console confirmation traverses real TLS transport to Docker",{skip:process.env.AI_DEV_CONTAINER_RUNNER!=="1"},async()=>{
+test("group console confirmation traverses real TLS transport to Docker",{timeout:110000,skip:process.env.AI_DEV_CONTAINER_RUNNER!=="1"},async()=>{
     await fixture(undefined,async(url,ca)=>{
         const router=createConsoleRouter({enabled:true,runDraft:createWorkerClient({url,key,ca})});
         const chat="123456-123456@g.us",sender="12345678901@s.whatsapp.net";let seq=0;
@@ -64,5 +64,19 @@ test("group console confirmation traverses real TLS transport to Docker",{skip:p
                 assert.match(result.text,/Execução concluída/);assert.match(result.text,expected);
             }
         }finally{await router.handle(ctx("7console close"));}
+    });
+});
+
+test("client deadline rejects even when authenticated worker has not completed",{timeout:10000},async()=>{
+    let release,started;
+    const gate=new Promise(resolve=>{release=resolve;});
+    const entered=new Promise(resolve=>{started=resolve;});
+    await fixture(async()=>{started();await gate;return {status:"passed",exitCode:0,output:"late"};},async(url,ca)=>{
+        const run=createWorkerClient({url,key,ca,timeoutMs:1000});
+        const call=run(draft("javascript","console.log(5)"));
+        const rejection=assert.rejects(call,/runner_unavailable/);
+        try{await rejection;}
+        finally{release();}
+        await entered;
     });
 });
