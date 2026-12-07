@@ -1,0 +1,93 @@
+"use strict";
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const baileys=require("@whiskeysockets/baileys");
+const {readConfig,createCanary,configureConnection,getCanary}=require("../src/utils/aiPollCanary");
+const {installCandidateCodec}=require("../src/utils/aiPollCodecCandidate");
+const {inspectOfflineExtensions}=require("../src/utils/aiPollWireAdapter");
+const account="11111111111",recipient="22222222222",chat=recipient+"@s.whatsapp.net",sessionId="main";
+const start=Date.parse("2026-12-07T21:00:00.000Z");
+const env={BOT_DEV_POLL_ACCEPTANCE:"true",BOT_DEV_POLL_TEST_SESSION:sessionId,BOT_DEV_POLL_SINGLE_SESSION_ACK:"true",BOT_DEV_POLL_TEST_SENDER:account,BOT_DEV_POLL_TEST_RECIPIENT:recipient};
+const config=readConfig(env,sessionId);
+function setup({timeoutMs=15000,relay}={}){
+    let clock=start,on=true,seq=0;
+    const sends=[];
+    const c=createCanary({baileys,config,now:()=>clock,enabled:()=>on,timeoutMs});
+    const socket={user:{id:account+":1@s.whatsapp.net"},async relayMessage(jid,message,opts){
+        const bytes=Buffer.from(baileys.proto.Message.encode(message).finish());
+        const saved=await c.getMessage({id:opts.messageId,remoteJid:jid,fromMe:true});
+        assert.deepEqual(Buffer.from(baileys.proto.Message.encode(saved).finish()),bytes);
+        sends.push({jid,bytes,opts});
+        return relay?relay(opts):opts.messageId;
+    }};
+    const binding=c.bind(socket);binding.open();
+    const ctx=(text,extra={})=>({text,chat,sender:chat,sessionId,prefix:"7",sock:socket,isGroup:false,isOwner:true,message:{key:{remoteJid:chat,fromMe:false,id:"TEST-"+(++seq)}},...extra});
+    const handle=(text,extra)=>c.handle(ctx(text,extra));
+    return {c,socket,binding,sends,ctx,handle,advance:ms=>{clock+=ms;},disable:()=>{on=false;}};
+}
+const confirmation=preview=>/confirmar polltest ([a-f0-9]{32})/.exec(preview)[0];
+test("configuration is opt-in and restricted to one configured session and distinct numbers",()=>{
+    assert.equal(readConfig({},sessionId),null);
+    assert.equal(readConfig(env,"other"),null);
+    assert.throws(()=>readConfig({...env,BOT_DEV_POLL_SINGLE_SESSION_ACK:"false"},sessionId),/invalid_canary_config/);
+    assert.throws(()=>readConfig({...env,BOT_DEV_POLL_TEST_RECIPIENT:account},sessionId),/invalid_test_accounts/);
+    assert.equal(config.chat,chat);
+});
+test("owner-only exact commands, two synthetic polls, no submission before confirmation, no replay",async()=>{
+    const restore=installCandidateCodec(baileys,{offline:true});
+    try{
+        const f=setup();
+        for(const extra of [{isOwner:false},{isGroup:true},{sender:"33333333333@s.whatsapp.net"},{sessionId:"other"},{sock:{}},{message:{key:{remoteJid:chat,fromMe:true,id:"x"}}}]){
+            assert.equal(await f.handle("7polltest a",extra),null);
+        }
+        assert.equal(await f.handle("7polltest a extra"),null);
+        const a=confirmation(await f.handle("7polltest a"));
+        assert.equal(f.sends.length,0);
+        assert.match(await f.handle(a),/Envio submetido/);
+        assert.deepEqual(inspectOfflineExtensions(f.sends[0].bytes,64),{endTime:String(start+300000),hideParticipantName:false,allowAddOption:true});
+        assert.match(await f.handle(a),/inválida/);
+        assert.match(await f.handle("7polltest a"),/já foi tentado/);
+        const b=confirmation(await f.handle("7polltest b"));
+        assert.match(await f.handle(b),/Envio submetido/);
+        assert.deepEqual(inspectOfflineExtensions(f.sends[1].bytes,49),{endTime:String(start+300000),hideParticipantName:true,allowAddOption:false});
+        assert.equal(f.sends.length,2);
+        assert.ok(f.sends.every(s=>s.jid===chat));
+    }finally{restore();}
+});
+test("same message, expired confirmation, off and reconnect reject pending submissions",async()=>{
+    const restore=installCandidateCodec(baileys,{offline:true});
+    try{
+        const f=setup();
+        const origin=f.ctx("7polltest a"),a=confirmation(await f.c.handle(origin));
+        assert.match(await f.c.handle({...origin,text:a}),/inválida/);
+        f.advance(60000);
+        assert.match(await f.handle(a),/expirada/);
+        const b=confirmation(await f.handle("7polltest b"));
+        f.binding.close();
+        assert.equal(await f.handle(b),null);
+        const newer=f.c.bind(f.socket);newer.open();
+        assert.match(await f.handle(b),/inválida/);
+        const again=confirmation(await f.handle("7polltest b"));
+        assert.match(await f.handle("7polltest off"),/desativado/);
+        assert.match(await f.handle(again),/indisponível/);
+        assert.equal(f.sends.length,0);
+    }finally{restore();}
+});
+test("uncertain timeout blocks further trials and never retries",async()=>{
+    const restore=installCandidateCodec(baileys,{offline:true});
+    try{
+        const f=setup({timeoutMs:50,relay:()=>new Promise(()=>{})});
+        const a=confirmation(await f.handle("7polltest a"));
+        assert.match(await f.handle(a),/não confirmado/);
+        assert.match(await f.handle("7polltest b"),/indisponível/);
+        assert.equal(f.sends.length,1);
+    }finally{restore();}
+});
+test("startup guard rejects unregistered or different sender; inactive config does not patch codec",()=>{
+    const original=baileys.proto.Message.PollCreationMessage.encode;
+    assert.equal(configureConnection({env:{},id:sessionId,state:{},baileys}),null);
+    for(const creds of [{registered:false,me:{id:account+"@s.whatsapp.net"}},{registered:true,me:{id:"33333333333@s.whatsapp.net"}}]){
+        assert.throws(()=>configureConnection({env,id:sessionId,state:{creds},baileys}),/requires_existing_test_sender/);
+    }
+    assert.equal(baileys.proto.Message.PollCreationMessage.encode,original);
+});
