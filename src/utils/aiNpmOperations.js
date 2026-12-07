@@ -12,6 +12,13 @@ function parseLock(source){
     if(entries.length>10000||entries.some(([name,e])=>name.length>1024||!plain(e)))throw Error("invalid_lockfile");
     return lock;
 }
+function strongIntegrity(value){
+    if(typeof value!=="string"||value.length>128)return false;
+    const m=/^sha(256|384|512)-([A-Za-z0-9+/=]+)$/.exec(value);
+    if(!m)return false;
+    const bytes=Buffer.from(m[2],"base64");
+    return bytes.length===Number(m[1])/8&&bytes.toString("base64")===m[2];
+}
 function inspectNpmProject(manifestSource,lockSource){
     const manifest=analyzeManifest(manifestSource);
     const lock=parseLock(lockSource),root=lock.packages[""];
@@ -37,10 +44,23 @@ function inspectNpmProject(manifestSource,lockSource){
             try{const u=new URL(e.resolved);npmRegistry=u.protocol==="https:"&&u.hostname==="registry.npmjs.org"&&!u.username&&!u.password&&!u.port&&!u.search&&!u.hash;}catch{}
         }
         if(!npmRegistry)external++;
-        if(typeof e.integrity!=="string"||!/^sha(?:256|384|512)-[A-Za-z0-9+/=]+$/.test(e.integrity))withoutIntegrity++;
+        if(!strongIntegrity(e.integrity))withoutIntegrity++;
         if(e.hasInstallScript===true)installScripts++;
         if(typeof e.engines?.node==="string")nodeRequirements++;
     }
     return {manifestHash:manifest.manifestHash,lockHash:hash(lockSource),lockfileVersion:3,rootMatches:mismatch.length===0,mismatch,direct,summary:{packages:Object.keys(lock.packages).length-1,externalOrUnknown:external,withoutStrongIntegrity:withoutIntegrity,installScripts,nodeRequirements,links},requiresReview:true,installed:false};
 }
-module.exports={inspectNpmProject};
+async function inspectNpmSnapshot(snapshot){
+    if(!snapshot||typeof snapshot.commit!=="string"||! /^[a-f0-9]{40}$/.test(snapshot.commit)||typeof snapshot.read!=="function"||typeof snapshot.list!=="function")throw Error("invalid_snapshot");
+    const entries=new Map(snapshot.list().map(e=>[e.name,e]));
+    const files=[];
+    for(const name of ["package.json","package-lock.json"]){
+        const e=entries.get(name);
+        if(!e)throw Error("missing_project_file");
+        const source=await snapshot.read(name);
+        if(typeof source!=="string"||Buffer.byteLength(source)!==e.bytes||hash(source)!==e.sha256)throw Error("snapshot_conflict");
+        files.push(source);
+    }
+    return {...inspectNpmProject(...files),commit:snapshot.commit};
+}
+module.exports={inspectNpmProject,inspectNpmSnapshot};
