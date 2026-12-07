@@ -89,7 +89,7 @@ test("actual relayMessage preserves scoped extension through direct, own-device 
     const {createOfflineRelay}=require("./fixtures/ai-poll-relay-fixture");
     const {root}=protobuf.parse(fs.readFileSync(path,"utf8"),{keepCase:true});
     const independent=root.lookupType("proto.Message");
-    const fixture=createOfflineRelay(baileys);
+    const fixture=await createOfflineRelay(baileys);
     const nested=baileys.proto.Message.PollCreationMessage;
     const original=nested.encode;
     const extension=new WeakMap();
@@ -167,7 +167,7 @@ test("transport identity experiment exposes reconstruction and deep-clone limits
     const {createOfflineRelay}=require("./fixtures/ai-poll-relay-fixture");
     const {root}=protobuf.parse(fs.readFileSync(path,"utf8"),{keepCase:true});
     const independent=root.lookupType("proto.Message");
-    const fixture=createOfflineRelay(baileys,{patchMessageBeforeSending:async m=>structuredClone(m)});
+    const fixture=await createOfflineRelay(baileys,{patchMessageBeforeSending:async m=>structuredClone(m)});
     const nested=baileys.proto.Message.PollCreationMessage,original=nested.encode;
     const p={name:"Preferência",values:["Estável","Beta"],selectableCount:1,hideVoter:true,canAddOption:false};
     const r=await encodeOfflinePoll(p,{baileys,now});
