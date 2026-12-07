@@ -17,6 +17,7 @@ const {writeCommit}=require("./aiCommitWriter");
 const {openPullRequest}=require("./aiPullRequestWriter");
 const {monitorCI,formatCI}=require("./aiCIMonitor");
 const {recoverPublication,formatRecovery}=require("./aiPublicationRecovery");
+const {createDiagnosticPlanner,formatPlan:formatDiagnosticPlan,formatResult:formatDiagnosticResult}=require("./aiDiagnosticPlanner");
 const TTL=600000,MAX_SESSIONS=8,MAX_SEEN=256;
 const PATH="src/commands/(?:member|menu)/[a-z][a-z0-9_-]{0,39}\\.js";
 const draftPattern=new RegExp("^\\\\[ \\t]+(new|edit)[ \\t]+("+PATH+")(?:"+ "[ \\t]+([a-f0-9]{64}))?\\r?\\n([\\s\\S]+)$");
@@ -25,6 +26,8 @@ function requestKind(ctx){
     const t=ctx.text;
     const control=ctx.prefix+"console";
     if(t===control||t.startsWith(control+" "))return {kind:"control",args:t.slice(control.length).trim().split(/\s+/).filter(Boolean)};
+    const diagnosis=/^confirmar diagnostico ([a-f0-9]{32})$/.exec(t);
+    if(diagnosis)return {kind:"diagnostic_confirm",id:diagnosis[1]};
     const pr=/^confirmar pr ([a-f0-9]{32})$/.exec(t);
     if(pr)return {kind:"pr_confirm",id:pr[1]};
     const commit=/^confirmar commit ([a-f0-9]{32})$/.exec(t);
@@ -41,7 +44,7 @@ function requestKind(ctx){
     if(/^[$~\\](?:[ \t]|\r?\n)/.test(t))return {kind:"runtime"};
     return null;
 }
-function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode,lookupPublicationBase,writePublicationBranch,writePublicationCommit,writePublicationPR,queryPublicationCI,queryPublicationRecovery}={}){
+function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode,lookupPublicationBase,writePublicationBranch,writePublicationCommit,writePublicationPR,queryPublicationCI,queryPublicationRecovery,diagnosticRegistry}={}){
     const sessions=new Map(),seen=new Map();
     const bridge=createBridge({enabled:enableBridge,now,sendTimeoutMs});
     let busy=false;
@@ -101,6 +104,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                         "\\ git ci [número do PR e SHA] — validação do commit (privado)",
                         "\\ git publish <rascunho> + JSON de casos — teste e plano (privado)",
                         "\\ git recover <id> — consulta remota de branch e PRs (privado)",
+                        "\\ agent plan <objetivo> | agent status | agent cancel <id> (privado)",
                         "\\ wa text/poll — operação revisável no chat",
                         "Confirmações são exibidas na proposta. Código não é instalado automaticamente."
                     ].join("\n"));
@@ -122,12 +126,13 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                         s.terminal=createShellConsole(ctx,{manager:s.manager});
                         if(typeof generateCode==="function")s.agent=createDraftAgent(ctx,{manager:s.manager,generate:generateCode,now,runDraft});
                         if(!ctx.isGroup&&typeof lookupPublicationBase==="function")s.publication=createPublicationPlanner(ctx,{manager:s.manager,lookup:lookupPublicationBase,now,createBranch:writePublicationBranch,writeCommit:writePublicationCommit,openPullRequest:writePublicationPR,runDraft});
+                        if(!ctx.isGroup&&diagnosticRegistry)s.diagnostic=createDiagnosticPlanner(ctx,{registry:diagnosticRegistry,now});
                     }
                     if(action==="off"&&s.pending&&((runtime==="js"&&["javascript","javascript_async"].includes(s.pending.language))||(runtime==="py"&&s.pending.language==="python"))){
                         s.console.cancel(ctx,s.pending.id);s.pending=null;
                     }
                     if(action==="off"&&runtime==="shell"&&s.manager){
-                        await s.manager.close();s.manager=null;s.terminal=null;s.agent=null;s.publication=null;
+                        await s.manager.close();s.manager=null;s.terminal=null;s.agent=null;s.publication=null;s.diagnostic=null;
                     }
                     if(action==="off"&&runtime==="wa"&&s.delivery){bridge.cancel(ctx,s.delivery.id);s.delivery=null;s.deliveryContext=null;}
                     s[runtime]=action==="on";s.expiresAt=now()+TTL;
@@ -142,6 +147,23 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                     if(req.kind==="change_cancelar")return reply(s.agent.cancel(ctx,req.id)?"Alteração cancelada.":"Proposta inexistente.");
                     const r=await s.agent.confirm(ctx,req.id);
                     return reply("Rascunho atualizado: "+r.name+"\nSHA-256: "+r.hash+"\nNenhuma alteração na produção.");
+                }
+                const agentPlan=/^\\[ \t]+agent[ \t]+plan[ \t]+([^\r\n]+)$/.exec(ctx.text);
+                const agentCancel=/^\\[ \t]+agent[ \t]+cancel[ \t]+([a-f0-9]{32})$/.exec(ctx.text);
+                if(req.kind==="diagnostic_confirm"||agentPlan||agentCancel||ctx.text==="\\ agent status"){
+                    if(ctx.isGroup)return reply("Diagnóstico planejado somente no privado do dono.");
+                    if(!s.shell||!s.diagnostic)return reply("Planejador de diagnósticos indisponível.");
+                    try{
+                        if(agentPlan)return reply(formatDiagnosticPlan(s.diagnostic.prepare(ctx,agentPlan[1])));
+                        if(agentCancel)return reply(s.diagnostic.cancel(ctx,agentCancel[1])?"Diagnóstico cancelado.":"Plano inexistente ou expirado.");
+                        if(req.kind==="diagnostic_confirm")return reply(formatDiagnosticResult(await s.diagnostic.confirm(ctx,req.id)));
+                        const r=s.diagnostic.status(ctx);
+                        return reply(r?formatDiagnosticResult(r):"Nenhum diagnóstico concluído nesta sessão.");
+                    }catch(e){
+                        const errors={unsupported_goal:"Objetivo não reconhecido. Use diagnóstico completo, diagnóstico da hospedagem, diagnóstico do GitHub ou diagnóstico do ping/menu/menuia/fig.",invalid_goal:"Objetivo inválido.",tool_unavailable:"Uma das ferramentas está indisponível. Nenhuma etapa iniciada.",invalid_confirmation:"Confirmação inválida ou expirada.",busy:"Já existe um diagnóstico pendente."};
+                        if(Object.hasOwn(errors,e?.message))return reply(errors[e.message]);
+                        throw e;
+                    }
                 }
                 const recover=/^\\[ \t]+git[ \t]+recover[ \t]+([a-f0-9]{32})$/.exec(ctx.text);
                 if(recover){
@@ -363,7 +385,7 @@ async function processConsoleMessage(ctx){
     if(!router){
         let runDraft;
         try{runDraft=configuredWorker();}catch{/* Invalid worker configuration fails closed; shell remains available. */}
-        router=createConsoleRouter({enabled:true,runDraft,consumeInactive:true,lookupPublicationBase:process.env.BOT_DEV_GITHUB_PLAN==="true"?lookupBase:undefined,writePublicationBranch:process.env.BOT_DEV_GITHUB_BRANCH==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?createBranch:undefined,writePublicationCommit:process.env.BOT_DEV_GITHUB_COMMIT==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?writeCommit:undefined,writePublicationPR:process.env.BOT_DEV_GITHUB_PR==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?openPullRequest:undefined,queryPublicationCI:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?monitorCI:undefined,queryPublicationRecovery:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?recoverPublication:undefined,generateCode:process.env.BOT_DEV_CODE_AGENT==="true"&&process.env.GEMINI_API_KEY?generateDraft:undefined,enableBridge:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true"});
+        router=createConsoleRouter({enabled:true,runDraft,consumeInactive:true,diagnosticRegistry:process.env.BOT_DEV_ORCHESTRATOR==="true"?require("./aiCommandRegistry").getRegistry():undefined,lookupPublicationBase:process.env.BOT_DEV_GITHUB_PLAN==="true"?lookupBase:undefined,writePublicationBranch:process.env.BOT_DEV_GITHUB_BRANCH==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?createBranch:undefined,writePublicationCommit:process.env.BOT_DEV_GITHUB_COMMIT==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?writeCommit:undefined,writePublicationPR:process.env.BOT_DEV_GITHUB_PR==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?openPullRequest:undefined,queryPublicationCI:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?monitorCI:undefined,queryPublicationRecovery:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?recoverPublication:undefined,generateCode:process.env.BOT_DEV_CODE_AGENT==="true"&&process.env.GEMINI_API_KEY?generateDraft:undefined,enableBridge:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true"});
         // Cleanup idle workspaces even when no new console message arrives.
         const timer=setInterval(()=>{router.sweepExpired().catch(()=>{});},30000);
         timer.unref();
