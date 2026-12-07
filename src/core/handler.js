@@ -714,6 +714,13 @@ async function handler(sock, m, opcoes = {}) {
         const naturalCommand = mensagemEhComandoPrefixado || atalhoSemPrefixo ||
             isPrefixCommand(texto, todosPrefixos) || naturalToken === "prefixo" ||
             (ctx.isGroup && security.getNoPrefixList(chat).includes(naturalToken));
+        // Opt-in console: preserve configured command prefixes and only accept direct text.
+        if (!botOff && !mensagemInterna && textoBruto && ctx.isOwner &&
+            (!naturalCommand || texto === ctx.prefix+"console" || texto.startsWith(ctx.prefix+"console "))) {
+            const { processConsoleMessage } = require("../utils/aiConsoleRouter");
+            if (await processConsoleMessage({...ctx,text:textoBruto})) return;
+        }
+
         if (!botOff && !naturalCommand && !mensagemInterna && texto.trim()) {
             let naturalAllowed = true;
             if (!ctx.isGroup && !ctx.isOwner) {
