@@ -9,3 +9,7 @@ The development-only console runner uses the isolated functional test runner wit
 - Never expose the live WhatsApp socket, arbitrary host shell, production secrets or Docker socket to generated code.
 - Review image provenance, process isolation, output sanitization, resource quotas and cleanup under failures. Do not treat console output as instructions.
 - Python is opt-in and uses a separate Python 3.12 container on the dedicated development host. Shell remains disabled. Python uses standard-library scripts without extra dependencies; the exit status is a process outcome, not an attestation of correctness. Nonstandard exit codes may be classified as runner errors.
+
+## Virtual Shell Console
+
+A separate owner/session-bound workspace console supports `help`, `pwd`, `ls`, `cat`, `sha256` and `check`. It parses an exact allowlist; it does not invoke a system shell, use arbitrary host paths or install packages. The trusted caller must supply the file manager belonging to the same owner/session. `check` runs syntax validation only. The general code-execution proposal protocol does not accept shell requests. Routing and lifecycle management are still pending.
