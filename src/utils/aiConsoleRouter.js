@@ -21,9 +21,9 @@ function requestKind(ctx){
     if(/^[$~\\](?:[ \t]|\r?\n)/.test(t))return {kind:"runtime"};
     return null;
 }
-function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=false}={}){
+function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000}={}){
     const sessions=new Map(),seen=new Map();
-    const bridge=createBridge({enabled:enableBridge,now});
+    const bridge=createBridge({enabled:enableBridge,now,sendTimeoutMs});
     let busy=false;
     const reply=(text)=>({handled:true,text});
     const scope=c=>JSON.stringify([c.sessionId,c.chat,c.sender]);
@@ -52,7 +52,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                 await sweep();
                 let s=sessions.get(key);
                 if(seen.has(event))return {handled:true};
-                if(req.kind!=="control"&&!s)return {handled:false};
+                if(req.kind!=="control"&&!s)return consumeInactive===true?reply("Console desativada. Consulte "+ctx.prefix+"console status."): {handled:false};
                 if(seen.size>=MAX_SEEN)return reply("Limite de solicitações da console atingido.");
                 seen.set(event,now()+TTL);
                 if(req.kind==="control"){
@@ -124,7 +124,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                     const draft=s.console.confirm(ctx,req.id);s.pending=null;
                     if(typeof runDraft!=="function"||!(draft.language==="javascript"?s.js:s.py))return reply("Runtime indisponível.");
                     let r;
-                    try{const raw=await runDraft(draft);r={...normalizeResult(raw),truncated:raw.truncated===true||normalizeResult(raw).truncated};}catch(e){r=normalizeFailure(e);}
+                    try{r=normalizeResult(await runDraft(draft));}catch(e){r=normalizeFailure(e);}
                     return reply([r.label,"Saída não verificada:",r.output||"(sem saída)",...(r.truncated?["[Saída truncada]"]:[])].join("\n"));
                 }
                 if(ctx.text.startsWith("\\")){
@@ -154,7 +154,7 @@ async function processConsoleMessage(ctx){
     if(!router){
         let runDraft;
         try{runDraft=configuredWorker();}catch{/* Invalid worker configuration fails closed; shell remains available. */}
-        router=createConsoleRouter({enabled:true,runDraft,enableBridge:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true"});
+        router=createConsoleRouter({enabled:true,runDraft,consumeInactive:true,enableBridge:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true"});
     }
     const r=await router.handle(ctx);
     if(!r.handled)return false;
