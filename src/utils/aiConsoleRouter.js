@@ -133,10 +133,18 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                         if(i>=pages.length)return reply("Página inexistente.");
                         return reply("Código proposto (não executado) — "+(i+1)+"/"+pages.length+"\n"+pages[i]);
                     }
+                    const fix=/^\\[ \t]+ai[ \t]+fix[ \t]+([^ \t\r\n]+)(?:\r?\n([\s\S]+))?$/.exec(ctx.text);
                     const m=/^\\[ \t]+ai[ \t]+(new|edit)[ \t]+([^ \t\r\n]+)\r?\n([\s\S]+)$/.exec(ctx.text);
-                    if(!m)return reply("Uso: \\ ai new/edit <arquivo> seguido de nova linha com a tarefa.");
-                    const p=await s.agent.propose(ctx,{mode:m[1],name:m[2],task:m[3]});
-                    return reply("Proposta de código: "+p.name+"\nResumo da IA (não verificado): "+p.summary+"\nSintaxe: aprovada; testes funcionais não executados.\n"+formatArchitecture(p.architecture)+"\n"+formatDiagnosis(p.diagnosis)+"\n+"+p.added+" / -"+p.removed+"\n"+p.diff.slice(0,1800)+"\nRevise o código completo: \\ ai review "+p.id+" 1\nConfirme em até 120s: confirmar alteracao "+p.id+"\nOu: cancelar alteracao "+p.id);
+                    if(!m&&!fix)return reply("Uso: \\ ai new/edit <arquivo> seguido de nova linha com a tarefa, ou \\ ai fix <arquivo>.");
+                    let p;
+                    try{
+                        p=await s.agent.propose(ctx,fix?{mode:"fix",name:fix[1],task:fix[2]||"Corrija os problemas do diagnóstico preservando o comportamento pretendido."}:{mode:m[1],name:m[2],task:m[3]});
+                    }catch(e){
+                        const errors={repair_no_findings:"Nenhum problema detectado nos padrões analisados; nenhuma correção proposta.",repair_no_improvement:"A proposta não reduziu os alertas. Rascunho preservado.",repair_regression:"A proposta introduziu novos alertas. Rascunho preservado.",repair_unconfirmed:"Não foi possível validar a correção estática. Rascunho preservado.",syntax_failed:"A proposta não passou na sintaxe. Rascunho preservado."};
+                        if(Object.hasOwn(errors,e?.message))return reply(errors[e.message]);
+                        throw e;
+                    }
+                    return reply("Proposta de código: "+p.name+"\nResumo da IA (não verificado): "+p.summary+"\nSintaxe: aprovada; testes funcionais não executados.\n"+formatArchitecture(p.architecture)+"\n"+formatDiagnosis(p.diagnosis)+(p.repair?"\nCorreção estática: "+p.repair.beforeSyntax+" → "+p.repair.afterSyntax+" | alertas/erros: "+p.repair.beforeFindings+" → "+p.repair.afterFindings+" (sem teste funcional)":"")+"\n+"+p.added+" / -"+p.removed+"\n"+p.diff.slice(0,1800)+"\nRevise o código completo: \\ ai review "+p.id+" 1\nConfirme em até 120s: confirmar alteracao "+p.id+"\nOu: cancelar alteracao "+p.id);
                 }
                 if(req.kind==="delivery_confirmar"||req.kind==="delivery_cancelar"){
                     if(!s.wa||!s.delivery||s.delivery.id!==req.id)return reply("Envio inexistente ou expirado.");
