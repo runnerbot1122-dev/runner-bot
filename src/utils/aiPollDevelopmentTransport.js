@@ -4,12 +4,13 @@
 const {allowed}=require("./aiDeveloperInspector");
 const {prepareOfflineCandidatePoll}=require("./aiPollCodecCandidate");
 const {validateAdvancedPoll}=require("./aiAdvancedPolls");
-function createDevelopmentPollTransport({offline=false,baileys,socket,chat,now=Date.now}={}){
+function createDevelopmentPollTransport({offline=false,baileys,socket,chat,store,sessionId,now=Date.now}={}){
     if(offline!==true)throw Error("offline_only");
     if(!/^[0-9]{5,20}@s\.whatsapp\.net$/.test(chat||"")||typeof socket?.relayMessage!=="function"||
         typeof socket?.user?.id!=="string"||typeof baileys?.generateWAMessageFromContent!=="function")throw Error("transport_unavailable");
+    if(store&&(typeof store.save!=="function"||typeof store.getMessage!=="function"||typeof sessionId!=="string"||!sessionId))throw Error("invalid_store");
     function auth(ctx){
-        if(!allowed(ctx)||ctx.sender!==chat||ctx.chat!==chat||ctx.sock!==socket)throw Error("forbidden");
+        if(!allowed(ctx)||ctx.sender!==chat||ctx.chat!==chat||ctx.sock!==socket||(store&&ctx.sessionId!==sessionId))throw Error("forbidden");
     }
     async function verifyPoll(args){
         await prepareOfflineCandidatePoll(args,{baileys,now});
@@ -35,6 +36,7 @@ function createDevelopmentPollTransport({offline=false,baileys,socket,chat,now=D
             auth(ctx);
             validateAdvancedPoll(p,{now});
             verify();
+            if(store&&["endDate","hideVoter","canAddOption"].some(k=>Object.hasOwn(p,k)))store.save(m.key,sessionId,r.bytes);
             const observed=await socket.relayMessage(chat,m.message,{messageId:id});
             return observed===id?{key:{remoteJid:chat,id,fromMe:true}}:null;
         };
