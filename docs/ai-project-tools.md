@@ -1,0 +1,3 @@
+# Structured project tools
+
+The project diagnostics adapter declares one Function Calling tool with seven enumerated read-only views. It checks the trusted private owner and session for each request, rejects extra arguments, maps only fixed operations to the development controller and validates the result contract. Tool output remains untrusted data. This adapter is compatible with the existing Gemini schema builder, but is not registered in the live agent or WhatsApp handler. The terminal is supplied by trusted development code; a remote worker transport and actual model integration remain pending. No shell, code execution, tests, filesystem writes, dependency installation or Git mutations are exposed to the model in this adapter.
