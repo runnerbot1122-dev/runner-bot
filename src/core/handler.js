@@ -714,6 +714,19 @@ async function handler(sock, m, opcoes = {}) {
         const naturalCommand = mensagemEhComandoPrefixado || atalhoSemPrefixo ||
             isPrefixCommand(texto, todosPrefixos) || naturalToken === "prefixo" ||
             (ctx.isGroup && security.getNoPrefixList(chat).includes(naturalToken));
+        // Fixed synthetic poll acceptance commands; no arbitrary content or destinations.
+        if(process.env.BOT_DEV_POLL_ACCEPTANCE==="true" && !botOff && !mensagemInterna && textoBruto && ctx.isOwner && !ctx.isGroup){
+            const canary=require("../utils/aiPollCanary").getCanary(sock);
+            const canaryContext={...ctx,text:textoBruto};
+            if(canary?.recognizes(canaryContext)){
+                const {authorizeConsole}=require("../utils/aiConsoleAuthorization");
+                const authorized=await authorizeConsole(canaryContext,getPermissions);
+                if(authorized){
+                    const response=await canary.handle(authorized);
+                    if(response!==null){await authorized.reply(response);return;}
+                }
+            }
+        }
         // Opt-in console: preserve configured command prefixes and only accept direct text.
         if (process.env.BOT_DEV_CONSOLE === "true" && !botOff && !mensagemInterna && textoBruto && ctx.isOwner &&
             (!naturalCommand || texto === ctx.prefix+"console" || texto.startsWith(ctx.prefix+"console "))) {
