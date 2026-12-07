@@ -48,10 +48,10 @@ function createBaseLookup({request=fetch,token=()=>process.env.BOT_GITHUB_READ_T
     };
 }
 const lookupBase=createBaseLookup();
-function createPublicationPlanner(ctx,{manager,lookup=lookupBase,check=checkSource,now=Date.now,createBranch}={}){
+function createPublicationPlanner(ctx,{manager,lookup=lookupBase,check=checkSource,now=Date.now,createBranch,writeCommit}={}){
     const owner=scope(ctx);
     if(!manager||typeof manager.read!=="function"||typeof lookup!=="function"||typeof check!=="function")throw Error("invalid_workspace");
-    let pending=null,active=false,origin=null,lastBranch=null;
+    let pending=null,active=false,origin=null,lastBranch=null,branchOrigin=null,commitExpiresAt=0;
     function auth(c){if(scope(c)!==owner)throw Error("forbidden");if(pending&&pending.expiresAt<=now())pending=null;}
     async function read(name){
         const draft=await manager.read(name);
@@ -111,6 +111,28 @@ function createPublicationPlanner(ctx,{manager,lookup=lookupBase,check=checkSour
                 let result;
                 try{result=await createBranch(current,plan);}catch{result={status:"unconfirmed"};}
                 lastBranch=Object.freeze({...plan,publication:result?.status==="created"&&result.branch===plan.branch&&result.baseSha===plan.baseSha?"branch_created":"branch_unconfirmed"});
+                branchOrigin=current.message.key.id;commitExpiresAt=now()+TTL;
+                return {...lastBranch};
+            }finally{active=false;}
+        },
+        async confirmCommit(current,id){
+            auth(current);
+            if(typeof writeCommit!=="function")throw Error("github_write_not_configured");
+            if(active||!lastBranch||lastBranch.publication!=="branch_created"||lastBranch.id!==id||current.message.key.id===branchOrigin||current.text!=="confirmar commit "+id||commitExpiresAt<=now())throw Error("invalid_commit_confirmation");
+            const plan=lastBranch;active=true;
+            // Consume the commit authorization before attempting a write.
+            lastBranch=Object.freeze({...plan,publication:"commit_unconfirmed"});
+            try{
+                const draft=await read(plan.path);
+                if(draft.currentHash!==plan.sourceHash)throw Error("draft_conflict");
+                const base=await lookup(current,plan.path);
+                if(base?.repository!==plan.repository||base.base!==plan.base||base.baseSha!==plan.baseSha||base.path!==plan.path||base.absent!==true)throw Error("base_conflict");
+                const fresh=await read(plan.path);
+                if(fresh.currentHash!==plan.sourceHash)throw Error("draft_conflict");
+                if(commitExpiresAt<=now())throw Error("unknown_plan");
+                let result;
+                try{result=await writeCommit(current,plan,fresh.source);}catch{result={status:"unconfirmed"};}
+                if(result?.status==="committed"&&result.branch===plan.branch&&result.baseSha===plan.baseSha&&result.sourceHash===plan.sourceHash&&typeof result.commitSha==="string"&&SHA.test(result.commitSha)&&result.commitSha!==plan.baseSha)lastBranch=Object.freeze({...plan,publication:"committed",commitSha:result.commitSha});
                 return {...lastBranch};
             }finally{active=false;}
         },
