@@ -287,7 +287,10 @@ test("development console sends an explicitly confirmed advanced poll through ac
     const args={name:"Teste de compatibilidade",values:["Estável","Beta"],selectableCount:1,endDate:"2026-12-08T05:00:00.123Z",hideVoter:false,canAddOption:true};
     try{
         assert.throws(()=>createDevelopmentPollTransport({baileys,socket,chat,now}),/offline_only/);
-        const transport=createDevelopmentPollTransport({offline:true,baileys,socket,chat,now});
+        const {createDevelopmentPollStore}=require("../src/utils/aiPollDevelopmentStore");
+        const sessionId="poll-dev-runtime";
+        const store=createDevelopmentPollStore({offline:true,baileys,sessionId,chat,now});
+        const transport=createDevelopmentPollTransport({offline:true,baileys,socket,chat,now,store,sessionId});
         await assert.rejects(transport.preparePollDelivery(ctx("",{isOwner:false}),args),/forbidden/);
         await assert.rejects(transport.preparePollDelivery(ctx("",{sock:{relayMessage:socket.relayMessage}}),args),/forbidden/);
         router=createConsoleRouter({enabled:true,enableBridge:true,now,...transport});
@@ -299,6 +302,7 @@ test("development console sends an explicitly confirmed advanced poll through ac
         const id=/confirmar envio ([a-f0-9]{32})/.exec(preview.text)[1];
         assert.equal(fixture.stanzas.length,0);
         assert.equal(fixture.encrypted.length,0);
+        assert.equal(store.size(),0);
         const response=await router.handle(ctx("confirmar envio "+id));
         assert.match(response.text,/Envio submetido/);
         assert.equal(fixture.stanzas.length,1);
@@ -324,7 +328,29 @@ test("development console sends an explicitly confirmed advanced poll through ac
         assert.ok(copies>companions&&companions>0);
         await router.handle(ctx("confirmar envio "+id));
         assert.equal(fixture.stanzas.length,1);
-        console.log("Development console + real relay + independently verified millisecond fields:",copies,"synthetic recipient copies; no live network.");
+        assert.equal(store.size(),1);
+        const sentId=fixture.stanzas[0].attrs.id;
+        const stored=await store.getMessage({remoteJid:chat,fromMe:true,id:sentId},sessionId);
+        assert.ok(stored);
+        assert.equal(stored.messageContextInfo.messageSecret.length,32);
+        const before=fixture.encrypted.length;
+        // Explicit synthetic retry invocation; not the inbound receipt handler.
+        const device=chat.split("@")[0]+":1@s.whatsapp.net";
+        const result=await socket.relayMessage(chat,stored,{messageId:sentId,participant:{jid:device,count:1}});
+        assert.equal(result,sentId);
+        const retried=fixture.encrypted.slice(before);
+        assert.equal(retried.length,1);
+        assert.equal(retried[0].jid,device);
+        const data=retried[0].data,pad=data.at(-1);
+        const retry=independent.decode(data.subarray(0,-pad));
+        assert.equal(retry.pollCreationMessageV3.name,args.name);
+        assert.equal(String(retry.pollCreationMessageV3.endTime),String(Date.parse(args.endDate)));
+        assert.equal(retry.pollCreationMessageV3.hideParticipantName,false);
+        assert.ok(Object.hasOwn(retry.pollCreationMessageV3,"hideParticipantName"));
+        assert.equal(retry.pollCreationMessageV3.allowAddOption,true);
+        assert.deepEqual(Buffer.from(retry.messageContextInfo.messageSecret),Buffer.from(stored.messageContextInfo.messageSecret));
+        assert.equal(fixture.stanzas.at(-1).attrs.id,sentId);
+        console.log("Development console + real relay + independently verified millisecond fields:",copies,"synthetic recipient copies; explicit stored-message retry verified; no live network.");
     }finally{
         if(router)await router.handle(ctx("7console close"));
         restore();
