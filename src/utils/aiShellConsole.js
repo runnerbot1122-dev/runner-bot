@@ -1,8 +1,9 @@
 "use strict";
-const {allowed}=require("./aiDeveloperInspector");
+const {allowedOwnerChat:allowed}=require("./aiOwnerChatAccess");
 const {checkSource}=require("./aiExecutionEngine");
 const {normalizeResult}=require("./aiConsoleResult");
 const {preview}=require("./aiPatchEngine");
+const {ownsGroupWorkspace}=require("./aiFileManager");
 const PATH=/^src\/commands\/(?:member|menu)\/[a-z][a-z0-9_-]{0,39}\.js$/;
 function identity(ctx){
     if(!allowed(ctx)||typeof ctx.sessionId!=="string"||!ctx.sessionId||ctx.sessionId.length>128||typeof ctx.sender!=="string"||!ctx.sender||ctx.sender.length>128)throw Error("forbidden");
@@ -21,6 +22,7 @@ function parseShell(text){
 function createShellConsole(ctx,{manager,check=checkSource}={}){
     const owner=identity(ctx);
     if(!manager||typeof manager.read!=="function"||typeof manager.list!=="function"||typeof check!=="function")throw Error("invalid_workspace");
+    if(ctx.isGroup===true&&!ownsGroupWorkspace(manager,ctx))throw Error("forbidden");
     let active=false;
     return Object.freeze({
         async execute(current){
