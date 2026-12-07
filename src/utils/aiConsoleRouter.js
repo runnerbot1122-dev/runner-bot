@@ -7,6 +7,7 @@ const {normalizeResult,normalizeFailure}=require("./aiConsoleResult");
 const {configuredWorker}=require("./aiWorkerClient");
 const {createBridge}=require("./aiWhatsAppBridge");
 const {createDraftAgent,generateDraft}=require("./aiDraftAgent");
+const {projectContext}=require("./aiProjectContext");
 const TTL=600000,MAX_SESSIONS=8,MAX_SEEN=256;
 const PATH="src/commands/(?:member|menu)/[a-z][a-z0-9_-]{0,39}\\.js";
 const draftPattern=new RegExp("^\\\\[ \\t]+(new|edit)[ \\t]+("+PATH+")(?:"+ "[ \\t]+([a-f0-9]{64}))?\\r?\\n([\\s\\S]+)$");
@@ -106,6 +107,10 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                 }
                 if(/^\\[ \t]+ai(?:[ \t]|$)/.test(ctx.text)){
                     if(!s.shell||!s.agent)return reply("Ative o terminal e configure o agente de código.");
+                    if(ctx.text==="\\ ai context"){
+                        const p=projectContext();
+                        return reply("Project Context v"+p.schemaVersion+"\n"+p.moduleSystem+" | Baileys "+p.dependencies.baileys.lockedVersion+" (lockfile)\n"+p.commandContract.export+"\nContexto: "+Object.keys(p.commandContract.context).join(", ")+"\n"+p.commandContract.usage+"\nContrato revisado; não é inventário completo do projeto.");
+                    }
                     const review=/^\\[ \t]+ai review ([a-f0-9]{32}) ([1-8])$/.exec(ctx.text);
                     if(review){
                         const p=s.agent.review(ctx,review[1]),pages=p.source.match(/[\s\S]{1,1800}/gu)||[];
