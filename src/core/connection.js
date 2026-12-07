@@ -23,6 +23,9 @@ const leiturasNumeroPareamento = new Map();
 
 // 🛡️ FILTRO ANTI-DUPLICAÇÃO GLOBAL
 const mensagensProcessadas = new Set();
+// The experimental codec is process-wide. Never start another session in a patched process.
+const connectionSessionIds = new Set();
+let pollCanarySession = null;
 
 function erroConfiguracaoPareamento(mensagem){
     const erro = new Error(mensagem);
@@ -171,6 +174,10 @@ function registrarErroListener(contexto, erro) {
 }
 
 async function iniciarConexao(id, cicloVida = {}){
+    if(pollCanarySession!==null&&pollCanarySession!==id){
+        throw erroConfiguracaoPareamento("Modo experimental de enquete exige processo de sessão única; reinicie sem o modo para abrir outras sessões");
+    }
+    connectionSessionIds.add(id);
     try {
         // Carrega o kit uma única vez e aplica o patch no mesmo Baileys usado pelo socket.
         await getSoundStickerKit();
@@ -188,12 +195,21 @@ async function iniciarConexao(id, cicloVida = {}){
     const { state, saveCreds } = await useMultiFileAuthState(`src/sessions/${id}`);
 
     const groupMetadataCache = new Map();
+    let pollCanary = null;
+    if(process.env.BOT_DEV_POLL_ACCEPTANCE === "true" && process.env.BOT_DEV_POLL_TEST_SESSION === id){
+        try{
+            if(connectionSessionIds.size!==1)throw Error("multi_session_process");
+            pollCanary=require("../utils/aiPollCanary").configureConnection({id,state,baileys:require("@whiskeysockets/baileys")});
+            if(pollCanary)pollCanarySession=id;
+        }catch{console.warn("[POLL-TEST] Modo experimental indisponível; nenhuma enquete de teste habilitada.");}
+    }
 
     const sock = makeWASocket({
         auth: state,
         logger: Pino({ level: "silent" }),
         browser: ["Ubuntu", "Chrome", "20.0.04"],
         version,
+        ...(pollCanary ? {getMessage:pollCanary.getMessage} : {}),
         cachedGroupMetadata: async (jid) => {
             if (groupMetadataCache.has(jid)) {
                 return groupMetadataCache.get(jid);
@@ -215,6 +231,8 @@ async function iniciarConexao(id, cicloVida = {}){
         catch(e){ console.error("Falha ao fechar socket obsoleto:", e.message); }
         return sock;
     }
+
+    const pollCanaryBinding=pollCanary?.bind(sock);
 
     sock.ev.on("creds.update", async (...args) => {
         try { await saveCreds(...args); }
@@ -440,12 +458,14 @@ async function iniciarConexao(id, cicloVida = {}){
                 aceito = cicloVida.aoAbrir(sock, geracao) !== false;
             }
             if(aceito){
+                pollCanaryBinding?.open();
                 scheduler.registerSession(id, sock);
                 logger.success(`${id} conectado`);
             }
         }
 
         if(connection === "close"){
+            pollCanaryBinding?.close();
             console.log("ERRO CONEXÃO:", lastDisconnect?.error);
             const erro = lastDisconnect?.error?.output?.statusCode;
             const loggedOut = erro === DisconnectReason.loggedOut;
