@@ -1,6 +1,7 @@
 "use strict";
 const crypto=require("node:crypto");
 const {allowed}=require("./aiDeveloperInspector");
+const {catalogFor,validateSelection,validateGoal}=require("./aiToolSelection");
 const TTL=120000;
 const step=(name,args,label)=>({name,arguments:args,label});
 function selectSteps(goal){
@@ -17,7 +18,7 @@ function scope(ctx){
     if(!allowed(ctx)||ctx.sender!==ctx.chat||typeof ctx.sessionId!=="string"||!ctx.sessionId||ctx.sessionId.length>128||typeof ctx.message.key.id!=="string"||!ctx.message.key.id)throw Error("forbidden");
     return JSON.stringify([ctx.sessionId,ctx.chat,ctx.sender]);
 }
-function createDiagnosticPlanner(ctx,{registry,now=Date.now}={}){
+function createDiagnosticPlanner(ctx,{registry,now=Date.now,selectTools}={}){
     const owner=scope(ctx);
     if(typeof registry?.list!=="function"||typeof registry.execute!=="function")throw Error("registry_unavailable");
     let pending=null,active=false,last=null;
@@ -29,15 +30,33 @@ function createDiagnosticPlanner(ctx,{registry,now=Date.now}={}){
         const names=new Set(registry.list(c).map(d=>d.name));
         return steps.every(s=>names.has(s.name));
     }
+    function store(current,goal,steps){
+        if(!available(current,steps))throw Error("tool_unavailable");
+        pending={id:crypto.randomBytes(16).toString("hex"),goal:goal.trim(),steps,origin:current.message.key.id,expiresAt:now()+TTL};
+        const {origin,...p}=pending;
+        return structuredClone(p);
+    }
     return Object.freeze({
+        async prepareNatural(current,goal){
+            auth(current);
+            if(active||pending)throw Error("busy");
+            goal=validateGoal(goal);
+            if(typeof selectTools!=="function")throw Error("selector_unavailable");
+            const catalog=catalogFor(registry.list(current));
+            if(!catalog.length)throw Error("tool_unavailable");
+            active=true;
+            try{
+                const output=await selectTools({goal,catalog:structuredClone(catalog)});
+                const steps=validateSelection(output,catalog);
+                auth(current);
+                return store(current,goal,steps);
+            }finally{active=false;}
+        },
         prepare(current,goal){
             auth(current);
             if(active||pending)throw Error("busy");
             const steps=selectSteps(goal);
-            if(!available(current,steps))throw Error("tool_unavailable");
-            pending={id:crypto.randomBytes(16).toString("hex"),goal:goal.trim(),steps,origin:current.message.key.id,expiresAt:now()+TTL};
-            const {origin,...p}=pending;
-            return structuredClone(p);
+            return store(current,goal,steps);
         },
         async confirm(current,id){
             auth(current);
@@ -68,7 +87,7 @@ function createDiagnosticPlanner(ctx,{registry,now=Date.now}={}){
     });
 }
 function formatPlan(p){
-    return ["Plano de diagnóstico — somente leitura",...p.steps.map((s,i)=>(i+1)+". "+s.label),"Confirme em até 120s: confirmar diagnostico "+p.id,"Ou: \\ agent cancel "+p.id,"Nenhuma ferramenta executada ainda."].join("\n");
+    return ["Plano de diagnóstico — somente leitura",...p.steps.map((s,i)=>(i+1)+". "+s.label+" ["+s.name+(Object.keys(s.arguments).length?": "+Object.values(s.arguments).join(", "):"")+"]"),"Confirme em até 120s: confirmar diagnostico "+p.id,"Ou: \\ agent cancel "+p.id,"Nenhuma ferramenta executada ainda."].join("\n");
 }
 function formatResult(r){
     const labels={completed:"concluída",failed:"falhou",unconfirmed:"não confirmada",unavailable:"indisponível",not_started:"não iniciada"};
