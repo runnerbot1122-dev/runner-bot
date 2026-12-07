@@ -82,11 +82,14 @@ function createPublicationPlanner(ctx,{manager,lookup=lookupBase,check=checkSour
         async review(current,id){
             auth(current);
             if(active||!pending||pending.id!==id)throw Error("unknown_plan");
-            const draft=await read(pending.path);
-            if(draft.currentHash!==pending.sourceHash){pending=null;throw Error("draft_conflict");}
-            auth(current);
-            if(!pending||pending.id!==id)throw Error("unknown_plan");
-            return {...pending};
+            active=true;
+            try{
+                const draft=await read(pending.path);
+                if(draft.currentHash!==pending.sourceHash){pending=null;throw Error("draft_conflict");}
+                auth(current);
+                if(!pending||pending.id!==id)throw Error("unknown_plan");
+                return {...pending};
+            }finally{active=false;}
         },
         cancel(current,id){auth(current);if(active||!pending||pending.id!==id)return false;pending=null;return true;}
     });
