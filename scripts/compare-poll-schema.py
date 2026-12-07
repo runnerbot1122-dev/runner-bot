@@ -40,9 +40,21 @@ def read_sources(path, identity):
     return found
 
 def message_fields(source, name):
-    # Parse only direct fields of one unique message declaration, not its nested types.
+    # Track qualified declaration paths, including nested message names.
     source = re.sub(r"/\*[\s\S]*?\*/|//[^\n]*", "", source)
-    starts = list(re.finditer(r"\bmessage\s+" + re.escape(name) + r"\s*\{", source))
+    tokens = re.compile(r"\b(message|enum|oneof|service)\s+(\w+)\s*\{|[{}]")
+    stack, starts = [], []
+    for token in tokens.finditer(source):
+        if token.group(1):
+            parent = ".".join(x for x in stack if x)
+            qualified = (parent + "." if parent else "") + token.group(2)
+            if token.group(1) == "message" and qualified == name:
+                starts.append(token)
+            stack.append(token.group(2))
+        elif token.group() == "{":
+            stack.append(None)
+        elif stack:
+            stack.pop()
     if len(starts) != 1:
         raise ValueError("message declaration unavailable or ambiguous: " + name)
     tail = source[starts[0].end():]
@@ -72,10 +84,23 @@ def message_fields(source, name):
 def compare(plogme, baileys):
     proto = "package/WAProto/WAProto.proto"
     p, b = plogme[proto], baileys[proto]
-    poll_p = message_fields(p, "PollCreationMessage")
-    poll_b = message_fields(b, "PollCreationMessage")
     envelope_p = {k:v for k,v in message_fields(p, "Message").items() if re.fullmatch(r"pollCreationMessage(?:V\d+)?", k)}
     envelope_b = {k:v for k,v in message_fields(b, "Message").items() if re.fullmatch(r"pollCreationMessage(?:V\d+)?", k)}
+    def resolve_poll(source, envelopes):
+        envelope = envelopes.get("pollCreationMessage")
+        if not envelope:
+            raise ValueError("missing poll envelope")
+        kind = envelope["type"].removeprefix(".").removeprefix("proto.")
+        if kind == "PollCreationMessage":
+            try:
+                return message_fields(source, "Message.PollCreationMessage")
+            except ValueError as exc:
+                if not str(exc).startswith("message declaration unavailable or ambiguous:"):
+                    raise
+                return message_fields(source, kind)
+        return message_fields(source, kind)
+    poll_p = resolve_poll(p, envelope_p)
+    poll_b = resolve_poll(b, envelope_b)
     common = {k:{"plogme":v,"baileys":poll_b[k],"same":v==poll_b[k]} for k,v in poll_p.items() if k in poll_b}
     additions = {k:v for k,v in poll_p.items() if k not in poll_b}
     collisions = {k:[old for old,field in poll_b.items() if field["tag"]==v["tag"]] for k,v in additions.items()}
