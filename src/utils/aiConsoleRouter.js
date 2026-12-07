@@ -10,6 +10,7 @@ const {createDraftAgent,generateDraft}=require("./aiDraftAgent");
 const {projectContext}=require("./aiProjectContext");
 const {analyzeDraft,formatArchitecture}=require("./aiArchitectureReview");
 const {diagnoseDraft,formatDiagnosis}=require("./aiBugDetection");
+const {testCommand,validateCases}=require("./aiCommandTest");
 const TTL=600000,MAX_SESSIONS=8,MAX_SEEN=256;
 const PATH="src/commands/(?:member|menu)/[a-z][a-z0-9_-]{0,39}\\.js";
 const draftPattern=new RegExp("^\\\\[ \\t]+(new|edit)[ \\t]+("+PATH+")(?:"+ "[ \\t]+([a-f0-9]{64}))?\\r?\\n([\\s\\S]+)$");
@@ -85,7 +86,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                     if(action==="on"&&runtime==="shell"&&!s.manager){
                         s.manager=await createFileManager(ctx);
                         s.terminal=createShellConsole(ctx,{manager:s.manager});
-                        if(typeof generateCode==="function")s.agent=createDraftAgent(ctx,{manager:s.manager,generate:generateCode,now});
+                        if(typeof generateCode==="function")s.agent=createDraftAgent(ctx,{manager:s.manager,generate:generateCode,now,runDraft});
                     }
                     if(action==="off"&&s.pending&&((runtime==="js"&&s.pending.language==="javascript")||(runtime==="py"&&s.pending.language==="python"))){
                         s.console.cancel(ctx,s.pending.id);s.pending=null;
@@ -112,6 +113,29 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                     if(ctx.text==="\\ ai context"){
                         const p=projectContext();
                         return reply("Project Context v"+p.schemaVersion+"\n"+p.moduleSystem+" | Baileys "+p.dependencies.baileys.lockedVersion+" (lockfile)\n"+p.commandContract.export+"\nContexto: "+Object.keys(p.commandContract.context).join(", ")+"\n"+p.commandContract.usage+"\nContrato revisado; não é inventário completo do projeto.");
+                    }
+                    const functional=/^\\[ \t]+ai[ \t]+(test|fix-test)[ \t]+([^ \t\r\n]+)\r?\n([\s\S]+)$/.exec(ctx.text);
+                    if(functional){
+                        if(typeof runDraft!=="function")return reply("Worker isolado indisponível.");
+                        let cases;
+                        try{
+                            if(Buffer.byteLength(functional[3])>4096)throw Error("invalid_cases");
+                            cases=validateCases(JSON.parse(functional[3]));
+                        }catch{return reply("Casos inválidos. Informe uma lista JSON com args e expected (até 3 casos).");}
+                        if(functional[1]==="test"){
+                            const d=await s.manager.read(functional[2]);
+                            if(d.originalHash!==null)return reply("Somente rascunhos novos são elegíveis.");
+                            const r=await testCommand(d.source,cases,runDraft);
+                            return reply("Teste funcional: "+r.label+"\nSuíte: "+r.suite+"\nCasos solicitados: "+r.caseCount+"\nSHA-256: "+r.sourceHash+"\nContexto simulado; não valida WhatsApp real.\nSaída não verificada:\n"+r.output.slice(0,1000));
+                        }
+                        try{
+                            const p=await s.agent.propose(ctx,{mode:"fix-test",name:functional[2],task:"Corrija a falha nos casos funcionais definidos pelo dono. Preserve o comportamento pretendido.",cases});
+                            return reply("Proposta de correção funcional: "+p.name+"\nTeste original: "+p.functional.beforeStatus+"\nTeste da proposta: "+p.functional.afterStatus+"\nCasos solicitados: "+p.functional.caseCount+"\nContexto simulado; resultado não garante segurança nem compatibilidade integral.\n"+formatDiagnosis(p.diagnosis)+"\n"+p.diff.slice(0,1800)+"\nRevise: \\ ai review "+p.id+" 1\nConfirme em até 120s: confirmar alteracao "+p.id+"\nOu: cancelar alteracao "+p.id);
+                        }catch(e){
+                            const errors={functional_already_passed:"Os casos já passaram; nenhuma correção proposta.",functional_still_failed:"A proposta não passou nos mesmos casos. Rascunho preservado.",functional_unconfirmed:"Não foi possível confirmar o teste. Rascunho preservado."};
+                            if(Object.hasOwn(errors,e?.message))return reply(errors[e.message]);
+                            throw e;
+                        }
                     }
                     const diagnose=/^\\[ \t]+ai diagnose ([^ \t\r\n]+)$/.exec(ctx.text);
                     if(diagnose){
