@@ -2,6 +2,7 @@
 const {getRegistry}=require("./aiCommandRegistry");
 const {getBotName}=require("./botNameStore");
 const {createOrchestrator}=require("./aiAgentOrchestrator");
+const {createNaturalDiagnostics}=require("./aiNaturalDiagnostics");
 function directCall(text,botName){
     let value=String(text||"").trim();
     const name=String(botName||"").trim();
@@ -62,10 +63,14 @@ async function geminiPlan(messages,declarations){
     if(!response.ok)throw Object.assign(Error("Gemini unavailable"),{code:response.status===429?"rate_limit":"provider_error"});
     return parseGemini(await response.json());
 }
-function createAgent({registry,plan=geminiPlan,botName=getBotName}){
+function createAgent({registry,plan=geminiPlan,botName=getBotName,naturalDiagnostics}){
     const orchestrate=createOrchestrator({registry,directCall,botName});
     return async ({ctx,messages,provider,fallback})=>{
         if(ctx.isOwner!==true)return fallback();
+        if(typeof naturalDiagnostics==="function"){
+            const diagnostic=await naturalDiagnostics(ctx);
+            if(diagnostic)return diagnostic;
+        }
         const declarations=registry.list(ctx);
         if(!declarations.length)return fallback();
         const sequence=await orchestrate(ctx,declarations);
@@ -91,7 +96,10 @@ function createAgent({registry,plan=geminiPlan,botName=getBotName}){
 }
 let agent;
 function runAgent(options){
-    if(!agent)agent=createAgent({registry:getRegistry()});
+    if(!agent){
+        const registry=getRegistry();
+        agent=createAgent({registry,naturalDiagnostics:process.env.BOT_DEV_ORCHESTRATOR==="true"?createNaturalDiagnostics({registry,botName:getBotName}):undefined});
+    }
     return agent(options);
 }
 module.exports={directCall,buildGeminiTools,parseGemini,createAgent,runAgent};
