@@ -35,8 +35,9 @@ function normalizeFailure(error){
     const key=typeof error?.message==="string"&&Object.hasOwn(ERRORS,error.message)?error.message:"runner_unavailable";
     return Object.freeze({status:"runner_error",label:ERRORS[key],exitCode:null,output:"",truncated:false,outputTrusted:false});
 }
-function formatResult(result){
+function formatResult(result,language="javascript"){
+    if(!["javascript","python"].includes(language))throw Error("invalid_language");
     const r=normalizeResult(result);
-    return ["Developer Console — JavaScript",r.label,"Código de saída: "+(r.exitCode??"indisponível"),"Saída do processo (não verificada):",r.output||"(sem saída)",...(r.truncated?["[Saída truncada]"]:[])].join("\n");
+    return ["Developer Console — "+(language==="python"?"Python":"JavaScript"),r.label,"Código de saída: "+(r.exitCode??"indisponível"),"Saída do processo (não verificada):",r.output||"(sem saída)",...(r.truncated?["[Saída truncada]"]:[])].join("\n");
 }
 module.exports={normalizeResult,normalizeFailure,formatResult};
