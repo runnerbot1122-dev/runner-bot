@@ -20,6 +20,7 @@ const {recoverPublication,formatRecovery}=require("./aiPublicationRecovery");
 const {createDiagnosticPlanner,formatPlan:formatDiagnosticPlan,formatResult:formatDiagnosticResult}=require("./aiDiagnosticPlanner");
 const {selectWithGemini}=require("./aiToolSelection");
 const {readCapabilities,formatCapabilities}=require("./aiMessageCapabilities");
+const {validateAdvancedPoll,verifyAdvancedPoll}=require("./aiAdvancedPolls");
 const TTL=600000,MAX_SESSIONS=8,MAX_SEEN=256;
 const PATH="src/commands/(?:member|menu)/[a-z][a-z0-9_-]{0,39}\\.js";
 const draftPattern=new RegExp("^\\\\[ \\t]+(new|edit)[ \\t]+("+PATH+")(?:"+ "[ \\t]+([a-f0-9]{64}))?\\r?\\n([\\s\\S]+)$");
@@ -46,9 +47,9 @@ function requestKind(ctx){
     if(/^[$~\\](?:[ \t]|\r?\n)/.test(t))return {kind:"runtime"};
     return null;
 }
-function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode,lookupPublicationBase,writePublicationBranch,writePublicationCommit,writePublicationPR,queryPublicationCI,queryPublicationRecovery,diagnosticRegistry,selectDiagnosticTools}={}){
+function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode,lookupPublicationBase,writePublicationBranch,writePublicationCommit,writePublicationPR,queryPublicationCI,queryPublicationRecovery,diagnosticRegistry,selectDiagnosticTools,verifyPoll=verifyAdvancedPoll}={}){
     const sessions=new Map(),seen=new Map();
-    const bridge=createBridge({enabled:enableBridge,now,sendTimeoutMs});
+    const bridge=createBridge({enabled:enableBridge,now,sendTimeoutMs,verifyPoll});
     let busy=false;
     const reply=(text)=>({handled:true,text});
     const scope=c=>JSON.stringify([c.sessionId,c.chat,c.sender]);
@@ -110,6 +111,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                         "\\ wa capabilities — verificar codificação local de mensagens (privado)",
                         "\\ agent resume <id> — preparar retomada de diagnóstico (privado)",
                         "\\ wa text/poll — operação revisável no chat",
+                        "\\ wa poll-advanced <JSON> — validar configurações de enquete",
                         "Confirmações são exibidas na proposta. Código não é instalado automaticamente."
                     ].join("\n"));
                     if(runtime==="close"&&!action){
@@ -347,15 +349,25 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                     }
                     const r=await bridge.confirm(ctx,req.id);
                     s.delivery=null;s.deliveryContext=null;
-                    return reply(r.status==="submitted"?"Envio submetido ao WhatsApp.":"Não foi possível confirmar o envio. Não será repetido automaticamente.");
+                    return reply(r.status==="submitted"?"Envio submetido ao WhatsApp.":r.status==="unsupported"?"A biblioteca não preservou as configurações solicitadas. Nenhuma enquete enviada.":r.status==="not_sent"?"Validação ou prazo de envio falhou. Nenhuma mensagem enviada.":"Não foi possível confirmar o envio. Não será repetido automaticamente.");
                 }
                 if(/^\\[ \t]+wa(?:[ \t]|$)/.test(ctx.text)){
                     if(!s.wa)return reply("Runtime WhatsApp desativado.");
-                    const m=/^\\[ \t]+wa[ \t]+(text|poll)[ \t]+([\s\S]+)$/.exec(ctx.text);
+                    const m=/^\\[ \t]+wa[ \t]+(text|poll-advanced|poll)[ \t]+([\s\S]+)$/.exec(ctx.text);
                     if(!m||Buffer.byteLength(m[2])>4000)return reply("Uso: \\ wa text <mensagem> | \\ wa poll <pergunta> | <opção 1> | <opção 2>");
                     const [kind,body]=m.slice(1);
                     let request;
                     if(kind==="text")request={operation:"send_text",arguments:{text:body}};
+                    else if(kind==="poll-advanced"){
+                        let poll;
+                        try{poll=validateAdvancedPoll(JSON.parse(body),{now});}
+                        catch{return reply("Configurações inválidas. Informe JSON com name, values, selectableCount e, opcionalmente, endDate (ISO UTC futuro), hideVoter e canAddOption.");}
+                        let result;
+                        try{result=await verifyPoll(structuredClone(poll),{now});}
+                        catch{return reply("Não consegui confirmar a codificação desta enquete. Nenhum envio preparado.");}
+                        if(result?.supported!==true)return reply("A biblioteca não preserva todas as configurações solicitadas na verificação local. Nenhuma enquete será enviada. Revise as capacidades com \\ wa capabilities.");
+                        request={operation:"create_advanced_poll",arguments:poll};
+                    }
                     else{
                         const [name,...values]=body.split("|").map(v=>v.trim());
                         request={operation:"create_poll",arguments:{name,values,selectableCount:1}};
