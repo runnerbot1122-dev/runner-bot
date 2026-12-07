@@ -1,0 +1,125 @@
+"use strict";
+const {allowedOwnerChat}=require("./aiOwnerChatAccess");
+const {createConsole,parseConsole}=require("./aiDeveloperConsole");
+const {createFileManager}=require("./aiFileManager");
+const {createShellConsole}=require("./aiShellConsole");
+const {normalizeResult,normalizeFailure}=require("./aiConsoleResult");
+const TTL=600000,MAX_SESSIONS=8,MAX_SEEN=256;
+const PATH="src/commands/(?:member|menu)/[a-z][a-z0-9_-]{0,39}\\.js";
+const draftPattern=new RegExp("^\\\\[ \\t]+(new|edit)[ \\t]+("+PATH+")(?:"+ "[ \\t]+([a-f0-9]{64}))?\\r?\\n([\\s\\S]+)$");
+function requestKind(ctx){
+    if(typeof ctx?.text!=="string"||typeof ctx.prefix!=="string"||!ctx.prefix)return null;
+    const t=ctx.text;
+    const control=ctx.prefix+"console";
+    if(t===control||t.startsWith(control+" "))return {kind:"control",args:t.slice(control.length).trim().split(/\s+/).filter(Boolean)};
+    const conf=/^(confirmar|cancelar) ([a-f0-9]{32})$/.exec(t);
+    if(conf)return {kind:conf[1],id:conf[2]};
+    if(/^[$~\\](?:[ \t]|\r?\n)/.test(t))return {kind:"runtime"};
+    return null;
+}
+function createConsoleRouter({enabled=false,now=Date.now,runDraft}={}){
+    const sessions=new Map(),seen=new Map();
+    let busy=false;
+    const reply=(text)=>({handled:true,text});
+    const scope=c=>JSON.stringify([c.sessionId,c.chat,c.sender]);
+    async function close(key,s){
+        if(s.manager)await s.manager.close();
+        sessions.delete(key);
+    }
+    async function sweep(){
+        const t=now();
+        for(const [k,s] of sessions)if(s.expiresAt<=t)await close(k,s);
+        for(const [k,exp] of seen)if(exp<=t)seen.delete(k);
+    }
+    function status(s){
+        return "Developer Console\nJavaScript: "+(s?.js?"on":"off")+"\nPython: "+(s?.py?"on":"off")+"\nTerminal: "+(s?.shell?"on":"off")+"\nWorker: "+(typeof runDraft==="function"?"configurado":"indisponível")+"\nRascunhos isolados; resultados visíveis nesta conversa.";
+    }
+    return Object.freeze({
+        async handle(ctx){
+            if(enabled!==true||!allowedOwnerChat(ctx)||typeof ctx.sessionId!=="string"||!ctx.sessionId||ctx.sessionId.length>128||typeof ctx.sender!=="string"||!ctx.sender||ctx.sender.length>128||typeof ctx.message.key.id!=="string"||!ctx.message.key.id||ctx.message.key.id.length>128)return {handled:false};
+            const req=requestKind(ctx);
+            if(!req)return {handled:false};
+            const key=scope(ctx),event=JSON.stringify([key,ctx.message.key.id]);
+            if(busy)return reply("Console ocupada. Tente novamente.");
+            busy=true;
+            try{
+                await sweep();
+                let s=sessions.get(key);
+                if(req.kind!=="control"&&!s)return {handled:false};
+                if(seen.has(event))return {handled:true};
+                if(seen.size>=MAX_SEEN)return reply("Limite de solicitações da console atingido.");
+                seen.set(event,now()+TTL);
+                if(req.kind==="control"){
+                    const [runtime,action,...rest]=req.args;
+                    if(!req.args.length||(runtime==="status"&&!action))return reply(status(s));
+                    if(runtime==="close"&&!action){
+                        if(s)await close(key,s);
+                        return reply("Console encerrada; rascunhos descartados.");
+                    }
+                    if(rest.length||!["js","py","shell"].includes(runtime)||!["on","off"].includes(action))return reply("Uso: "+ctx.prefix+"console status | js on/off | py on/off | shell on/off | close");
+                    if(action==="on"&&runtime!=="shell"&&typeof runDraft!=="function")return reply("Worker isolado indisponível; runtime não ativado.");
+                    if(!s&&action==="off")return reply(status(s));
+                    if(!s){
+                        if(sessions.size>=MAX_SESSIONS)return reply("Limite de sessões atingido.");
+                        s={js:false,py:false,shell:false,console:createConsole({now,enablePython:true}),pending:null,manager:null,expiresAt:now()+TTL};
+                        sessions.set(key,s);
+                    }
+                    if(action==="on"&&runtime==="shell"&&!s.manager){
+                        s.manager=await createFileManager(ctx);
+                        s.terminal=createShellConsole(ctx,{manager:s.manager});
+                    }
+                    if(action==="off"&&s.pending&&((runtime==="js"&&s.pending.language==="javascript")||(runtime==="py"&&s.pending.language==="python"))){
+                        s.console.cancel(ctx,s.pending.id);s.pending=null;
+                    }
+                    if(action==="off"&&runtime==="shell"&&s.manager){
+                        await s.manager.close();s.manager=null;s.terminal=null;
+                    }
+                    s[runtime]=action==="on";s.expiresAt=now()+TTL;
+                    if(!s.js&&!s.py&&!s.shell)await close(key,s);
+                    return reply(status(s));
+                }
+                s.expiresAt=now()+TTL;
+                if(s.pending&&s.pending.expiresAt<=now())s.pending=null;
+                if(req.kind==="cancelar"){
+                    if(!s.pending||s.pending.id!==req.id)return reply("Confirmação inexistente ou expirada.");
+                    s.console.cancel(ctx,req.id);s.pending=null;return reply("Execução cancelada.");
+                }
+                if(req.kind==="confirmar"){
+                    if(!s.pending||s.pending.id!==req.id)return reply("Confirmação inexistente ou expirada.");
+                    const draft=s.console.confirm(ctx,req.id);s.pending=null;
+                    if(typeof runDraft!=="function"||!(draft.language==="javascript"?s.js:s.py))return reply("Runtime indisponível.");
+                    let r;
+                    try{r=normalizeResult(await runDraft(draft));}catch(e){r=normalizeFailure(e);}
+                    return reply([r.label,"Saída não verificada:",r.output||"(sem saída)",...(r.truncated?["[Saída truncada]"]:[])].join("\n"));
+                }
+                if(ctx.text.startsWith("\\")){
+                    if(!s.shell)return reply("Terminal desativado.");
+                    const match=draftPattern.exec(ctx.text);
+                    if(match){
+                        const [,op,name,hash,source]=match;
+                        if((op==="edit")!==Boolean(hash))return reply("Rascunho inválido.");
+                        const r=op==="new"?await s.manager.create(name,source):await s.manager.edit(name,hash,source);
+                        return reply("Rascunho salvo: "+r.name+"\nSHA-256: "+r.currentHash+"\nSem alteração na produção.");
+                    }
+                    const r=await s.terminal.execute(ctx);
+                    return reply([r.label,r.output||"(sem saída)",...(r.truncated?["[Saída truncada]"]:[])].join("\n"));
+                }
+                const draft=parseConsole(ctx.text);
+                if(!draft||!(draft.language==="javascript"?s.js:s.py))return reply("Runtime desativado.");
+                const p=s.console.propose(ctx);s.pending=p;
+                return reply("Rascunho "+p.language+" ("+p.bytes+" bytes)\nSHA-256: "+p.hash+"\nConfirme em até 60s: confirmar "+p.id+"\nA saída será visível nesta conversa.");
+            }catch{return reply("Não foi possível concluir a operação da console.");}
+            finally{busy=false;}
+        }
+    });
+}
+let router;
+async function processConsoleMessage(ctx){
+    if(process.env.BOT_DEV_CONSOLE!=="true")return false;
+    if(!router)router=createConsoleRouter({enabled:true});
+    const r=await router.handle(ctx);
+    if(!r.handled)return false;
+    if(r.text)await ctx.reply(r.text);
+    return true;
+}
+module.exports={createConsoleRouter,processConsoleMessage};
