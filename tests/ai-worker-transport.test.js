@@ -93,3 +93,19 @@ test("owner-defined command cases traverse authenticated TLS to the isolated wor
         assert.equal(result.complete,false);
     });
 });
+
+test("compact async JavaScript crosses authenticated transport after owner confirmation",{timeout:60000,skip:process.env.AI_DEV_CONTAINER_RUNNER!=="1"},async()=>{
+    await fixture(undefined,async(url,ca)=>{
+        const router=createConsoleRouter({enabled:true,runDraft:createWorkerClient({url,key,ca})});
+        const chat="123456-123456@g.us",sender="12345678901@s.whatsapp.net";let seq=0;
+        const ctx=text=>({chat,sender,sessionId:"async-transport-test",isOwner:true,isGroup:true,prefix:"7",message:{key:{id:String(++seq),remoteJid:chat,participant:sender,fromMe:false}},text});
+        try{
+            await router.handle(ctx("7console js on"));
+            const p=await router.handle(ctx("$const x=await Promise.resolve(21);return x*2;"));
+            const id=/confirmar ([a-f0-9]{32})/.exec(p.text)[1];
+            const r=await router.handle(ctx("confirmar "+id));
+            assert.match(r.text,/Execução concluída/);
+            assert.match(r.text,/# 42/);
+        }finally{await router.handle(ctx("7console close"));}
+    });
+});
