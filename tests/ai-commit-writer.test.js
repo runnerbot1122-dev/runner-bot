@@ -1,0 +1,108 @@
+"use strict";
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const crypto=require("node:crypto");
+const {createCommitWriter}=require("../src/utils/aiCommitWriter");
+const {createBranchManager}=require("../src/utils/aiBranchManager");
+const {createBaseLookup}=require("../src/utils/aiPublicationPlanner");
+const {createConsoleRouter}=require("../src/utils/aiConsoleRouter");
+const repo="runnerbot1122-dev/runner-bot",base="feat/ai-terminal-v2",sha="a".repeat(40),oid="b".repeat(40),id="1".repeat(32),sender="12345678901@s.whatsapp.net",name="src/commands/member/commitfixture.js";
+const source='module.exports={name:"commitfixture",execute:async ctx=>{await ctx.reply("ok");}};';
+const hash=crypto.createHash("sha256").update(source).digest("hex");
+const plan={id,repository:repo,base,baseSha:sha,branch:"ai-draft/"+id,path:name,sourceHash:hash,publication:"branch_created",commitMessage:"feat: add commitfixture command"};
+let seq=0;
+const ctx=(text="",changes={})=>({chat:sender,sender,isOwner:true,isGroup:false,sessionId:"commit-test",prefix:"7",message:{key:{id:String(++seq),remoteJid:sender,fromMe:false}},text,...changes});
+const response=(body,status=200)=>new Response(JSON.stringify(body),{status});
+function success(input){return {data:{createCommitOnBranch:{clientMutationId:input.clientMutationId,commit:{oid,parents:{nodes:[{oid:sha}]}}}}};}
+test("commit writer uses atomic expected head, exact reviewed UTF-8 source, and a single file",async()=>{
+    let calls=0;
+    const write=createCommitWriter({token:()=>"fixture",request:async(url,opts)=>{
+        calls++;
+        assert.equal(url,"https://api.github.com/graphql");assert.equal(opts.method,"POST");assert.equal(opts.redirect,"error");
+        const {query,variables:{input}}=JSON.parse(opts.body);
+        assert.match(query,/createCommitOnBranch/);
+        assert.deepEqual(input,{branch:{repositoryNameWithOwner:repo,branchName:plan.branch},expectedHeadOid:sha,clientMutationId:id,message:{headline:plan.commitMessage},fileChanges:{additions:[{path:name,contents:Buffer.from(source).toString("base64")}]}});
+        return response(success(input));
+    }});
+    assert.deepEqual(await write(ctx(),plan,source),{status:"committed",branch:plan.branch,commitSha:oid,baseSha:sha,sourceHash:hash});
+    assert.equal(calls,1);
+    for(const p of [{...plan,branch:"main"},{...plan,path:"package.json"},{...plan,publication:"branch_unconfirmed"},{...plan,repository:"other/repo"}])await assert.rejects(write(ctx(),p,source),/invalid_plan/);
+    await assert.rejects(write(ctx(),plan,source+"\n"),/draft_conflict/);
+    await assert.rejects(write(ctx("",{isOwner:false}),plan,source),/forbidden/);
+    assert.equal(calls,1);
+});
+test("conflict or uncertain GraphQL response is not treated as a successful commit",async()=>{
+    for(const request of [async()=>response({errors:[{message:"Head changed"}]}),async()=>response({data:{createCommitOnBranch:{clientMutationId:id,commit:{oid,parents:{nodes:[{oid:"c".repeat(40)}]}}}}}),async()=>{throw Error("network");}]){
+        let calls=0;
+        const write=createCommitWriter({token:()=>"fixture",request:async(...args)=>{calls++;return request(...args);}});
+        assert.deepEqual(await write(ctx(),plan,source),{status:"unconfirmed"});
+        assert.equal(calls,1);
+    }
+});
+function simulatedGitHub(){
+    const branches=new Map([[base,sha]]),files=new Map(),writes=[];
+    const request=async(url,opts)=>{
+        if(opts.method==="GET"){
+            if(url.includes("/git/ref/heads/"))return response({ref:"refs/heads/"+base,object:{type:"commit",sha:branches.get(base)}});
+            if(url.includes("/contents/"))return response([]);
+        }
+        if(url.endsWith("/git/refs")){
+            const body=JSON.parse(opts.body),branch=body.ref.slice("refs/heads/".length);
+            assert.match(branch,/^ai-draft\/[a-f0-9]{32}$/);assert.equal(body.sha,sha);assert.equal(branches.has(branch),false);
+            branches.set(branch,sha);writes.push("branch");
+            return response({ref:body.ref,object:{type:"commit",sha}},201);
+        }
+        if(url==="https://api.github.com/graphql"){
+            const input=JSON.parse(opts.body).variables.input;
+            const branch=input.branch.branchName;
+            writes.push("commit");
+            if(branches.get(branch)!==input.expectedHeadOid)return response({errors:[{message:"Head changed"}]});
+            const file=input.fileChanges.additions[0];
+            assert.equal(file.path,name);assert.equal(input.fileChanges.additions.length,1);
+            files.set(branch,Buffer.from(file.contents,"base64").toString("utf8"));branches.set(branch,oid);
+            return response(success(input));
+        }
+        throw Error("unexpected route");
+    };
+    return {branches,files,writes,lookup:createBaseLookup({request,token:()=>"read-fixture"}),create:createBranchManager({request,token:()=>"write-fixture"}),commit:createCommitWriter({request,token:()=>"write-fixture"})};
+}
+async function setup(g){
+    const router=createConsoleRouter({enabled:true,lookupPublicationBase:g.lookup,writePublicationBranch:g.create,writePublicationCommit:g.commit});
+    await router.handle(ctx("7console shell on"));
+    await router.handle(ctx("\\ new "+name+"\n"+source));
+    const p=await router.handle(ctx("\\ git plan "+name));
+    const planId=/confirmar branch ([a-f0-9]{32})/.exec(p.text)[1];
+    return {router,planId};
+}
+test("console to real clients to stateful GitHub fixture: plan, branch, commit and status",async()=>{
+    const g=simulatedGitHub(),{router,planId}=await setup(g);
+    try{
+        assert.deepEqual(g.writes,[]);
+        const b=await router.handle(ctx("confirmar branch "+planId));
+        assert.match(b.text,/Branch criada/);
+        assert.match(b.text,/confirmar commit/);
+        assert.deepEqual(g.writes,["branch"]);
+        const c=await router.handle(ctx("confirmar commit "+planId));
+        assert.match(c.text,/Commit publicado:/);
+        assert.equal(g.files.get("ai-draft/"+planId),source);
+        assert.equal(g.branches.get(base),sha);
+        assert.equal(g.branches.get("ai-draft/"+planId),oid);
+        assert.match((await router.handle(ctx("\\ git branch-status"))).text,/committed/);
+        assert.match((await router.handle(ctx("confirmar commit "+planId))).text,/inválida/);
+        assert.deepEqual(g.writes,["branch","commit"]);
+    }finally{await router.handle(ctx("7console close"));}
+});
+test("concurrent branch head change cannot overwrite the remote branch",async()=>{
+    const g=simulatedGitHub(),{router,planId}=await setup(g);
+    try{
+        await router.handle(ctx("confirmar branch "+planId));
+        const branch="ai-draft/"+planId;
+        g.branches.set(branch,"c".repeat(40));
+        const r=await router.handle(ctx("confirmar commit "+planId));
+        assert.match(r.text,/Commit não confirmado/);
+        assert.equal(g.branches.get(branch),"c".repeat(40));
+        assert.equal(g.files.size,0);
+        assert.match((await router.handle(ctx("confirmar commit "+planId))).text,/inválida/);
+        assert.deepEqual(g.writes,["branch","commit"]);
+    }finally{await router.handle(ctx("7console close"));}
+});
