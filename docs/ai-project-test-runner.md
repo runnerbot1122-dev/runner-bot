@@ -1,0 +1,3 @@
+# Project test runner
+
+Runs the fixed workspace-core suite (ai-workspace and ai-execution-engine tests) from an exact tracked project snapshot on the dedicated development/CI host. The runner checks file hashes, materializes only five approved files in the existing disposable, network-disabled Node container, and invokes Node's test runner. Results identify the base commit and explicitly set fullSuite=false. The same resource restrictions apply, with a 30-second execution deadline. This is not npm test for the entire repository; dependency provisioning, additional assets/configuration fixtures, writable draft integration, and a separately reviewed full-project runner remain pending. Do not enable Docker access on the WhatsApp host. No live console routing is added.
