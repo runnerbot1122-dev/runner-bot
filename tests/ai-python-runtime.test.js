@@ -5,7 +5,7 @@ const crypto=require("node:crypto");
 const {createConsole}=require("../src/utils/aiDeveloperConsole");
 const {createProtocol}=require("../src/utils/aiWorkerProtocol");
 const {runConsoleDraft}=require("../scripts/ai-console-runner");
-const {normalizeResult}=require("../src/utils/aiConsoleResult");
+const {normalizeResult,formatResult}=require("../src/utils/aiConsoleResult");
 const chat="123@s.whatsapp.net";
 const ctx={chat,sender:chat,sessionId:"test",isOwner:true,isGroup:false,message:{key:{id:"a",remoteJid:chat,fromMe:false}}};
 function confirmed(source){
@@ -38,6 +38,7 @@ test("Python runs a standard library calculation in the isolated container",{ski
     const r=await runConsoleDraft(confirmed("import statistics\nprint(statistics.mean([10,20,30]))"));
     assert.equal(r.status,"passed",r.output);assert.equal(r.exitCode,0);assert.equal(r.output.trim(),"20");
     assert.equal(normalizeResult(r).output.trim(),"20");
+    assert.match(formatResult(r,"python"),/Developer Console — Python/);
 });
 test("Python reports exceptions without reporting success",{skip:!enabled},async()=>{
     const r=await runConsoleDraft(confirmed("raise ValueError('example')"));
