@@ -4,15 +4,13 @@ import base64
 import hashlib
 import hmac
 import json
-import re
 import tarfile
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 EXPECTED = base64.b64decode("2JT9/zOM1Rsjen/f+KMBKXYRrcrZVaRC0c6aFweBBqcr1a1UZR1oBH2ArVhZXed63ElDJNwWCrkqpvwkGHSEnA==")
 MAX_ARCHIVE = 48 * 1024 * 1024
 MAX_TOTAL = 192 * 1024 * 1024
 MAX_SOURCE = 16 * 1024 * 1024
-SAFE_PATH = re.compile(r"package/[A-Za-z0-9_./@+\-]+")
 TOKENS = ("endDate", "endTime", "hideVoter", "hideParticipantName", "canAddOption", "allowAddOption", "pollCreationMessage", "selectableOptionsCount", "sendRichButtonGrid", "sendA2UICommandMenu", "sendPlogmeMessage")
 RISK_MARKERS = ("process.env", "child_process", "execSync", "spawnSync", "homedir", "https.request", "fetch(", "eval(", "new Function(")
 
@@ -35,9 +33,14 @@ def inspect_archive(path, expected=EXPECTED):
             if entries > 12000:
                 raise ValueError("archive entry limit")
             name = item.name
-            parts = PurePosixPath(name).parts
-            if not (SAFE_PATH.fullmatch(name) or name == "package" and item.isdir()) or ".." in parts or name in seen:
-                raise ValueError("unexpected archive path or duplicate")
+            parts = name.split("/")
+            if (len(name) > 512 or parts[0] != "package" or
+                len(parts) == 1 and not item.isdir() or
+                any(part in ("", ".", "..") for part in parts) or
+                "\\" in name or any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in name)):
+                raise ValueError("unexpected archive path: " + ascii(name[:160]))
+            if name in seen:
+                raise ValueError("duplicate archive path: " + ascii(name[:160]))
             seen.add(name)
             if item.isdir():
                 continue
