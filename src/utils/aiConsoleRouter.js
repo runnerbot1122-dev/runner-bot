@@ -114,6 +114,25 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                         const p=projectContext();
                         return reply("Project Context v"+p.schemaVersion+"\n"+p.moduleSystem+" | Baileys "+p.dependencies.baileys.lockedVersion+" (lockfile)\n"+p.commandContract.export+"\nContexto: "+Object.keys(p.commandContract.context).join(", ")+"\n"+p.commandContract.usage+"\nContrato revisado; não é inventário completo do projeto.");
                     }
+                    const build=/^\\[ \t]+ai[ \t]+build[ \t]+([^ \t\r\n]+)\r?\n([\s\S]+)$/.exec(ctx.text);
+                    if(build){
+                        if(typeof runDraft!=="function")return reply("Worker isolado indisponível.");
+                        let spec,cases;
+                        try{
+                            if(Buffer.byteLength(build[2])>8192)throw Error("invalid_spec");
+                            spec=JSON.parse(build[2]);
+                            if(!spec||Object.getPrototypeOf(spec)!==Object.prototype||Object.keys(spec).length!==2||typeof spec.task!=="string"||!spec.task.trim()||Buffer.byteLength(spec.task)>3000||!Object.hasOwn(spec,"cases"))throw Error("invalid_spec");
+                            cases=validateCases(spec.cases);
+                        }catch{return reply("Especificação inválida. Informe JSON com task e cases.");}
+                        try{
+                            const p=await s.agent.propose(ctx,{mode:"build",name:build[1],task:spec.task,cases});
+                            return reply("Comando preparado: "+p.name+"\nSintaxe: aprovada\nAnálise estática: sem alertas reconhecidos\nTeste funcional: "+p.functional.afterStatus+"\nCasos solicitados: "+p.functional.caseCount+"\nTentativas: "+p.functional.attempts+"\nSHA-256: "+p.hash+"\nContexto simulado; não valida WhatsApp real.\nRevise: \\ ai review "+p.id+" 1\nConfirme em até 120s: confirmar alteracao "+p.id+"\nOu: cancelar alteracao "+p.id);
+                        }catch(e){
+                            const errors={command_path_exists:"O caminho já existe no projeto; criação recusada.",build_not_validated:"Não foi possível validar o comando nas duas tentativas. Nenhum rascunho criado.",functional_unconfirmed:"Teste indisponível ou inconclusivo. Nenhum rascunho criado."};
+                            if(Object.hasOwn(errors,e?.message))return reply(errors[e.message]);
+                            throw e;
+                        }
+                    }
                     const functional=/^\\[ \t]+ai[ \t]+(test|fix-test)[ \t]+([^ \t\r\n]+)\r?\n([\s\S]+)$/.exec(ctx.text);
                     if(functional){
                         if(typeof runDraft!=="function")return reply("Worker isolado indisponível.");
