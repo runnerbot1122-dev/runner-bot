@@ -1,0 +1,10 @@
+# Development dependency image only. Build with a manifest-only context.
+FROM node:24-bookworm
+RUN install -d -o node -g node /opt/project
+WORKDIR /opt/project
+COPY --chown=node:node package.json package-lock.json ./
+USER node
+ENV NODE_ENV=development NPM_CONFIG_AUDIT=false NPM_CONFIG_FUND=false NPM_CONFIG_UPDATE_NOTIFIER=false
+# Do not run normal npm lifecycle scripts during initial dependency provisioning.
+RUN npm ci --ignore-scripts --no-audit --no-fund --include=dev
+CMD ["npm","ls","--depth=0","--offline"]
