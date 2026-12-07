@@ -148,3 +148,28 @@ test("changed head prevents PR submission",async()=>{
         assert.deepEqual(g.writes,["branch","commit"]);
     }finally{await router.handle(ctx("7console close"));}
 });
+
+test("tested publication gates every remote write on exact source and functional result",async()=>{
+    const g=simulatedGitHub();
+    let pass=false,tests=0;
+    const runDraft=async d=>{tests++;const decoded=require("../src/utils/aiCommandTest").decodeTest(d.source);assert.equal(decoded.source,source);assert.deepEqual(decoded.cases,[{args:[],expected:"ok"}]);return {hash:d.hash,status:pass?"passed":"failed",exitCode:pass?0:1,output:"fixture"};};
+    const router=createConsoleRouter({enabled:true,lookupPublicationBase:g.lookup,writePublicationBranch:g.create,writePublicationCommit:g.commit,writePublicationPR:g.pr,runDraft});
+    try{
+        await router.handle(ctx("7console shell on"));
+        await router.handle(ctx("\\ new "+name+"\n"+source));
+        const command="\\ git publish "+name+'\n[{"args":[],"expected":"ok"}]';
+        assert.match((await router.handle(ctx(command))).text,/Nenhum plano de publicação criado/);
+        assert.deepEqual(g.writes,[]);
+        pass=true;
+        const p=await router.handle(ctx(command));
+        assert.match(p.text,/Testes funcionais: 1 caso/);
+        const planId=/confirmar branch ([a-f0-9]{32})/.exec(p.text)[1];
+        assert.deepEqual(g.writes,[]);
+        await router.handle(ctx("confirmar branch "+planId));
+        await router.handle(ctx("confirmar commit "+planId));
+        assert.match((await router.handle(ctx("confirmar pr "+planId))).text,/PR rascunho aberto/);
+        assert.deepEqual(g.writes,["branch","commit","pr"]);
+        assert.equal(tests,2);
+        assert.equal(g.files.get("ai-draft/"+planId),source);
+    }finally{await router.handle(ctx("7console close"));}
+});
