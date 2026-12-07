@@ -5,6 +5,8 @@ on:
     paths:
       - scripts/audit-plogme.py
       - scripts/test-audit-plogme.py
+      - scripts/compare-poll-schema.py
+      - scripts/test-compare-poll-schema.py
       - .github/workflows/plogme-static-audit.yml
   workflow_dispatch:
 permissions:
@@ -18,7 +20,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Test static inspector
-        run: python3 scripts/test-audit-plogme.py
+        run: |
+          python3 scripts/test-audit-plogme.py
+          python3 scripts/test-compare-poll-schema.py
       - name: Download exact Cody-locked package and inspect without executing
         shell: bash
         run: |
@@ -28,3 +32,14 @@ jobs:
           curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 50331648 \
             https://registry.npmjs.org/plogme/-/plogme-2.2.21.tgz --output "$archive"
           python3 scripts/audit-plogme.py "$archive"
+      - name: Compare exact protocol schemas without installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 50331648 \
+            https://registry.npmjs.org/plogme/-/plogme-2.2.21.tgz --output "$work/plogme.tgz"
+          curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 50331648 \
+            https://registry.npmjs.org/@whiskeysockets/baileys/-/baileys-6.7.24.tgz --output "$work/baileys.tgz"
+          python3 scripts/compare-poll-schema.py "$work/plogme.tgz" "$work/baileys.tgz"
