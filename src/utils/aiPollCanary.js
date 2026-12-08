@@ -70,7 +70,7 @@ function createCanary({baileys,config,enabled=()=>false,now=Date.now,timeoutMs=1
             store.save(m.key,config.sessionId,prepared.bytes);
             if(!authorized(ctx)||disabled||now()>=plan.expiresAt)return "Teste cancelado antes do envio.";
             started=true;
-            const observed=await socket.relayMessage(config.chat,m.message,{messageId:m.key.id});
+            const observed=await socket.relayMessage(config.chat,m.message,{messageId:m.key.id,additionalNodes:[{tag:"meta",attrs:{polltype:"creation"}}]});
             return observed===m.key.id?"Envio submetido. Confira a enquete no WhatsApp; use apenas votos fictícios. ID: "+m.key.id:"Envio não confirmado; não repita.";
         }).catch(()=>started?"Envio não confirmado; não repita.":"Teste bloqueado antes do envio.").finally(()=>{active=false;});
         const deadline=new Promise(resolve=>{timer=setTimeout(()=>{disabled=true;pending=null;resolve(started?"Envio não confirmado; modo bloqueado.":"Tempo limite; modo bloqueado.");},timeoutMs);});
