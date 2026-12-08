@@ -201,7 +201,13 @@ async function iniciarConexao(id, cicloVida = {}){
             if(connectionSessionIds.size!==1)throw Error("multi_session_process");
             pollCanary=require("../utils/aiPollCanary").configureConnection({id,state,baileys:require("@whiskeysockets/baileys")});
             if(pollCanary)pollCanarySession=id;
-        }catch{console.warn("[POLL-TEST] Modo experimental indisponível; nenhuma enquete de teste habilitada.");}
+        }catch(error){
+            // Only predefined diagnostic codes are safe to log; never log credentials,
+            // JIDs, environment values, stack traces, or raw exception text.
+            const known=new Set(["multi_session_process","invalid_canary_config","invalid_test_accounts","canary_requires_existing_test_sender","canary_config_changed_restart_required","codec_version_unverified","codec_unavailable","offline_only"]);
+            const reason=known.has(error?.message)?error.message:"unexpected_canary_initialization_error";
+            console.warn("[POLL-TEST] Modo experimental indisponível; nenhuma enquete de teste habilitada. Motivo: "+reason);
+        }
     }
 
     const sock = makeWASocket({
