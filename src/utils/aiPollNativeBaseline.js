@@ -7,7 +7,11 @@ const FLAG="BOT_DEV_POLL_NATIVE_BASELINE";
 const controllers=new WeakMap();
 function nativeConfig(env,id){
     if(env[FLAG]!=="true"||env.BOT_DEV_POLL_ACCEPTANCE==="true")return null;
-    return readConfig({...env,BOT_DEV_POLL_ACCEPTANCE:"true"},id);
+    const scope=readConfig({...env,BOT_DEV_POLL_ACCEPTANCE:"true"},id);
+    if(!scope)return null;
+    const transport=env.BOT_DEV_POLL_BASELINE_TRANSPORT??"native";
+    if(!["native","relay"].includes(transport))throw Error("invalid_baseline_transport");
+    return Object.freeze({...scope,transport});
 }
 function recognizesNative(ctx){
     if(typeof ctx?.text!=="string"||typeof ctx.prefix!=="string"||!ctx.prefix)return false;
@@ -17,6 +21,10 @@ function recognizesNative(ctx){
 }
 function createNativeBaseline({config,baileys,enabled=()=>false,now=Date.now,makeCode=()=>String(randomInt(10000000,100000000)),timeoutMs=15000,report=()=>{}}){
     if(!config||typeof enabled!=="function"||!Number.isInteger(timeoutMs)||timeoutMs<50||timeoutMs>30000)throw Error("invalid_native_config");
+    const transport=config.transport??"native";
+    if(!["native","relay"].includes(transport))throw Error("invalid_baseline_transport");
+    const label=transport==="relay"?"Controle relay":"Controle nativo";
+    if(transport==="relay"&&(typeof baileys.generateWAMessageContent!=="function"||typeof baileys.generateWAMessageFromContent!=="function"))throw Error("relay_generator_unavailable");
     const statusEnum=baileys.proto?.WebMessageInfo?.Status;
     if(!statusEnum||!["ERROR","SERVER_ACK","DELIVERY_ACK","READ","PLAYED"].every(k=>Number.isInteger(statusEnum[k])))throw Error("native_status_enum_unavailable");
     let socket=null,open=false,pending=null,attempted=false,busy=false,key=null,phase="not_sent",expires=0;
@@ -66,7 +74,7 @@ function createNativeBaseline({config,baileys,enabled=()=>false,now=Date.now,mak
     }
     function status(){
         const descriptions={not_sent:"nenhuma tentativa",submitting:"envio em andamento",unknown:"resultado incerto; não repetir",submitted:"submetido localmente; sem ACK",server_ack:"ACK do servidor; entrega não comprovada",delivery_ack:"ACK de entrega observado; confira a interface",read:"ACK de leitura observado; confira a interface",error:"erro de mensagem observado; não repetir"};
-        return "Controle nativo: "+descriptions[phase]+". Tentativas: "+Number(attempted)+"/1."+(attempted&&now()>=expires?" Janela de observação encerrada.":"");
+        return label+": "+descriptions[phase]+". Tentativas: "+Number(attempted)+"/1."+(attempted&&now()>=expires?" Janela de observação encerrada.":"");
     }
     async function handle(ctx){
         if(!recognizesNative(ctx)||!authorized(ctx))return null;
@@ -78,7 +86,7 @@ function createNativeBaseline({config,baileys,enabled=()=>false,now=Date.now,mak
             const code=makeCode();
             if(!/^[0-9]{8}$/.test(code))return "Confirmação indisponível.";
             pending={code,expires:now()+60000,origin:ctx.message.key.id};
-            return "Prévia nativa: Controle nativo, Alfa / Beta, escolha única. Para autorizar em 60s: "+base+" confirm "+code;
+            return "Prévia: "+label+", Alfa / Beta, escolha única. Para autorizar em 60s: "+base+" confirm "+code;
         }
         const match=text.match(/^(.+) confirm ([0-9]{8})$/);
         if(!match||match[1]!==base||!pending||pending.code!==match[2]||pending.origin===ctx.message.key.id||now()>=pending.expires||attempted)return "Confirmação inválida ou expirada. Use "+base+" status.";
@@ -87,15 +95,26 @@ function createNativeBaseline({config,baileys,enabled=()=>false,now=Date.now,mak
         let timer;
         const task=Promise.resolve().then(async()=>{
             if(!authorized(ctx)||socket!==selected){setPhase("unknown");return status();}
-            const sent=await selected.sendMessage(config.chat,{poll:{name:"Controle nativo",values:["Alfa","Beta"],selectableCount:1}});
-            if(!validKey(sent?.key)){setPhase("unknown");return status();}
-            key=sent.key;
-            if(phase!=="unknown")setPhase("submitted");
+            const payload={poll:{name:label,values:["Alfa","Beta"],selectableCount:1}};
+            if(transport==="native"){
+                const sent=await selected.sendMessage(config.chat,payload);
+                if(!validKey(sent?.key)){setPhase("unknown");return status();}
+                key=sent.key;
+            }else{
+                const native=await baileys.generateWAMessageContent(payload,{});
+                const message=baileys.generateWAMessageFromContent(config.chat,native,{userJid:selected.user.id});
+                if(!validKey(message?.key)||!message.message||!authorized(ctx)||socket!==selected||phase==="unknown"){setPhase("unknown");return status();}
+                // Correlate before relay, including ACKs that arrive while it is in flight.
+                key=message.key;
+                const observed=await selected.relayMessage(config.chat,message.message,{messageId:key.id});
+                if(observed!==key.id){if(rank[phase]<2)setPhase("unknown");return status();}
+            }
+            if(phase!=="unknown"&&phase!=="error"&&rank[phase]<1)setPhase("submitted");
             const observed=early.get(key.id);early.clear();
             if(observed)observe(key,observed);
             return status();
-        }).catch(()=>{if(rank[phase]<3)setPhase("unknown");return status();}).finally(()=>{busy=false;early.clear();});
-        const deadline=new Promise(resolve=>{timer=setTimeout(()=>{if(rank[phase]<3)setPhase("unknown");resolve(status());},timeoutMs);});
+        }).catch(()=>{if(rank[phase]<2&&phase!=="error")setPhase("unknown");return status();}).finally(()=>{busy=false;early.clear();});
+        const deadline=new Promise(resolve=>{timer=setTimeout(()=>{if(rank[phase]<2&&phase!=="error")setPhase("unknown");resolve(status());},timeoutMs);});
         try{return await Promise.race([task,deadline]);}finally{clearTimeout(timer);}
     }
     return Object.freeze({bind,handle,recognizes:recognizesNative});
