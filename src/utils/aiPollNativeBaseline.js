@@ -106,7 +106,7 @@ function createNativeBaseline({config,baileys,enabled=()=>false,now=Date.now,mak
                 if(!validKey(message?.key)||!message.message||!authorized(ctx)||socket!==selected||phase==="unknown"){setPhase("unknown");return status();}
                 // Correlate before relay, including ACKs that arrive while it is in flight.
                 key=message.key;
-                const observed=await selected.relayMessage(config.chat,message.message,{messageId:key.id});
+                const observed=await selected.relayMessage(config.chat,message.message,{messageId:key.id,additionalNodes:[{tag:"meta",attrs:{polltype:"creation"}}]});
                 if(observed!==key.id){if(rank[phase]<2)setPhase("unknown");return status();}
             }
             if(phase!=="unknown"&&phase!=="error"&&rank[phase]<1)setPhase("submitted");
