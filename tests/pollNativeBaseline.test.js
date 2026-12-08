@@ -77,3 +77,54 @@ test("native namespace intercepts malformed prefixed confirmation but not chat",
     assert.equal(recognizesNative({prefix:"7",text:"7pollbase confirm invalid"}),true);
     assert.equal(recognizesNative({prefix:"7",text:"hello"}),false);
 });
+
+function relayFixture(overrides={}){
+    const generated=[],wrapped=[],relays=[];
+    const message={pollCreationMessageV3:{name:"Controle relay",options:[{optionName:"Alfa"},{optionName:"Beta"}],selectableOptionsCount:1}};
+    const relayBaileys={...baileys,generateWAMessageContent:async(...args)=>{generated.push(args);return message;},generateWAMessageFromContent:(jid,content,options)=>{wrapped.push([jid,content,options]);return {key:{remoteJid:jid,fromMe:true,id:"native-test-message"},message:content};}};
+    const f=fixture({config:nativeConfig({...env,BOT_DEV_POLL_BASELINE_TRANSPORT:"relay"},"main"),baileys:relayBaileys,...overrides});
+    f.sock.relayMessage=async(...args)=>{relays.push(args);return f.key.id;};
+    return {...f,generated,wrapped,relays,message};
+}
+test("relay transport must be explicitly selected and valid",()=>{
+    assert.equal(nativeConfig(env,"main").transport,"native");
+    assert.equal(nativeConfig({...env,BOT_DEV_POLL_BASELINE_TRANSPORT:"relay"},"main").transport,"relay");
+    assert.throws(()=>nativeConfig({...env,BOT_DEV_POLL_BASELINE_TRANSPORT:"invalid"},"main"),/invalid_baseline_transport/);
+});
+test("relay control uses only native generators and relayMessage with exact scoped key",async()=>{
+    const f=relayFixture();
+    assert.match(await f.handle("7pollbase status"),/Controle relay/);
+    await f.handle("7pollbase send");
+    assert.equal(f.relays.length,0);
+    assert.match(await f.handle("7pollbase confirm 12345678"),/sem ACK/);
+    assert.deepEqual(f.generated,[[{poll:{name:"Controle relay",values:["Alfa","Beta"],selectableCount:1}},{}]]);
+    assert.deepEqual(f.wrapped,[[chat,f.message,{userJid:account}]]);
+    assert.deepEqual(f.relays,[[chat,f.message,{messageId:f.key.id}]]);
+    assert.equal(f.sends.length,0);
+    await f.handle("7pollbase send");await f.handle("7pollbase confirm 12345678");
+    assert.equal(f.relays.length,1);
+});
+test("relay ACK before return is preserved rather than downgraded",async()=>{
+    const f=relayFixture();
+    f.sock.relayMessage=async()=>{f.b.updates([{key:f.key,update:{status:Status.DELIVERY_ACK}}]);return f.key.id;};
+    await f.handle("7pollbase send");
+    assert.match(await f.handle("7pollbase confirm 12345678"),/ACK de entrega/);
+    assert.deepEqual(f.reports,["submitting","delivery_ack"]);
+});
+test("relay result with mismatched ID is uncertain and is not retried",async()=>{
+    const f=relayFixture();
+    let count=0;f.sock.relayMessage=async()=>{count++;return "other";};
+    await f.handle("7pollbase send");assert.match(await f.handle("7pollbase confirm 12345678"),/incerto/);
+    await f.handle("7pollbase send");await f.handle("7pollbase confirm 12345678");
+    assert.equal(count,1);
+});
+test("relay never sends when authorization changes while generating",async()=>{
+    let release;
+    const f=relayFixture({baileys:{...baileys,generateWAMessageContent:()=>new Promise(resolve=>{release=resolve;}),generateWAMessageFromContent:()=>({key:{remoteJid:chat,fromMe:true,id:"native-test-message"},message:{pollCreationMessageV3:{}}})}});
+    await f.handle("7pollbase send");
+    const confirmation=f.handle("7pollbase confirm 12345678");
+    await Promise.resolve();
+    f.disable();release({});
+    assert.match(await confirmation,/incerto/);
+    assert.equal(f.relays.length,0);
+});
