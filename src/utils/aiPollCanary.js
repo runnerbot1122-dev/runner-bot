@@ -14,11 +14,14 @@ const FLAG="BOT_DEV_POLL_ACCEPTANCE";
 function readConfig(env,id){
     if(env[FLAG]!=="true"||env.BOT_DEV_POLL_TEST_SESSION!==id)return null;
     if(typeof id!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(id)||env.BOT_DEV_POLL_SINGLE_SESSION_ACK!=="true")throw Error("invalid_canary_config");
-    return Object.freeze({...acceptanceConfig(env.BOT_DEV_POLL_TEST_SENDER,env.BOT_DEV_POLL_TEST_RECIPIENT),sessionId:id});
+    const accounts=acceptanceConfig(env.BOT_DEV_POLL_TEST_SENDER,env.BOT_DEV_POLL_TEST_RECIPIENT);
+    const lid=env.BOT_DEV_POLL_TEST_RECIPIENT_LID;
+    if(lid!==undefined&&(!/^[0-9]{5,20}@lid$/.test(lid)||typeof lid!=="string"))throw Error("invalid_canary_config");
+    return Object.freeze({...accounts,phoneChat:accounts.chat,chat:lid??accounts.chat,sessionId:id});
 }
 function createCanary({baileys,config,enabled=()=>false,now=Date.now,timeoutMs=15000}){
     if(!config||typeof enabled!=="function"||!Number.isInteger(timeoutMs)||timeoutMs<50||timeoutMs>30000)throw Error("invalid_canary_config");
-    const store=createDevelopmentPollStore({offline:true,baileys,chat:config.chat,sessionId:config.sessionId,now,maxEntries:2,ttlMs:600000});
+    const store=createDevelopmentPollStore({offline:true,baileys,chat:config.chat,allowLid:config.chat.endsWith("@lid"),sessionId:config.sessionId,now,maxEntries:2,ttlMs:600000});
     let socket=null,open=false,disabled=false,pending=null,active=false,windowEnd=0;
     const attempted=new Set();
     const normalize=id=>baileys.jidNormalizedUser(id||"");
@@ -86,7 +89,7 @@ function configureConnection({env=process.env,id,state,baileys}){
     if(!singleton){
         const restore=installCandidateCodec(baileys,{isolatedAcceptance:true});
         try{
-            const controller=createCanary({baileys,config,enabled:()=>env[FLAG]==="true"&&env.BOT_DEV_POLL_TEST_SESSION===id&&env.BOT_DEV_POLL_SINGLE_SESSION_ACK==="true"&&env.BOT_DEV_POLL_TEST_SENDER+"@s.whatsapp.net"===config.account&&env.BOT_DEV_POLL_TEST_RECIPIENT+"@s.whatsapp.net"===config.chat});
+            const controller=createCanary({baileys,config,enabled:()=>{try{return JSON.stringify(readConfig(env,id))===fingerprint;}catch{return false;}}});
             singleton={fingerprint,controller};
         }catch(e){restore();throw e;}
     }
