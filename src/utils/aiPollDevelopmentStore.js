@@ -4,12 +4,13 @@ const {inspectOfflineExtensions}=require("./aiPollWireAdapter");
 const crypto=require("node:crypto");
 const SESSION=/^[a-zA-Z0-9_-]{1,128}$/;
 const CHAT=/^[0-9]{5,20}@s\.whatsapp\.net$/;
+const LID_CHAT=/^[0-9]{5,20}@lid$/;
 const ID=/^[a-zA-Z0-9_-]{1,128}$/;
 const FIELDS=["endTime","hideParticipantName","allowAddOption"];
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-function createDevelopmentPollStore({offline=false,baileys,sessionId,chat,now=Date.now,maxEntries=64,ttlMs=86400000}={}){
+function createDevelopmentPollStore({offline=false,baileys,sessionId,chat,allowLid=false,now=Date.now,maxEntries=64,ttlMs=86400000}={}){
     if(offline!==true)throw Error("offline_only");
-    if(!SESSION.test(sessionId||"")||!CHAT.test(chat||"")||!Number.isInteger(maxEntries)||maxEntries<1||maxEntries>256||!Number.isInteger(ttlMs)||ttlMs<1000||ttlMs>7*86400000)throw Error("invalid_store_config");
+    if(!SESSION.test(sessionId||"")||!(CHAT.test(chat||"")||allowLid===true&&LID_CHAT.test(chat||""))||!Number.isInteger(maxEntries)||maxEntries<1||maxEntries>256||!Number.isInteger(ttlMs)||ttlMs<1000||ttlMs>7*86400000)throw Error("invalid_store_config");
     const codec=baileys?.proto?.Message;
     if(!codec?.encode||!codec?.decode)throw Error("codec_unavailable");
     const records=new Map();
