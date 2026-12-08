@@ -99,7 +99,7 @@ test("relay control uses only native generators and relayMessage with exact scop
     assert.match(await f.handle("7pollbase confirm 12345678"),/sem ACK/);
     assert.deepEqual(f.generated,[[{poll:{name:"Controle relay",values:["Alfa","Beta"],selectableCount:1}},{}]]);
     assert.deepEqual(f.wrapped,[[chat,f.message,{userJid:account}]]);
-    assert.deepEqual(f.relays,[[chat,f.message,{messageId:f.key.id}]]);
+    assert.deepEqual(f.relays,[[chat,f.message,{messageId:f.key.id,additionalNodes:[{tag:"meta",attrs:{polltype:"creation"}}]}]]);
     assert.equal(f.sends.length,0);
     await f.handle("7pollbase send");await f.handle("7pollbase confirm 12345678");
     assert.equal(f.relays.length,1);
