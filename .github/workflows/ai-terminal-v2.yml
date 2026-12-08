@@ -94,3 +94,27 @@ jobs:
       - name: Remove development dependency image
         if: always()
         run: docker image rm "ai-project-deps:$GITHUB_SHA" || true
+
+  sdk-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Install pinned official SDK in temporary directory
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/railway-sdk-contract"
+          cd "$RUNNER_TEMP/railway-sdk-contract"
+          npm init -y
+          npm install --save-exact --ignore-scripts --no-audit --no-fund railway@3.20.3
+          npm ls railway --depth=0
+          node --input-type=module -e 'import { Sandbox } from "railway"; import assert from "node:assert/strict"; for (const method of ["create","connect","checkpoints"]) assert.equal(typeof Sandbox[method],"function",method); for (const method of ["exec","destroy","checkpoint"]) assert.equal(typeof Sandbox.prototype[method],"function",method); console.log("SDK_EXPORTS_OK")'
+      - name: Exercise worker contract on Node 24
+        run: node --test tests/ai-sandbox-worker.test.js tests/ai-railway-sandbox-factory.test.js
