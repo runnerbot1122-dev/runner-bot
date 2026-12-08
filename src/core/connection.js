@@ -239,6 +239,19 @@ async function iniciarConexao(id, cicloVida = {}){
     }
 
     const pollCanaryBinding=pollCanary?.bind(sock);
+    let nativePollBinding=null;
+    if(process.env.BOT_DEV_POLL_NATIVE_BASELINE==="true" && process.env.BOT_DEV_POLL_ACCEPTANCE!=="true" && process.env.BOT_DEV_POLL_TEST_SESSION===id){
+        try{
+            const baseline=require("../utils/aiPollNativeBaseline").configureNative({id,state,baileys:require("@whiskeysockets/baileys"),report:phase=>console.log("[POLL-BASE] "+phase)});
+            nativePollBinding=baseline?.bind(sock);
+            if(nativePollBinding)console.log("[POLL-BASE] Controle nativo preparado; codec experimental desativado.");
+        }catch{
+            console.warn("[POLL-BASE] Controle nativo indisponível.");
+        }
+    }
+    if(nativePollBinding){
+        sock.ev.on("message-receipt.update",list=>nativePollBinding.receipts(list));
+    }
 
     sock.ev.on("creds.update", async (...args) => {
         try { await saveCreds(...args); }
@@ -295,6 +308,7 @@ async function iniciarConexao(id, cicloVida = {}){
 });
 
     sock.ev.on("messages.update", async (updates) => {
+        nativePollBinding?.updates(updates);
         if (JSON.stringify(updates).includes("call")) {
             console.log("[ESPIAO UPDATE] Chegou algo com 'call':", JSON.stringify(updates, null, 2));
         }
@@ -465,6 +479,7 @@ async function iniciarConexao(id, cicloVida = {}){
             }
             if(aceito){
                 pollCanaryBinding?.open();
+                nativePollBinding?.open();
                 scheduler.registerSession(id, sock);
                 logger.success(`${id} conectado`);
             }
@@ -472,6 +487,7 @@ async function iniciarConexao(id, cicloVida = {}){
 
         if(connection === "close"){
             pollCanaryBinding?.close();
+            nativePollBinding?.close();
             console.log("ERRO CONEXÃO:", lastDisconnect?.error);
             const erro = lastDisconnect?.error?.output?.statusCode;
             const loggedOut = erro === DisconnectReason.loggedOut;
