@@ -77,7 +77,19 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
     const sessions=new Map(),seen=new Map();
     const executions=[]; // Global rolling cost guard; closing a session does not reset it.
     const bridge=createBridge({enabled:enableBridge,now,sendTimeoutMs,verifyPoll,preparePollDelivery,directPrivateDelivery,directGroupDelivery});
-    let busy=false;
+    // Serialize sandbox work without discarding valid rapid clicks. Bound retained contexts
+    // globally and per owner scope; do not enqueue arbitrary code or privileged mutations.
+    let busy=false,activeEvent=null;
+    const clickQueue=[],queuedEvents=new Set();
+    const MAX_CLICK_QUEUE=8,MAX_SCOPE_QUEUE=3;
+    function release(){
+        const next=clickQueue.shift();
+        if(!next){busy=false;activeEvent=null;return;}
+        queuedEvents.delete(next.event);
+        activeEvent=next.event;
+        // Transfer ownership before waking the waiter; no new request can cut in line.
+        next.resume();
+    }
     const reply=(text)=>({handled:true,text});
     const scope=c=>JSON.stringify([c.sessionId,c.chat,c.sender]);
     const privateDirect=ctx=>ctx.isGroup===false&&ctx.sender===ctx.chat;
@@ -167,15 +179,26 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
         async sweepExpired(){
             if(busy)return false;
             busy=true;
-            try{await sweep();return true;}finally{busy=false;}
+            try{await sweep();return true;}finally{release();}
         },
         async handle(ctx,{onProgress}={}){
             if(enabled!==true||!allowedOwnerChat(ctx)||typeof ctx.sessionId!=="string"||!ctx.sessionId||ctx.sessionId.length>128||typeof ctx.sender!=="string"||!ctx.sender||ctx.sender.length>128||typeof ctx.message.key.id!=="string"||!ctx.message.key.id||ctx.message.key.id.length>128)return {handled:false};
             const req=requestKind(ctx);
             if(!req)return {handled:false};
             const key=scope(ctx),event=JSON.stringify([key,ctx.message.key.id]);
-            if(busy)return reply("Console ocupada. Tente novamente.");
-            busy=true;
+            if(busy){
+                if(activeEvent===event||queuedEvents.has(event)||(seen.get(event)||0)>now())return {handled:true};
+                if(req.kind!=="preview_click")return reply("Console ocupada. Tente novamente.");
+                const s=sessions.get(key),saved=s?.previewMenus.get(req.token);
+                if(!livePreviewMenus||!enableBridge||!directRuntime(ctx)||!directDelivery(ctx)||!s?.shell||!s.manager)return reply("Menu de teste indisponível.");
+                if(s.expiresAt<=now()||!saved||saved.expiresAt<=now()||!saved.actions.has(req.action))return reply("Menu de teste expirado ou ação inválida.");
+                if(clickQueue.length>=MAX_CLICK_QUEUE||clickQueue.filter(w=>w.key===key).length>=MAX_SCOPE_QUEUE)return reply("Fila de testes cheia. Tente novamente após as respostas pendentes.");
+                queuedEvents.add(event);
+                await new Promise(resume=>clickQueue.push({key,event,resume}));
+            }else{
+                busy=true;
+                activeEvent=event;
+            }
             try{
                 await sweep();
                 let s=sessions.get(key);
@@ -669,7 +692,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                 if(code!=="unexpected")return reply(safeErrors[code]+" ["+code+"]");
                 return reply("Não foi possível concluir a operação da console. [unexpected]");
             }
-            finally{busy=false;}
+            finally{release();}
         }
     });
 }
