@@ -27,6 +27,7 @@ function parseNaturalDeveloper(text,botName=""){
     const follow=value.replace(/^agora\s+/iu,"").replace(/^(?:pode|consegue)\s+/iu,"");
     const code=/^(?:manda|mande|enviar|envia|envie|mostra|mostre|mostrar|me envia|me envie|me manda|me mande)\s+(?:o\s+)?c[oó]digo(?:\s+(?:completo|atualizado))?(?:\s+(?:do comando(?:\s+(?:criado|atualizado|anterior))?|do rascunho|dele))?[.!?]?$/iu;
     if(code.test(follow))return {command:"\\ ai last-code"};
+    if(/^(?:testa|teste|testar|executa|execute|executar)(?:\s+(?:ele|esse comando|o comando))?\s+(?:novamente|de novo|outra vez)[.!?]?$/iu.test(follow))return {command:"\\ ai last-rerun"};
     const trial=/^(?:testa|teste|testar|executa|execute|executar)\s+(?:ele|esse comando|este comando|o comando|o rascunho)(?:\s+(?:usando|com|usando o|com o))\s+(?:(?:o\s+)?(?:n[uú]mero|valor)\s+)?(.+)$/iu.exec(follow);
     if(trial){
         const args=trial[1].replace(/[!?]$/u,"").trim().split(/\s+/u);
