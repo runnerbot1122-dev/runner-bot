@@ -166,7 +166,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                 // Auto activation only enables isolated code paths; never the live WhatsApp bridge or publication.
                 const autoAllowed=autoActivate===true&&directRuntime(ctx)&&typeof runDraft==="function";
                 const autoRaw=autoAllowed&&(req.kind==="pasted_command"||req.kind==="runtime"&&/^[\x24~]/.test(ctx.text));
-                const autoBuild=autoAllowed&&typeof generateCode==="function"&&req.kind==="runtime"&&/^\\\\[ \t]+ai[ \t]+(?:build|new)[ \t]+/.test(ctx.text);
+                const autoBuild=autoAllowed&&typeof generateCode==="function"&&req.kind==="runtime"&&/^\\[ \t]+ai[ \t]+(?:build|new)[ \t]+/.test(ctx.text);
                 if(req.compact&&!s?.[req.python?"py":"js"]&&!autoRaw)return {handled:false};
                 if(req.kind==="draft_alias"&&(!s?.shell||!s.manager))return autoAllowed?reply("Rascunho não encontrado nesta conversa."):{handled:false};
                 if((autoRaw||autoBuild)&&!s){
