@@ -112,7 +112,11 @@ test("natural developer converts explicit named commands and user-provided test 
     const p=parse("Ei Bot Alpha, cria um comando chamado dobro que dobre o número informado casos: 2 -> 4; 5 -> 10","Bot Alpha");
     assert.ok(p.command.startsWith("\\ ai build src/commands/member/dobro.js\n"));
     assert.deepEqual(JSON.parse(p.command.split("\n")[1]),{task:"dobre o número informado",cases:[{args:["2"],expected:"4"},{args:["5"],expected:"10"}]});
-    assert.equal(parse("cria um comando teste que responda oi").command,"\\ ai new src/commands/member/teste.js\nresponda oi");
+    const auto=parse("cria um comando teste que responda oi");
+    assert.ok(auto.command.startsWith("\\ ai build src/commands/member/teste.js\n"));
+    assert.deepEqual(JSON.parse(auto.command.split("\n")[1]),{task:"responda oi",autoCases:true});
+    assert.ok(parse("Quero que vc crie um comando dobro que dobre um número").command.includes("autoCases"));
+    assert.equal(parse("não quero que vc crie um comando dobro que dobre um número"),null);
     assert.equal(parse("corrige o rascunho dobro").command,"\\ ai fix src/commands/member/dobro.js");
     assert.equal(parse("analisa o rascunho dobro").command,"\\ ai diagnose src/commands/member/dobro.js");
     assert.ok(parse("testa o rascunho dobro com casos: 2 -> 4").command.startsWith("\\ ai test "));
