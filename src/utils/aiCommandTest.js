@@ -15,7 +15,7 @@ function validateMenu(menu){
     return {text:menu.text,buttons};
 }
 function validateCases(cases){
-    if(!Array.isArray(cases)||cases.length<1||cases.length>3)throw Error("invalid_test_cases");
+    if(!Array.isArray(cases)||cases.length<1||cases.length>4||cases.length===4&&!cases.some(c=>exact(c,["args","expectedMenu"])))throw Error("invalid_test_cases");
     return Array.from(cases,c=>{
         const isText=exact(c,["args","expected"]),isMenu=exact(c,["args","expectedMenu"]);
         if(!(isText||isMenu)||!Array.isArray(c.args)||c.args.length>8)throw Error("invalid_test_cases");
