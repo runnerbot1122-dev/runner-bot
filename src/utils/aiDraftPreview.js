@@ -52,24 +52,30 @@ async function previewDraft(entry,args,runDraft){
     const r=normalizeResult(raw);
     return {...r,output:compactDraftOutput(r,request.language)};
 }
-// Only unwrap a complete, successful reply array. Never interpret output as an instruction.
-function formatPreviewOutput(r){
-    if(r.status!=="passed")return r.label+(r.truncated?" (saída truncada)":"");
-    if(r.truncated)return "Saída excedeu o limite.";
+// Parse the complete successful result before rendering any output. Never execute its contents.
+function decodePreviewMessages(r){
+    if(r.status!=="passed")return [{type:"text",text:r.label+(r.truncated?" (saída truncada)":"")}];
+    if(r.truncated)return [{type:"text",text:"Saída excedeu o limite."}];
+    const invalid=()=>[{type:"text",text:"Não foi possível identificar a resposta do comando."}];
     let values;
-    try{values=JSON.parse(r.output);}catch{return "Não foi possível identificar a resposta do comando.";}
-    if(!Array.isArray(values)||values.length>8)return "Não foi possível identificar a resposta do comando.";
-    let parts;
+    try{values=JSON.parse(r.output);}catch{return invalid();}
+    if(!Array.isArray(values)||values.length>8)return invalid();
+    const safeText=text=>normalizeResult({status:"passed",exitCode:0,output:text}).output;
     try{
-        parts=values.map(v=>{
-            if(typeof v==="string"&&Buffer.byteLength(v)<=1000)return v;
+        const messages=values.map(v=>{
+            if(typeof v==="string"&&Buffer.byteLength(v)<=1000)return {type:"text",text:safeText(v)};
             if(!v||Object.getPrototypeOf(v)!==Object.prototype||Object.keys(v).length!==2||v.type!=="menu"||!Object.hasOwn(v,"menu"))throw Error("invalid_reply");
             const menu=validateMenu(v.menu);
-            return "[Menu simulado]\n"+menu.text+"\n"+menu.buttons.map(b=>b.label+" — "+b.id).join("\n");
-        });
-    }catch{return "Não foi possível identificar a resposta do comando.";}
-    // Decoding JSON can restore control characters; normalize the decoded text again.
-    const safe=normalizeResult({status:"passed",exitCode:0,output:parts.join("\n")});
-    return (safe.output.trim()?safe.output:"(sem resposta)")+(safe.truncated?"\n[Saída truncada]":"");
+            return {type:"menu",menu:validateMenu({text:safeText(menu.text),buttons:menu.buttons.map(b=>({id:b.id,label:safeText(b.label)}))})};
+        }).filter(m=>m.type!=="text"||m.text.trim());
+        if(messages.filter(m=>m.type==="menu").length>1)return invalid();
+        return messages.length?messages:[{type:"text",text:"(sem resposta)"}];
+    }catch{return invalid();}
 }
-module.exports={makePreview,previewDraft,validateArgs,isPastedCommand,parsePastedCommand,formatPreviewOutput};
+function formatPreviewMessage(m){
+    return m.type==="text"?m.text:"[Menu simulado]\n"+m.menu.text+"\n"+m.menu.buttons.map(b=>b.label+" — "+b.id).join("\n");
+}
+function formatPreviewOutput(r){
+    return decodePreviewMessages(r).map(formatPreviewMessage).join("\n");
+}
+module.exports={makePreview,previewDraft,validateArgs,isPastedCommand,parsePastedCommand,formatPreviewOutput,decodePreviewMessages,formatPreviewMessage};
