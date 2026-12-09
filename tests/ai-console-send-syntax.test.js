@@ -1,0 +1,40 @@
+"use strict";
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const {parseSendSyntax}=require("../src/utils/aiConsoleSendSyntax");
+const {createConsoleRouter}=require("../src/utils/aiConsoleRouter");
+const now=()=>Date.parse("2026-12-09T12:00:00.000Z");
+const source="const pollMsg = await sock.sendMessage(m.chat, {poll:{name:'Release preference',values:['Stable','Beta'],selectableCount:1,endDate:new Date(Date.now()+28800000),hideVoter:false,canAddOption:true}})";
+test("recognizes exact requested syntax without executing JS",()=>{
+    assert.deepEqual(parseSendSyntax(source,{now}),{operation:"create_advanced_poll",arguments:{name:"Release preference",values:["Stable","Beta"],selectableCount:1,endDate:"2026-12-09T20:00:00.000Z",hideVoter:false,canAddOption:true}});
+    assert.deepEqual(parseSendSyntax("await sock.sendMessage(m.chat,{text:'hello'})"),{operation:"send_text",arguments:{text:"hello"}});
+});
+test("arbitrary code never reaches trusted socket dispatcher",()=>{
+    for(const s of ["console.log(42)","await sock.sendMessage(m.chat,{text:'ok'}); console.log(1)","await sock['sendMessage'](m.chat,{text:'ok'})","await other.sendMessage(m.chat,{text:'ok'})"])assert.equal(parseSendSyntax(s),null);
+    for(const s of ["await sock.sendMessage('other',{text:'ok'})","await sock.sendMessage(m.chat,{text:process.env.KEY})","await sock.sendMessage(m.chat,{...payload})","await sock.sendMessage(m.chat,{text:'one',text:'two'})","await sock.sendMessage(m.chat,{text:'ok',__proto__:{}})","await sock.sendMessage(m.chat,{poll:{endDate:new Date(Date.now()+900000000)}})"])assert.throws(()=>parseSendSyntax(s),/invalid_send_syntax/);
+});
+function fixture(supported=true){
+    let seq=0;const calls=[],runs=[],chat="12345678901@lid";
+    const sock={sendMessage:async(...a)=>{calls.push(a);return {key:{id:"sent",remoteJid:chat}};}};
+    const ctx=(text)=>({text,chat,sender:chat,isOwner:true,isGroup:false,sessionId:"s",prefix:"7",message:{key:{id:String(++seq),remoteJid:chat,fromMe:false}},sock});
+    const r=createConsoleRouter({enabled:true,directPrivateRuntime:true,enableBridge:true,now,verifyPoll:async()=>({supported}),runDraft:async d=>{runs.push(d);return {status:"passed",exitCode:0,output:"42"};}});
+    return {r,ctx,calls,runs,chat};
+}
+test("recognized send requires bridge enabled and distinct preview confirmation",async()=>{
+    const {r,ctx,calls,runs,chat}=fixture();
+    await r.handle(ctx("7console js on"));
+    const code="$const result=await sock.sendMessage(m.chat,{text:'hello'})";
+    assert.match((await r.handle(ctx(code))).text,/WhatsApp desativado/);
+    await r.handle(ctx("7console wa on"));
+    const p=await r.handle(ctx(code));
+    const id=/confirmar envio ([a-f0-9]{32})/.exec(p.text)[1];
+    assert.equal(calls.length,0);assert.equal(runs.length,0);
+    assert.match((await r.handle(ctx("confirmar envio "+id))).text,/Envio submetido/);
+    assert.deepEqual(calls,[[chat,{text:"hello"}]]);
+});
+test("unsupported advanced fields never create a send proposal",async()=>{
+    const {r,ctx,calls,runs}=fixture(false);
+    await r.handle(ctx("7console js on"));await r.handle(ctx("7console wa on"));
+    assert.match((await r.handle(ctx("$"+source))).text,/Nenhuma enquete será enviada/);
+    assert.equal(calls.length,0);assert.equal(runs.length,0);
+});
