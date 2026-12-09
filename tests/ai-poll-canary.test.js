@@ -9,10 +9,10 @@ const account="11111111111",recipient="22222222222",chat=recipient+"@s.whatsapp.
 const start=Date.parse("2026-12-07T21:00:00.000Z");
 const env={BOT_DEV_POLL_ACCEPTANCE:"true",BOT_DEV_POLL_TEST_SESSION:sessionId,BOT_DEV_POLL_SINGLE_SESSION_ACK:"true",BOT_DEV_POLL_TEST_SENDER:account,BOT_DEV_POLL_TEST_RECIPIENT:recipient};
 const config=readConfig(env,sessionId);
-function setup({timeoutMs=15000,relay,direct=false}={}){
+function setup({timeoutMs=15000,relay,direct=false,groupDelivery=false}={}){
     let clock=start,on=true,seq=0;
     const sends=[];
-    const c=createCanary({baileys,config,now:()=>clock,enabled:()=>on,timeoutMs,direct});
+    const c=createCanary({baileys,config,now:()=>clock,enabled:()=>on,timeoutMs,direct,groupDelivery});
     const socket={user:{id:account+":1@s.whatsapp.net"},async relayMessage(jid,message,opts){
         const bytes=Buffer.from(baileys.proto.Message.encode(message).finish());
         const saved=await c.getMessage({id:opts.messageId,remoteJid:jid,fromMe:true});
@@ -153,5 +153,28 @@ test("advanced console preparation is one-use and revocable on reconnect or off"
         await assert.rejects(r(),/delivery_expired/);
         assert.deepEqual(await f.c.verifyConsolePoll(f.ctx("test"),args),{supported:false});
         assert.equal(f.sends.length,1);
+    }finally{restore();}
+});
+
+test("advanced group polls are opt-in and confined to the exact originating group",async()=>{
+    const restore=installCandidateCodec(baileys,{offline:true});
+    try{
+        const group="12345-67890@g.us",other="98765-43210@g.us";
+        const make=(f,jid=group,extra={})=>f.ctx("test",{chat:jid,isGroup:true,message:{key:{id:"group-test",remoteJid:jid,participant:chat,fromMe:false}},...extra});
+        const p={name:"Group test",values:["A","B"],selectableCount:1,hideVoter:true,canAddOption:true,endDate:new Date(start+300000).toISOString()};
+        const off=setup();
+        assert.deepEqual(await off.c.verifyConsolePoll(make(off),p),{supported:false});
+        const f=setup({groupDelivery:true});
+        assert.deepEqual(await f.c.verifyConsolePoll(make(f,group,{isOwner:false}),p),{supported:false});
+        assert.deepEqual(await f.c.verifyConsolePoll(make(f,group,{sender:"333@s.whatsapp.net"}),p),{supported:false});
+        assert.deepEqual(await f.c.verifyConsolePoll(make(f),p),{supported:true});
+        const submit=await f.c.prepareConsoleDelivery(make(f),p);
+        const result=await submit();
+        assert.equal(result.key.remoteJid,group);
+        assert.equal(f.sends.length,1);
+        assert.deepEqual(inspectOfflineExtensions(f.sends[0].bytes,64),{endTime:String(start+300000),hideParticipantName:true,allowAddOption:true});
+        assert.equal(await f.c.getMessage({...result.key,remoteJid:other}),undefined);
+        assert.equal(await f.c.getMessage({...result.key,remoteJid:chat}),undefined);
+        await assert.rejects(submit(),/delivery_expired/);
     }finally{restore();}
 });
