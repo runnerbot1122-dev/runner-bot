@@ -280,3 +280,53 @@ test("command output is concise and unwraps only complete successful reply array
     assert.equal(format({status:"failed",label:"Erro na execução do código",output:"private diagnostic",truncated:false}),"Erro na execução do código");
     assert.equal(format({status:"timeout",label:"Limite de tempo excedido",output:"",truncated:false}),"Limite de tempo excedido");
 });
+
+test("auto activation handles compact JS, Python and pasted commands from a closed console",async()=>{
+    const {parseConsole}=require("../src/utils/aiDeveloperConsole");
+    const {requestKind}=require("../src/utils/aiConsoleRouter");
+    const calls=[];
+    const router=createConsoleRouter({enabled:true,autoActivate:true,directPrivateRuntime:true,directGroupRuntime:true,runDraft:async d=>{
+        calls.push(d.language);
+        const output=d.language==="python"?"45":d.source.includes("__draftModule")?'["hello"]':"45";
+        return {hash:d.hash,status:"passed",exitCode:0,output};
+    }});
+    const pv=text=>ctx(text,{chat:sender,isGroup:false,message:{key:{id:String(++seq),remoteJid:sender,fromMe:false}}});
+    try{
+        assert.deepEqual(parseConsole("~print(15*3)"),{language:"python",source:"print(15*3)"});
+        assert.equal(requestKind(ctx("~oi")),null);
+        const direct=ctx("$console.log(15*3)");
+        assert.equal((await router.handle(direct)).text,"45");
+        assert.equal((await router.handle(direct)).text,undefined);
+        assert.equal((await router.handle(ctx("~print(15*3)"))).text,"45");
+        assert.equal((await router.handle(pv("~print(15*3)"))).text,"45");
+        assert.equal((await router.handle(pv('$args ["hello"]\n'+good))).text,"hello");
+        assert.equal((await router.handle(pv("7console close"))).handled,true);
+        assert.equal((await router.handle(pv("$console.log(15*3)"))).text,"45");
+        assert.equal((await router.handle({...ctx("~print(1)"),isOwner:false})).handled,false);
+        assert.deepEqual(calls,["javascript_async","python","python","javascript_async","javascript_async"]);
+    }finally{await router.handle(ctx("7console close"));await router.handle(pv("7console close"));}
+});
+test("automatic draft workspace creation supports first natural build and subsequent preview",async()=>{
+    const {parseNaturalDeveloper:parse}=require("../src/utils/aiNaturalDeveloper");
+    const plan=[{args:["hello"],expected:"hello"},{args:["world"],expected:"world"}];
+    const router=createConsoleRouter({enabled:true,autoActivate:true,autoApplyDrafts:true,directGroupRuntime:true,planCases:async()=>plan,generateCode:async()=>({source:good,summary:"Fixture"}),runDraft:async d=>d.language==="command_test"?run(d):{hash:d.hash,status:"passed",exitCode:0,output:'["hello"]'}});
+    try{
+        const p=await router.handle(ctx(parse("Cria um comando buildfixture que repita o argumento").command));
+        assert.match(p.text,/Rascunho criado/);
+        assert.ok((await router.handle(ctx(parse("Manda o código completo").command))).text.includes(good));
+        assert.equal((await router.handle(ctx("$buildfixture hello"))).text,"hello");
+    }finally{await router.handle(ctx("7console close"));}
+});
+test("automatic runtime activation never enables live WhatsApp or an unapproved group runtime",async()=>{
+    let live=0,executed=0;
+    const router=createConsoleRouter({enabled:true,autoActivate:true,directPrivateRuntime:true,directGroupRuntime:false,enableBridge:true,directPrivateDelivery:true,runDraft:async()=>{executed++;throw Error("must_not_run");}});
+    const pv=text=>ctx(text,{chat:sender,isGroup:false,message:{key:{id:String(++seq),remoteJid:sender,fromMe:false}},sock:{sendMessage:async()=>{live++;}}});
+    try{
+        const r=await router.handle(pv('$await sock.sendMessage(m.chat,{text:"hello"})'));
+        assert.match(r.text,/WhatsApp desativado|Sintaxe de envio não permitida/);
+        assert.equal((await router.handle(ctx("$console.log(1)"))).handled,false);
+        assert.equal((await router.handle({...pv("~print(1)"),isOwner:false})).handled,false);
+        assert.equal(live,0);
+        assert.equal(executed,0);
+    }finally{await router.handle(pv("7console close"));}
+});
