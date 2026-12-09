@@ -470,3 +470,46 @@ test("preview transport sends separate messages and a codec verified menu only t
     assert.match(calls[4],/Não foi possível confirmar o envio do menu/);
     assert.equal(calls.length,5);
 });
+
+
+test("button-only requests plan all three click actions before generation",async()=>{
+    const {generateCases}=require("../src/utils/aiDraftAgent");
+    const {validateCases,encodeTest,decodeTest}=require("../src/utils/aiCommandTest");
+    const menu={text:"Escolha uma opção",buttons:[{id:"info",label:"Informações"},{id:"calc",label:"Calculadora"},{id:"help",label:"Ajuda"}]};
+    const plan=[{args:[],expectedMenu:menu},...menu.buttons.map(b=>({args:[b.id],expected:b.label}))];
+    const invoke=cases=>generateCases({task:"exiba três botões interativos: Informações, Calculadora e Ajuda. Cada botão deve executar uma ação correspondente.",name},{env:{GEMINI_API_KEY:"fixture"},fetchImpl:async(url,opts)=>{
+        const body=JSON.parse(opts.body);
+        assert.equal(body.generationConfig.responseSchema.properties.cases.maxItems,4);
+        assert.ok(body.generationConfig.responseSchema.properties.cases.items.properties.expectedMenu);
+        return new Response(JSON.stringify({candidates:[{finishReason:"STOP",content:{parts:[{text:JSON.stringify({supported:true,cases})}]}}]}));
+    }});
+    assert.deepEqual(await invoke(plan),plan);
+    assert.deepEqual(decodeTest(encodeTest(good,plan).source).cases,plan);
+    await assert.rejects(invoke(plan.slice(0,3)),/test_plan_invalid/);
+    await assert.rejects(invoke([plan[0],plan[1],plan[2],{args:["other"],expected:"Other"}]),/test_plan_invalid/);
+    assert.throws(()=>validateCases([0,1,2,3].map(n=>({args:[String(n)],expected:String(n)}))),/invalid_test_cases/);
+});
+test("build progress is emitted before each real stage, including retry, not replayed afterward",async()=>{
+    const events=[],plan=[{args:["hello"],expected:"hello"},{args:["world"],expected:"world"}];let attempts=0;
+    const router=createConsoleRouter({enabled:true,autoActivate:true,autoApplyDrafts:true,directGroupRuntime:true,planCases:async()=>{events.push("plan_work");return plan;},generateCode:async()=>{events.push("generation_work");return {source:++attempts===1?bad:good,summary:"Fixture"};},runDraft:async d=>{events.push("test_work");return run(d);}});
+    try{
+        const message=ctx("\\ ai build "+name+"\n"+JSON.stringify({task:"Echo",autoCases:true}));
+        const progress=async stage=>{events.push(stage);if(stage==="repairing")throw Error("send failed");};
+        const result=await router.handle(message,{onProgress:progress});
+        assert.match(result.text,/Testes funcionais: passed/);
+        assert.deepEqual(events,["planning","plan_work","generating","generation_work","testing","test_work","repairing","generation_work","testing","test_work"]);
+        await router.handle(message,{onProgress:progress});
+        assert.equal(events.length,10);
+    }finally{await router.handle(ctx("7console close"));}
+});
+test("progress transport rejects unauthorized origins and arbitrary messages",async()=>{
+    const {sendBuildProgress}=require("../src/utils/aiConsoleRouter");
+    const calls=[],c=ctx("",{sock:{sendMessage:async(to,m)=>{assert.equal(to,chat);calls.push(m.text);}}});
+    assert.equal(await sendBuildProgress(c,"generating",{groupAllowed:true}),true);
+    assert.deepEqual(calls,["Estou criando o código."]);
+    assert.equal(await sendBuildProgress(c,"arbitrary generated message",{groupAllowed:true}),false);
+    assert.equal(await sendBuildProgress({...c,isOwner:false},"testing",{groupAllowed:true}),false);
+    assert.equal(await sendBuildProgress(c,"testing",{groupAllowed:false}),false);
+    assert.equal(await sendBuildProgress({...c,sock:{sendMessage:()=>new Promise(()=>{})}},"testing",{groupAllowed:true,timeoutMs:5}),false);
+    assert.equal(calls.length,1);
+});
