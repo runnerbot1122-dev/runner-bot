@@ -144,3 +144,58 @@ test("automatic cases work in group console without confirmation and label AI co
         assert.match((await router.handle(ctx("\\ cat "+name))).text,/ctx.args/);
     }finally{await router.handle(ctx("7console close"));}
 });
+
+test("natural draft follow-ups use scoped saved source and run previews without confirmations",async()=>{
+    const {parseNaturalDeveloper:parse}=require("../src/utils/aiNaturalDeveloper");
+    const {createHash}=require("node:crypto");
+    const changed=good.replace("await ctx.reply(ctx.args[0]);","await ctx.reply(ctx.args[0].toUpperCase());");
+    const events=[];
+    const router=createConsoleRouter({enabled:true,autoApplyDrafts:true,generateCode:async input=>({source:input.source?changed:good,summary:"Fixture"}),runDraft:async d=>{
+        events.push(d.language);
+        if(d.language==="command_test")return run(d);
+        assert.equal(d.language,"javascript_async");
+        assert.equal(d.hash,createHash("sha256").update(d.source).digest("hex"));
+        // Only execute the hardcoded trusted test fixture here; production uses the sandbox.
+        const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
+        const result=await new AsyncFunction(d.source)();
+        return {hash:d.hash,status:"passed",exitCode:0,output:result};
+    }});
+    const natural=async text=>router.handle(ctx(parse(text).command));
+    const other=text=>ctx(text,{sessionId:"unrelated"});
+    try{
+        await router.handle(ctx("7console shell on"));
+        assert.match((await natural("agora envie o código do comando criado")).text,/Ainda não há/);
+        const p=await router.handle(ctx("\\ ai build "+name+"\n"+JSON.stringify({task:"Echo",cases})));
+        assert.match(p.text,/Rascunho criado/);
+        const code=await natural("agora envie o código do comando criado");
+        assert.ok(code.text.includes(good));
+        assert.match(code.text,/\$buildfixture <argumentos>/);
+        const preview=await natural("Testa esse comando usando o número 15");
+        assert.match(preview.text,/\["15"\]/);
+        assert.match(preview.text,/Contexto simulado/);
+        const manual=await router.handle(ctx("$buildfixture hello"));
+        assert.match(manual.text,/\["hello"\]/);
+        const edit=await natural("Altera a resposta dele para letras maiúsculas");
+        assert.match(edit.text,/Rascunho atualizado/);
+        assert.match(edit.text,/Testes funcionais: não executados/);
+        assert.ok((await natural("Me envia o código atualizado")).text.includes(changed));
+        assert.match((await natural("Testa ele com hello")).text,/\["HELLO"\]/);
+        await router.handle(other("7console shell on"));
+        assert.match((await router.handle(other("\\ ai last-code"))).text,/Ainda não há/);
+        assert.match((await router.handle(other("$buildfixture hello"))).text,/não encontrado/);
+        await router.handle(ctx("7console shell off"));
+        await router.handle(ctx("7console shell on"));
+        assert.match((await natural("Manda o código completo")).text,/Ainda não há/);
+        assert.deepEqual(events,["command_test","javascript_async","javascript_async","javascript_async"]);
+    }finally{await router.handle(other("7console close"));await router.handle(ctx("7console close"));}
+});
+test("preview rejects invalid scope, integrity and argument limits",async()=>{
+    const {makePreview,previewDraft}=require("../src/utils/aiDraftPreview");
+    const {createHash}=require("node:crypto");
+    const entry={source:good,originalHash:null,currentHash:createHash("sha256").update(good).digest("hex")};
+    assert.throws(()=>makePreview({...entry,originalHash:"existing"},["1"]),/preview_invalid_source/);
+    assert.throws(()=>makePreview({...entry,currentHash:"incorrect"},["1"]),/preview_invalid_source/);
+    assert.throws(()=>makePreview(entry,Array(9).fill("1")),/preview_invalid_args/);
+    assert.throws(()=>makePreview(entry,[1]),/preview_invalid_args/);
+    await assert.rejects(previewDraft(entry,["1"],async()=>({hash:"wrong",status:"passed",exitCode:0,output:"fake"})),/unconfirmed_result/);
+});
