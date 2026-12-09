@@ -171,16 +171,15 @@ test("natural draft follow-ups use scoped saved source and run previews without 
         assert.ok(code.text.includes(good));
         assert.match(code.text,/\$buildfixture <argumentos>/);
         const preview=await natural("Testa esse comando usando o número 15");
-        assert.match(preview.text,/\["15"\]/);
-        assert.match(preview.text,/Contexto simulado/);
+        assert.equal(preview.text,"15");
         const manual=await router.handle(ctx("$buildfixture hello"));
-        assert.match(manual.text,/\["hello"\]/);
+        assert.equal(manual.text,"hello");
         const edit=await natural("Altera a resposta dele para letras maiúsculas");
         assert.match(edit.text,/Rascunho atualizado/);
         assert.match(edit.text,/Testes funcionais: não executados/);
-        assert.match((await natural("Testa novamente")).text,/\["HELLO"\]/);
+        assert.equal((await natural("Testa novamente")).text,"HELLO");
         assert.ok((await natural("Me envia o código atualizado")).text.includes(changed));
-        assert.match((await natural("Testa ele com hello")).text,/\["HELLO"\]/);
+        assert.equal((await natural("Testa ele com hello")).text,"HELLO");
         await router.handle(other("7console shell on"));
         assert.match((await router.handle(other("\\ ai last-code"))).text,/Ainda não há/);
         assert.match((await router.handle(other("$buildfixture hello"))).text,/não encontrado/);
@@ -242,11 +241,10 @@ test("pasted command previews execute only in the worker, never save or invoke t
             await router.handle(make("7console shell on"));
             const input=make('$args ["15"]\n'+fixture);
             const r=await router.handle(input);
-            assert.match(r.text,/\["45"\]/);
-            assert.match(r.text,/código não salvo nem instalado/);
+            assert.equal(r.text,"45");
             assert.doesNotMatch(r.text,/confirmar/);
             assert.equal((await router.handle(input)).text,undefined);
-            assert.match((await router.handle(make("$"+fixture))).text,/\["0"\]/);
+            assert.equal((await router.handle(make("$"+fixture))).text,"0");
             assert.match((await router.handle(make('$args [15]\n'+fixture))).text,/Argumentos inválidos/);
             assert.match((await router.handle(make("$module.exports = ;"))).text,/Sintaxe inválida/);
             assert.match((await router.handle(make("\\ ls"))).text,/workspace vazio/);
@@ -264,4 +262,21 @@ test("pasted code cannot bypass the isolated runtime opt-in",async()=>{
         await router.handle(ctx("7console shell on"));
         assert.match((await router.handle(ctx("$"+good))).text,/Prévia isolada direta indisponível/);
     }finally{await router.handle(ctx("7console close"));}
+});
+
+test("command output is concise and unwraps only complete successful reply arrays",()=>{
+    const {formatPreviewOutput:format}=require("../src/utils/aiDraftPreview");
+    const ok=output=>({status:"passed",output,truncated:false});
+    assert.equal(format(ok('["45"]')),"45");
+    assert.equal(format(ok('["Funcionou!"]')),"Funcionou!");
+    assert.equal(format(ok('["primeira","segunda"]')),"primeira\nsegunda");
+    assert.equal(format(ok('["linha 1\\nlinha 2"]')),"linha 1\nlinha 2");
+    assert.equal(format(ok('["a\\u0000b"]')),"a\\u0000b");
+    assert.equal(format(ok("[]")),"(sem resposta)");
+    assert.match(format(ok('[""]')),/sem resposta/);
+    assert.match(format(ok('{"reply":"45"}')),/Não foi possível/);
+    assert.match(format(ok('[45]')),/Não foi possível/);
+    assert.match(format({...ok('["45"]'),truncated:true}),/limite/);
+    assert.equal(format({status:"failed",label:"Erro na execução do código",output:"private diagnostic",truncated:false}),"Erro na execução do código");
+    assert.equal(format({status:"timeout",label:"Limite de tempo excedido",output:"",truncated:false}),"Limite de tempo excedido");
 });
