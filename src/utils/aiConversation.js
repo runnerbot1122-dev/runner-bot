@@ -4,6 +4,7 @@ const { store, buildSystemPrompt } = require("./aiPersonality");
 const { getBotName } = require("./botNameStore");
 const { scopeFor, memory, TTL } = require("./aiMemory");
 
+const {withTyping}=require("./aiTypingPresence");
 const modes = new Map();
 function getMode(ctx) {
     const {key}=scopeFor(ctx), value=modes.get(key);
@@ -45,6 +46,7 @@ async function processContinuousMessage(ctx) {
     const {sock,message,chat,sender,text}=ctx;
     const active=getMode(ctx);
     if(!active||!String(text||"").trim())return false;
+    return withTyping(ctx,async()=>{
     try{
         const result=await askConversation({...ctx,provider:active.provider,text:String(text).trim(),fallback:["openrouter","nvidia"]});
         await replyNYX({sock,chat,message,sender},result.text,"bot");
@@ -57,5 +59,6 @@ async function processContinuousMessage(ctx) {
         await replyNYX({sock,chat,message,sender},messageText,"bot");
     }
     return true;
+    });
 }
 module.exports={askConversation,getMode,setMode,clearMode,clearHistory,getHistoryInfo,setPersistentMemory,processContinuousMessage,TTL};
