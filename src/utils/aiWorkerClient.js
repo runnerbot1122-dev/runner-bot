@@ -48,4 +48,16 @@ function configuredWorker(env=process.env){
     if(typeof env.BOT_DEV_WORKER_KEY!=="string"||!/^[a-f0-9]{64}$/.test(env.BOT_DEV_WORKER_KEY))throw Error("invalid_worker_key");
     return createWorkerClient({url:env.BOT_DEV_WORKER_URL,key:Buffer.from(env.BOT_DEV_WORKER_KEY,"hex")});
 }
-module.exports={createWorkerClient,configuredWorker};
+// Opt-in SDK backend. Preserve the existing HTTPS worker and fail closed on ambiguity.
+async function configuredWorkerAsync(env=process.env,{loadSDK=()=>import("railway"),nodeMajor=Number(process.versions.node.split(".")[0])}={}){
+    const provider=env.BOT_DEV_WORKER_PROVIDER;
+    if(provider===undefined||provider==="https")return configuredWorker(env);
+    if(provider!=="railway-sandbox"||env.BOT_DEV_WORKER_URL||env.BOT_DEV_WORKER_KEY)throw Error("invalid_worker_configuration");
+    if(!Number.isInteger(nodeMajor)||nodeMajor<22)throw Error("invalid_worker_configuration");
+    const token=env.BOT_DEV_SANDBOX_PROJECT_TOKEN,environmentId=env.BOT_DEV_SANDBOX_ENVIRONMENT_ID,checkpoint=env.BOT_DEV_SANDBOX_CHECKPOINT;
+    if(typeof token!=="string"||!token.trim()||token.length>4096||typeof environmentId!=="string"||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(environmentId)||typeof checkpoint!=="string"||!/^[a-z0-9][a-z0-9-]{0,63}$/.test(checkpoint))throw Error("invalid_worker_configuration");
+    const {Sandbox}=await loadSDK();
+    const {createRailwayWorker}=require("./aiRailwaySandboxFactory");
+    return createRailwayWorker({Sandbox,token,environmentId,checkpoint});
+}
+module.exports={createWorkerClient,configuredWorker,configuredWorkerAsync};
