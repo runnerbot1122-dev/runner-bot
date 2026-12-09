@@ -513,3 +513,72 @@ test("progress transport rejects unauthorized origins and arbitrary messages",as
     assert.equal(await sendBuildProgress({...c,sock:{sendMessage:()=>new Promise(()=>{})}},"testing",{groupAllowed:true,timeoutMs:5}),false);
     assert.equal(calls.length,1);
 });
+
+
+test("rapid authorized clicks queue FIFO with bounded capacity and duplicate suppression",async()=>{
+    let releaseFirst,startFirst;
+    const entered=new Promise(resolve=>{startFirst=resolve;});
+    const gate=new Promise(resolve=>{releaseFirst=resolve;});
+    let calls=0,concurrent=0,maxConcurrent=0;
+    const order=[];
+    const router=createConsoleRouter({enabled:true,autoActivate:true,autoApplyDrafts:true,livePreviewMenus:true,enableBridge:true,directGroupRuntime:true,directGroupDelivery:true,planCases:async()=>menuPlan,generateCode:async()=>({source:menuSource,summary:"Menu"}),runDraft:async d=>{
+        if(d.language==="command_test")return {hash:d.hash,status:"passed",exitCode:0,output:"fixture"};
+        calls++;
+        concurrent++;maxConcurrent=Math.max(maxConcurrent,concurrent);
+        try{
+            if(calls===2){startFirst();await gate;}
+            const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
+            const output=await new AsyncFunction(d.source)();
+            order.push(JSON.parse(output)[0]);
+            return {hash:d.hash,status:"passed",exitCode:0,output};
+        }finally{concurrent--;}
+    }});
+    try{
+        const built=await router.handle(ctx("\\ ai build "+name+"\n"+JSON.stringify({task:"Menu",autoCases:true})));
+        assert.match(built.text,/Rascunho criado/);
+        const menu=await router.handle(ctx("$buildfixture"));
+        const token=menu.messages[0].token;
+        const click=action=>ctx("",{previewMenuId:"draft_preview|"+token+"|"+action});
+        const first=click("info"),second=click("help"),third=click("info"),fourth=click("help");
+        const a=router.handle(first);
+        await entered;
+        const b=router.handle(second),c=router.handle(third),d=router.handle(fourth);
+        assert.equal((await router.handle(first)).text,undefined);
+        assert.equal((await router.handle(second)).text,undefined);
+        assert.match((await router.handle(click("invalid"))).text,/inválida/);
+        assert.match((await router.handle(click("info"))).text,/Fila de testes cheia/);
+        assert.match((await router.handle(ctx("$buildfixture"))).text,/Console ocupada/);
+        assert.equal(calls,2);
+        releaseFirst();
+        const results=await Promise.all([a,b,c,d]);
+        assert.deepEqual(results.map(r=>r.text),["Informações","Ajuda","Informações","Ajuda"]);
+        assert.deepEqual(order.slice(1),["Informações","Ajuda","Informações","Ajuda"]);
+        assert.equal(maxConcurrent,1);
+        assert.equal(calls,5);
+    }finally{releaseFirst();await router.handle(ctx("7console close"));}
+});
+test("queued click rechecks menu expiry at execution, not just enqueue",async()=>{
+    let clock=1000,releaseFirst,startFirst,calls=0;
+    const entered=new Promise(resolve=>{startFirst=resolve;});
+    const gate=new Promise(resolve=>{releaseFirst=resolve;});
+    const router=createConsoleRouter({enabled:true,autoActivate:true,autoApplyDrafts:true,livePreviewMenus:true,enableBridge:true,directGroupRuntime:true,directGroupDelivery:true,now:()=>clock,planCases:async()=>menuPlan,generateCode:async()=>({source:menuSource,summary:"Menu"}),runDraft:async d=>{
+        if(d.language==="command_test")return {hash:d.hash,status:"passed",exitCode:0,output:"fixture"};
+        if(++calls===2){startFirst();await gate;}
+        const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
+        return {hash:d.hash,status:"passed",exitCode:0,output:await new AsyncFunction(d.source)()};
+    }});
+    try{
+        await router.handle(ctx("\\ ai build "+name+"\n"+JSON.stringify({task:"Menu",autoCases:true})));
+        const menu=await router.handle(ctx("$buildfixture"));
+        const token=menu.messages[0].token;
+        const click=action=>ctx("",{previewMenuId:"draft_preview|"+token+"|"+action});
+        const a=router.handle(click("info"));
+        await entered;
+        const b=router.handle(click("help"));
+        clock+=120001;
+        releaseFirst();
+        assert.equal((await a).text,"Informações");
+        assert.match((await b).text,/expirado/);
+        assert.equal(calls,2);
+    }finally{releaseFirst();await router.handle(ctx("7console close"));}
+});
