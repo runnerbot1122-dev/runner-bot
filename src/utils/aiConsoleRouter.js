@@ -12,7 +12,7 @@ const {projectContext}=require("./aiProjectContext");
 const {analyzeDraft,formatArchitecture}=require("./aiArchitectureReview");
 const {diagnoseDraft,formatDiagnosis}=require("./aiBugDetection");
 const {testCommand,validateCases}=require("./aiCommandTest");
-const {previewDraft,validateArgs,isPastedCommand,parsePastedCommand}=require("./aiDraftPreview");
+const {previewDraft,validateArgs,isPastedCommand,parsePastedCommand,formatPreviewOutput}=require("./aiDraftPreview");
 const {checkSource}=require("./aiExecutionEngine");
 const {createPublicationPlanner,lookupBase,formatPlan}=require("./aiPublicationPlanner");
 const {createBranch}=require("./aiBranchManager");
@@ -124,7 +124,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
         try{r=await previewDraft(entry,args,runDraft);}catch(e){r=normalizeFailure(e);}
         if(r.status==="passed"||r.status==="failed")s.lastPreview={name,args:[...args]};
         // Process output is untrusted; a successful execution is not an assertion of correctness.
-        return reply(["Prévia: "+name.split("/").pop(),"Argumentos: "+JSON.stringify(args),r.label,"Saída não verificada:",r.output||"(sem saída)",...(r.truncated?["[Saída truncada]"]:[]),"Contexto simulado; nada enviado ao WhatsApp real."].join("\n"));
+        return reply(formatPreviewOutput(r));
     }
     function status(s){
         return "Developer Console\nJavaScript: "+(s?.js?"on":"off")+"\nPython: "+(s?.py?"on":"off")+"\nTerminal: "+(s?.shell?"on":"off")+"\nWhatsApp: "+(s?.wa?"on":"off")+"\nDeveloper Agent: "+(s?.agent?"ativo":typeof generateCode==="function"?"disponível (ative o terminal)":"indisponível")+"\nWorker: "+(typeof runDraft==="function"?"configurado":"indisponível")+"\nRascunhos isolados; resultados visíveis nesta conversa.";
@@ -344,7 +344,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                     executions.push(t);
                     let r;
                     try{r=await previewDraft(parsed.entry,parsed.args,runDraft);}catch(e){r=normalizeFailure(e);}
-                    return reply(["Prévia: código colado","Argumentos: "+JSON.stringify(parsed.args),r.label,"Saída não verificada:",r.output||"(sem saída)",...(r.truncated?["[Saída truncada]"]:[]),"Contexto simulado; código não salvo nem instalado. Nenhuma operação no WhatsApp real."].join("\n"));
+                    return reply(formatPreviewOutput(r));
                 }
                 if(req.kind==="draft_alias"){
                     const name="src/commands/member/"+req.name+".js";
