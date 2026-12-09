@@ -6,6 +6,7 @@ const {acceptanceConfig}=require("./aiPollAcceptanceRunner");
 const {installCandidateCodec,prepareOfflineCandidatePoll}=require("./aiPollCodecCandidate");
 const {createDevelopmentPollStore}=require("./aiPollDevelopmentStore");
 const {allowed}=require("./aiDeveloperInspector");
+const {allowedOwnerChat}=require("./aiOwnerChatAccess");
 const {validateAdvancedPoll}=require("./aiAdvancedPolls");
 const cases=Object.freeze({
     a:Object.freeze({name:"Teste A - expiração",values:Object.freeze(["Alfa","Beta"]),selectableCount:1}),
@@ -21,11 +22,22 @@ function readConfig(env,id){
     if(lid!==undefined&&(!/^[0-9]{5,20}@lid$/.test(lid)||typeof lid!=="string"))throw Error("invalid_canary_config");
     return Object.freeze({...accounts,phoneChat:accounts.chat,chat:lid??accounts.chat,sessionId:id});
 }
-function createCanary({baileys,config,enabled=()=>false,now=Date.now,timeoutMs=15000,direct=false}){
+function createCanary({baileys,config,enabled=()=>false,now=Date.now,timeoutMs=15000,direct=false,groupDelivery=false}){
     if(!config||typeof enabled!=="function"||!Number.isInteger(timeoutMs)||timeoutMs<50||timeoutMs>30000)throw Error("invalid_canary_config");
     const store=createDevelopmentPollStore({offline:true,baileys,chat:config.chat,allowLid:config.chat.endsWith("@lid"),sessionId:config.sessionId,now,maxEntries:3,ttlMs:600000});
     // Separate bounded memory for owner-console polls; no session or credential persistence.
     const consoleStore=createDevelopmentPollStore({offline:true,baileys,chat:config.chat,allowLid:config.chat.endsWith("@lid"),sessionId:config.sessionId,now,maxEntries:64,ttlMs:7*86400000});
+    const groupStores=new Map();
+    function groupStore(chat){
+        for(const [jid,s] of groupStores)if(s.size()===0)groupStores.delete(jid);
+        let s=groupStores.get(chat);
+        if(!s){
+            if(groupStores.size>=8)throw Error("group_store_full");
+            s=createDevelopmentPollStore({offline:true,baileys,chat,allowGroup:true,sessionId:config.sessionId,now,maxEntries:16,ttlMs:7*86400000});
+            groupStores.set(chat,s);
+        }
+        return s;
+    }
     let socket=null,open=false,disabled=false,pending=null,active=false,windowEnd=0,generation=0;
     const attempted=new Set();
     const normalize=id=>baileys.jidNormalizedUser(id||"");
@@ -39,8 +51,11 @@ function createCanary({baileys,config,enabled=()=>false,now=Date.now,timeoutMs=1
     function authorized(ctx){
         return enabled()===true&&allowed(ctx)&&ctx.sessionId===config.sessionId&&ctx.chat===config.chat&&ctx.sender===config.chat&&ctx.sock===socket&&open&&normalize(socket?.user?.id)===config.account;
     }
-    async function getMessage(key){return await store.getMessage(key,config.sessionId)||await consoleStore.getMessage(key,config.sessionId);}
-    function consoleAuthorized(ctx){return authorized(ctx)&&!disabled&&!active;}
+    async function getMessage(key){return await store.getMessage(key,config.sessionId)||await consoleStore.getMessage(key,config.sessionId)||await groupStores.get(key?.remoteJid)?.getMessage(key,config.sessionId);}
+    function consoleAuthorized(ctx){
+        const group=groupDelivery===true&&enabled()===true&&ctx?.isGroup===true&&allowedOwnerChat(ctx)&&ctx.sender===ctx.message.key.participant&&ctx.sessionId===config.sessionId&&ctx.sock===socket&&open&&normalize(socket?.user?.id)===config.account;
+        return (authorized(ctx)||group)&&!disabled&&!active;
+    }
     async function verifyConsolePoll(ctx,args){
         if(!consoleAuthorized(ctx))return {supported:false};
         const p=validateAdvancedPoll(args,{now});
@@ -51,21 +66,22 @@ function createCanary({baileys,config,enabled=()=>false,now=Date.now,timeoutMs=1
     }
     async function prepareConsoleDelivery(ctx,args){
         if(!consoleAuthorized(ctx))throw Error("forbidden");
-        const p=validateAdvancedPoll(args,{now}),mark=generation,bound=socket,deadline=now()+15000;
+        const p=validateAdvancedPoll(args,{now}),mark=generation,bound=socket,chat=ctx.chat,deadline=now()+15000;
         if(!["endDate","hideVoter","canAddOption"].some(k=>Object.hasOwn(p,k)))throw Error("not_advanced_poll");
         const prepared=await prepareOfflineCandidatePoll(p,{baileys,now});
         if(!consoleAuthorized(ctx)||generation!==mark||socket!==bound||now()>=deadline)throw Error("delivery_expired");
-        const m=baileys.generateWAMessageFromContent(config.chat,prepared.message,{userJid:bound.user.id});
-        if(m.key?.remoteJid!==config.chat||m.key.fromMe!==true||!Buffer.from(baileys.proto.Message.encode(m.message).finish()).equals(prepared.bytes))throw Error("message_changed");
+        const m=baileys.generateWAMessageFromContent(chat,prepared.message,{userJid:bound.user.id});
+        if(m.key?.remoteJid!==chat||m.key.fromMe!==true||!Buffer.from(baileys.proto.Message.encode(m.message).finish()).equals(prepared.bytes))throw Error("message_changed");
         let used=false;
         return async()=>{
-            if(used||!consoleAuthorized(ctx)||generation!==mark||socket!==bound||now()>=deadline)throw Error("delivery_expired");
+            if(used||!consoleAuthorized(ctx)||ctx.chat!==chat||generation!==mark||socket!==bound||now()>=deadline)throw Error("delivery_expired");
             used=true;
             validateAdvancedPoll(p,{now});
             active=true;
             try{
-                consoleStore.save(m.key,config.sessionId,prepared.bytes);
-                const observed=await bound.relayMessage(config.chat,m.message,{messageId:m.key.id,additionalNodes:[{tag:"meta",attrs:{polltype:"creation"}}]});
+                const targetStore=ctx.isGroup?groupStore(chat):consoleStore;
+                targetStore.save(m.key,config.sessionId,prepared.bytes);
+                const observed=await bound.relayMessage(chat,m.message,{messageId:m.key.id,additionalNodes:[{tag:"meta",attrs:{polltype:"creation"}}]});
                 return observed===m.key.id?{key:{...m.key}}:undefined;
             }finally{active=false;}
         };
@@ -129,7 +145,7 @@ function configureConnection({env=process.env,id,state,baileys}){
     if(!singleton){
         const restore=installCandidateCodec(baileys,{isolatedAcceptance:true});
         try{
-            const controller=createCanary({baileys,config,direct:true,enabled:()=>{try{return JSON.stringify(readConfig(env,id))===fingerprint;}catch{return false;}}});
+            const controller=createCanary({baileys,config,direct:true,groupDelivery:env.BOT_DEV_GROUP_RUNTIME==="true",enabled:()=>{try{return JSON.stringify(readConfig(env,id))===fingerprint;}catch{return false;}}});
             singleton={fingerprint,controller};
         }catch(e){restore();throw e;}
     }
