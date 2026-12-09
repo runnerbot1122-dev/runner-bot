@@ -65,7 +65,7 @@ function requestKind(ctx){
     if(/^[$~\\](?:[ \t]|\r?\n)/.test(t))return {kind:"runtime"};
     return null;
 }
-function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateRuntime=false,directPrivateDelivery=false,directGroupRuntime=false,directGroupDelivery=false,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode,autoApplyDrafts=false,probeProvider=inspectProvider,lookupPublicationBase,writePublicationBranch,writePublicationCommit,writePublicationPR,queryPublicationCI,queryPublicationRecovery,diagnosticRegistry,selectDiagnosticTools,verifyPoll=verifyAdvancedPoll,preparePollDelivery}={}){
+function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateRuntime=false,directPrivateDelivery=false,directGroupRuntime=false,directGroupDelivery=false,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode,autoApplyDrafts=false,planCases,probeProvider=inspectProvider,lookupPublicationBase,writePublicationBranch,writePublicationCommit,writePublicationPR,queryPublicationCI,queryPublicationRecovery,diagnosticRegistry,selectDiagnosticTools,verifyPoll=verifyAdvancedPoll,preparePollDelivery}={}){
     const sessions=new Map(),seen=new Map();
     const executions=[]; // Global rolling cost guard; closing a session does not reset it.
     const bridge=createBridge({enabled:enableBridge,now,sendTimeoutMs,verifyPoll,preparePollDelivery,directPrivateDelivery,directGroupDelivery});
@@ -96,7 +96,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
     }
     function draftResult(p){
         const lines=["Rascunho "+(["new","build"].includes(p.mode)?"criado":"atualizado")+": "+p.name,"Sintaxe: aprovada"];
-        if(p.functional)lines.push("Testes funcionais: "+p.functional.afterStatus+" ("+p.functional.caseCount+" casos)",...(p.functional.attempts?["Tentativas: "+p.functional.attempts]:[]),"Testes em contexto simulado.");
+        if(p.functional)lines.push("Testes funcionais: "+p.functional.afterStatus+" ("+p.functional.caseCount+" casos)",...(p.functional.casesSource==="ai"?["Casos planejados pela IA a partir do pedido; cobertura parcial."]:p.functional.casesSource==="owner"?["Casos informados pelo dono."]:[]),...(p.functional.attempts?["Tentativas: "+p.functional.attempts]:[]),"Testes em contexto simulado.");
         else lines.push("Testes funcionais: não executados.");
         lines.push("Análise estática: "+(p.architecture.status==="no_obvious_findings"&&p.diagnosis.status==="no_obvious_findings"?"sem alertas reconhecidos":"há alertas; consulte o diagnóstico."),"Salvo no ambiente isolado. Nenhuma alteração na produção.");
         return reply(lines.join("\n"));
@@ -168,7 +168,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                     if(action==="on"&&runtime==="shell"&&!s.manager){
                         s.manager=await createFileManager(ctx);
                         s.terminal=createShellConsole(ctx,{manager:s.manager});
-                        if(typeof generateCode==="function")s.agent=createDraftAgent(ctx,{manager:s.manager,generate:generateCode,now,runDraft,autoApplyDrafts});
+                        if(typeof generateCode==="function")s.agent=createDraftAgent(ctx,{manager:s.manager,generate:generateCode,now,runDraft,autoApplyDrafts,planCases});
                         if(!ctx.isGroup&&typeof lookupPublicationBase==="function")s.publication=createPublicationPlanner(ctx,{manager:s.manager,lookup:lookupPublicationBase,now,createBranch:writePublicationBranch,writeCommit:writePublicationCommit,openPullRequest:writePublicationPR,runDraft});
                         if(!ctx.isGroup&&diagnosticRegistry)s.diagnostic=createDiagnosticPlanner(ctx,{registry:diagnosticRegistry,now,selectTools:selectDiagnosticTools});
                     }
@@ -319,11 +319,11 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                         try{
                             if(Buffer.byteLength(build[2])>8192)throw Error("invalid_spec");
                             spec=JSON.parse(build[2]);
-                            if(!spec||Object.getPrototypeOf(spec)!==Object.prototype||Object.keys(spec).length!==2||typeof spec.task!=="string"||!spec.task.trim()||Buffer.byteLength(spec.task)>3000||!Object.hasOwn(spec,"cases"))throw Error("invalid_spec");
-                            cases=validateCases(spec.cases);
+                            if(!spec||Object.getPrototypeOf(spec)!==Object.prototype||Object.keys(spec).length!==2||typeof spec.task!=="string"||!spec.task.trim()||Buffer.byteLength(spec.task)>3000||!(Object.hasOwn(spec,"cases")||spec.autoCases===true))throw Error("invalid_spec");
+                            if(Object.hasOwn(spec,"cases"))cases=validateCases(spec.cases);
                         }catch{return reply("Especificação inválida. Informe JSON com task e cases.");}
                         try{
-                            const p=await s.agent.propose(ctx,{mode:"build",name:build[1],task:spec.task,cases});
+                            const p=await s.agent.propose(ctx,{mode:"build",name:build[1],task:spec.task,cases,autoCases:spec.autoCases===true});
                             if(p.applied===true)return draftResult(p);
                             return reply("Comando preparado: "+p.name+"\nSintaxe: aprovada\nAnálise estática: sem alertas reconhecidos\nTeste funcional: "+p.functional.afterStatus+"\nCasos solicitados: "+p.functional.caseCount+"\nTentativas: "+p.functional.attempts+"\nSHA-256: "+p.hash+"\nContexto simulado; não valida WhatsApp real.\nRevise: \\ ai review "+p.id+" 1\nConfirme em até 120s: confirmar alteracao "+p.id+"\nOu: cancelar alteracao "+p.id);
                         }catch(e){
@@ -504,6 +504,8 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                     provider_incomplete:"A Gemini não concluiu a geração.",
                     provider_output_limit:"A geração excedeu o limite de saída.",
                     invalid_generation:"A resposta da IA não contém o código e resumo esperados.",
+                    test_plan_invalid:"Não consegui elaborar casos distintos e válidos. Nenhum código foi salvo.",
+                    test_plan_unsupported:"A tarefa não define respostas textuais determinísticas suficientes para testes automáticos. Descreva as entradas e saídas esperadas ou use rascunho sem testes.",
                     build_syntax_failed:"As duas tentativas terminaram sem sintaxe válida.",
                     build_contract_failed:"As tentativas não atenderam ao contrato do comando.",
                     build_review_failed:"A análise estática exigiu revisão do código gerado.",
