@@ -6,6 +6,24 @@ function validateArgs(args){
     if(!Array.isArray(args)||args.length>8||args.some(a=>typeof a!=="string"||Buffer.byteLength(a)>100||a.includes("\0")||Buffer.from(a,"utf8").toString("utf8")!==a))throw Error("preview_invalid_args");
     return [...args];
 }
+// A compact module export is a command preview, not the live WhatsApp bridge.
+// An explicit args header also permits declarations before module.exports.
+function isPastedCommand(text){
+    return typeof text==="string"&&(/^\$[ \t]*(?:\r?\n[ \t]*)?(?:(?:"use strict"|'use strict');?\s*)?module\s*\.\s*exports\s*=(?!=)/u.test(text)||/^\$[ \t]*args(?:[ \t]|\r?\n|$)/u.test(text));
+}
+function parsePastedCommand(text){
+    if(!isPastedCommand(text))return null;
+    if(Buffer.byteLength(text)>12000||text.includes("\0"))throw Error("preview_invalid_source");
+    let source=text.slice(1).trimStart(),args=[];
+    if(/^args(?:[ \t]|\r?\n|$)/u.test(source)){
+        const m=/^args[ \t]+([^\r\n]+)\r?\n([\s\S]+)$/u.exec(source);
+        if(!m)throw Error("preview_invalid_args");
+        try{args=validateArgs(JSON.parse(m[1]));}catch{throw Error("preview_invalid_args");}
+        source=m[2];
+    }
+    if(!source.trim()||Buffer.byteLength(source)>8192||Buffer.from(source,"utf8").toString("utf8")!==source)throw Error("preview_invalid_source");
+    return {entry:{source,originalHash:null,currentHash:hash(source)},args};
+}
 function makePreview(entry,args){
     args=validateArgs(args);
     if(!entry||entry.originalHash!==null||typeof entry.source!=="string"||!entry.source.trim()||Buffer.byteLength(entry.source)>8192||hash(entry.source)!==entry.currentHash)throw Error("preview_invalid_source");
@@ -32,4 +50,4 @@ async function previewDraft(entry,args,runDraft){
     const r=normalizeResult(raw);
     return {...r,output:compactDraftOutput(r,request.language)};
 }
-module.exports={makePreview,previewDraft,validateArgs};
+module.exports={makePreview,previewDraft,validateArgs,isPastedCommand,parsePastedCommand};
