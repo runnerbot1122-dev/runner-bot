@@ -13,11 +13,11 @@ test("arbitrary code never reaches trusted socket dispatcher",()=>{
     for(const s of ["console.log(42)","await sock.sendMessage(m.chat,{text:'ok'}); console.log(1)","await sock['sendMessage'](m.chat,{text:'ok'})","await other.sendMessage(m.chat,{text:'ok'})"])assert.equal(parseSendSyntax(s),null);
     for(const s of ["await sock.sendMessage('other',{text:'ok'})","await sock.sendMessage(m.chat,{text:process.env.KEY})","await sock.sendMessage(m.chat,{...payload})","await sock.sendMessage(m.chat,{text:'one',text:'two'})","await sock.sendMessage(m.chat,{text:'ok',__proto__:{}})","await sock.sendMessage(m.chat,{poll:{endDate:new Date(Date.now()+900000000)}})"])assert.throws(()=>parseSendSyntax(s),/invalid_send_syntax/);
 });
-function fixture(supported=true){
+function fixture(supported=true,clock=now){
     let seq=0;const calls=[],runs=[],chat="12345678901@lid";
     const sock={sendMessage:async(...a)=>{calls.push(a);return {key:{id:"sent",remoteJid:chat}};}};
     const ctx=(text)=>({text,chat,sender:chat,isOwner:true,isGroup:false,sessionId:"s",prefix:"7",message:{key:{id:String(++seq),remoteJid:chat,fromMe:false}},sock});
-    const r=createConsoleRouter({enabled:true,directPrivateRuntime:true,enableBridge:true,now,verifyPoll:async()=>({supported}),runDraft:async d=>{runs.push(d);return {status:"passed",exitCode:0,output:"42"};}});
+    const r=createConsoleRouter({enabled:true,directPrivateRuntime:true,enableBridge:true,now:clock,verifyPoll:async()=>({supported}),runDraft:async d=>{runs.push(d);return {status:"passed",exitCode:0,output:"42"};}});
     return {r,ctx,calls,runs,chat};
 }
 test("recognized send requires bridge enabled and distinct preview confirmation",async()=>{
@@ -49,4 +49,26 @@ test("successful single-draft TAP display is compact but diagnostics are preserv
     assert.equal(compactDraftOutput(r,"python"),output);
     assert.equal(compactDraftOutput({...r,output:"42"},"javascript_async"),"42");
     assert.equal(compactDraftOutput({...r,output:output.replace("# fail 0","# fail 1")},"javascript_async"),output.replace("# fail 0","# fail 1"));
+});
+
+test("text followed by poll reports cooldown, then prepares and submits native poll after expiry",async()=>{
+    let t=now();
+    const {r,ctx,calls,runs,chat}=fixture(true,()=>t);
+    await r.handle(ctx("7console js on"));
+    await r.handle(ctx("7console wa on"));
+    const text="$const msg = await sock.sendMessage(m.chat,{text:'Teste'})";
+    const poll="$const pollMsg = await sock.sendMessage(m.chat,{poll:{name:'Qual versão você prefere?',values:['Stable','Beta'],selectableCount:1}})";
+    const p=await r.handle(ctx(text));
+    assert.match((await r.handle(ctx(poll))).text,/envio pendente/);
+    const id=/confirmar envio ([a-f0-9]{32})/.exec(p.text)[1];
+    assert.match((await r.handle(ctx("confirmar envio "+id))).text,/Envio submetido/);
+    assert.match((await r.handle(ctx(poll))).text,/Intervalo entre envios/);
+    t+=60001;
+    const q=await r.handle(ctx(poll));
+    assert.match(q.text,/Qual versão você prefere/);
+    const qid=/confirmar envio ([a-f0-9]{32})/.exec(q.text)[1];
+    assert.equal(calls.length,1);
+    assert.match((await r.handle(ctx("confirmar envio "+qid))).text,/Envio submetido/);
+    assert.deepEqual(calls[1],[chat,{poll:{name:"Qual versão você prefere?",values:["Stable","Beta"],selectableCount:1}}]);
+    assert.equal(runs.length,0);
 });
