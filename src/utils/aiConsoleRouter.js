@@ -98,6 +98,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
         return reply(r.status==="submitted"?"Envio submetido ao WhatsApp.":r.status==="duplicate"?"Envio duplicado ignorado.":r.status==="unsupported"?"A biblioteca não preservou as configurações solicitadas. Nenhuma enquete enviada.":r.status==="not_sent"?"Validação ou prazo de envio falhou. Nenhuma mensagem enviada.":"Não foi possível confirmar o envio. Não será repetido automaticamente.");
     }
     function draftResult(s,p){
+        if(s.latestDraft!==p.name)s.lastPreview=null;
         s.latestDraft=p.name;
         const lines=["Rascunho "+(["new","build"].includes(p.mode)?"criado":"atualizado")+": "+p.name,"Sintaxe: aprovada"];
         if(p.functional)lines.push("Testes funcionais: "+p.functional.afterStatus+" ("+p.functional.caseCount+" casos)",...(p.functional.casesSource==="ai"?["Casos planejados pela IA a partir do pedido; cobertura parcial."]:p.functional.casesSource==="owner"?["Casos informados pelo dono."]:[]),...(p.functional.attempts?["Tentativas: "+p.functional.attempts]:[]),"Testes em contexto simulado.");
@@ -119,6 +120,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
         executions.push(t);
         let r;
         try{r=await previewDraft(entry,args,runDraft);}catch(e){r=normalizeFailure(e);}
+        if(r.status==="passed"||r.status==="failed")s.lastPreview={name,args:[...args]};
         // Process output is untrusted; a successful execution is not an assertion of correctness.
         return reply(["Prévia: "+name.split("/").pop(),"Argumentos: "+JSON.stringify(args),r.label,"Saída não verificada:",r.output||"(sem saída)",...(r.truncated?["[Saída truncada]"]:[]),"Contexto simulado; nada enviado ao WhatsApp real."].join("\n"));
     }
@@ -162,7 +164,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                         "\\ ai test <rascunho> + JSON de casos",
                         "\\ ai fix-test <rascunho> + JSON de casos",
                         "\\ ai review <id> <página>",
-                        "\\ ai last-code | last-run | last-diagnose | last-fix | last-edit — último rascunho",
+                        "\\ ai last-code | last-run | last-rerun | last-diagnose | last-fix | last-edit — último rascunho",
                         "$nome argumentos — prévia isolada de um rascunho",
                         "\\ git plan <rascunho> | git plan-review <id> | git plan-cancel <id> (privado)",
                         "\\ git branch-status — último resultado da criação (privado)",
@@ -200,7 +202,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                         s.console.cancel(ctx,s.pending.id);s.pending=null;
                     }
                     if(action==="off"&&runtime==="shell"&&s.manager){
-                        await s.manager.close();s.manager=null;s.terminal=null;s.agent=null;s.publication=null;s.diagnostic=null;s.latestDraft=null;
+                        await s.manager.close();s.manager=null;s.terminal=null;s.agent=null;s.publication=null;s.diagnostic=null;s.latestDraft=null;s.lastPreview=null;
                     }
                     if(action==="off"&&runtime==="wa"&&s.delivery){bridge.cancel(ctx,s.delivery.id);s.delivery=null;s.deliveryContext=null;}
                     s[runtime]=action==="on";s.expiresAt=now()+TTL;
@@ -214,6 +216,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                     if(!s.shell||!s.agent)return reply("Agente de código indisponível.");
                     if(req.kind==="change_cancelar")return reply(s.agent.cancel(ctx,req.id)?"Alteração cancelada.":"Proposta inexistente.");
                     const r=await s.agent.confirm(ctx,req.id);
+                    if(s.latestDraft!==r.name)s.lastPreview=null;
                     s.latestDraft=r.name;
                     return reply("Rascunho atualizado: "+r.name+"\nSHA-256: "+r.hash+"\nNenhuma alteração na produção.");
                 }
@@ -331,7 +334,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                 }
                 if(/^\\[ \t]+ai(?:[ \t]|$)/.test(ctx.text)){
                     if(!s.shell||!s.agent)return reply("Ative o terminal e configure o agente de código. Consulte "+ctx.prefix+"console help.");
-                    const last=/^\\[ \t]+ai[ \t]+last-(code|run|diagnose|fix|edit)(?:\r?\n([\s\S]+))?$/.exec(ctx.text);
+                    const last=/^\\[ \t]+ai[ \t]+last-(code|run|rerun|diagnose|fix|edit)(?:\r?\n([\s\S]+))?$/.exec(ctx.text);
                     if(last){
                         if(!s.latestDraft)return reply("Ainda não há rascunho salvo nesta sessão.");
                         const entry=await s.manager.read(s.latestDraft);
@@ -345,6 +348,10 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                             let args;
                             try{args=validateArgs(JSON.parse(last[2]));}catch{return reply("Argumentos inválidos.");}
                             return runPreview(s,entry.name,args);
+                        }
+                        if(action==="rerun"&&!last[2]){
+                            if(s.lastPreview?.name!==entry.name)return reply("Ainda não há uma prévia anterior deste comando. Informe os argumentos primeiro.");
+                            return runPreview(s,entry.name,s.lastPreview.args);
                         }
                         if(action==="diagnose"&&!last[2]){
                             const r=await diagnoseDraft(entry.name,entry.source);
@@ -508,7 +515,8 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                         const [,op,name,hash,source]=match;
                         if((op==="edit")!==Boolean(hash))return reply("Rascunho inválido.");
                         const r=op==="new"?await s.manager.create(name,source):await s.manager.edit(name,hash,source);
-                        s.latestDraft=r.name;
+                        if(s.latestDraft!==r.name)s.lastPreview=null;
+                    s.latestDraft=r.name;
                         return reply("Rascunho salvo: "+r.name+"\nSHA-256: "+r.currentHash+"\nSem alteração na produção.");
                     }
                     const r=await s.terminal.execute(ctx);
