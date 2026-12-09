@@ -26,10 +26,11 @@ function projectContext(){
                 isAdmin:"trusted boolean; never modify",
                 reply:"await ctx.reply(text)",
                 replyNYX:"await ctx.replyNYX(text, 'bot' or 'user')",
-                react:"await ctx.react(emoji)"
+                react:"await ctx.react(emoji)",
+                replyMenu:"await ctx.replyMenu({text: string, buttons: [{id: string, label: string}]}); 1–3 quick replies, unique lowercase ids [a-z][a-z0-9_-]{0,39}; each click re-enters the same command with ctx.args[0] equal to id. No arbitrary command targets. Simulation only validates the emitted payload and action branch, not delivery."
             },
             argumentNote:"The normal command runner converts first-argument on/off aliases to 1/0 for most commands.",
-            usage:"Use ctx.prefix instead of a hardcoded prefix. Validate arguments, await replies, and handle expected errors.",
+            usage:"Use ctx.prefix instead of a hardcoded prefix. Validate arguments, await replies, and handle expected errors. For an interactive menu use replyMenu and handle each action in ctx.args[0]; do not invent native-flow helpers.",
             example:"module.exports = { name: 'exemplo', description: 'Mostra uma mensagem', execute: async (ctx) => { await ctx.reply('Exemplo'); } };"
         },
         boundaries:["Generate only the requested draft. Use reviewed context methods for replies. Do not invent helper imports or modify trusted identity, permissions, loader or configuration.","No direct socket, network calls, file access, new dependencies or administrative actions in this initial draft workflow.","No loaded command inventory, private source, session data, secrets or deployment information is included. Check alias collisions and functionality before publishing."],
