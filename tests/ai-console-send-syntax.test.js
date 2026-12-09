@@ -38,3 +38,15 @@ test("unsupported advanced fields never create a send proposal",async()=>{
     assert.match((await r.handle(ctx("$"+source))).text,/Nenhuma enquete será enviada/);
     assert.equal(calls.length,0);assert.equal(runs.length,0);
 });
+
+test("successful single-draft TAP display is compact but diagnostics are preserved",()=>{
+    const {compactDraftOutput}=require("../src/utils/aiConsoleResult");
+    const output=["TAP version 13","# 42","# hello","# Subtest: async console draft","ok 1 - async console draft","  ---","  duration_ms: 3","  ...","1..1","# tests 1","# suites 0","# pass 1","# fail 0","# duration_ms 200",""].join("\n");
+    const r={status:"passed",output,truncated:false};
+    assert.equal(compactDraftOutput(r,"javascript_async"),"42\nhello");
+    assert.equal(compactDraftOutput({...r,status:"failed"},"javascript_async"),output);
+    assert.equal(compactDraftOutput({...r,truncated:true},"javascript_async"),output);
+    assert.equal(compactDraftOutput(r,"python"),output);
+    assert.equal(compactDraftOutput({...r,output:"42"},"javascript_async"),"42");
+    assert.equal(compactDraftOutput({...r,output:output.replace("# fail 0","# fail 1")},"javascript_async"),output.replace("# fail 0","# fail 1"));
+});
