@@ -117,3 +117,41 @@ test("direct synthetic canaries submit only from the exact authorized private co
         assert.equal(f.sends.length,3);
     }finally{restore();}
 });
+
+test("advanced console delivery preserves all three extensions and uses native metadata",async()=>{
+    const restore=installCandidateCodec(baileys,{offline:true});
+    try{
+        const f=setup({direct:true});
+        const {createConsoleRouter}=require("../src/utils/aiConsoleRouter");
+        f.socket.sendMessage=async()=>{throw Error("advanced_poll_must_use_verified_relay");};
+        const router=createConsoleRouter({enabled:true,enableBridge:true,directPrivateRuntime:true,directPrivateDelivery:true,now:()=>start,runDraft:async()=>{throw Error("socket_syntax_must_not_execute");},verifyPoll:(p,{ctx})=>f.c.verifyConsolePoll(ctx,p),preparePollDelivery:(ctx,p)=>f.c.prepareConsoleDelivery(ctx,p)});
+        await router.handle(f.ctx("7console js on"));await router.handle(f.ctx("7console wa on"));
+        const command=f.ctx("$const pollMsg = await sock.sendMessage(m.chat,{poll:{name:'Combined test',values:['A','B'],selectableCount:1,endDate:new Date(Date.now()+300000),hideVoter:true,canAddOption:true}})");
+        assert.match((await router.handle(command)).text,/Envio submetido/);
+        assert.equal(f.sends.length,1);
+        assert.deepEqual(inspectOfflineExtensions(f.sends[0].bytes,64),{endTime:String(start+300000),hideParticipantName:true,allowAddOption:true});
+        assert.deepEqual(f.sends[0].opts.additionalNodes,[{tag:"meta",attrs:{polltype:"creation"}}]);
+        assert.deepEqual(await router.handle(command),{handled:true});
+        assert.equal(f.sends.length,1);
+    }finally{restore();}
+});
+test("advanced console preparation is one-use and revocable on reconnect or off",async()=>{
+    const restore=installCandidateCodec(baileys,{offline:true});
+    try{
+        const f=setup(),args={name:"Test",values:["A","B"],selectableCount:1,hideVoter:true};
+        assert.deepEqual(await f.c.verifyConsolePoll(f.ctx("test",{isOwner:false}),args),{supported:false});
+        await assert.rejects(f.c.prepareConsoleDelivery(f.ctx("test",{sessionId:"other"}),args),/forbidden/);
+        const p=await f.c.prepareConsoleDelivery(f.ctx("test"),args);
+        assert.equal(f.sends.length,0);
+        assert.ok((await p()).key.id);
+        await assert.rejects(p(),/delivery_expired/);
+        const q=await f.c.prepareConsoleDelivery(f.ctx("test"),args);
+        f.binding.close();f.c.bind(f.socket).open();
+        await assert.rejects(q(),/delivery_expired/);
+        const r=await f.c.prepareConsoleDelivery(f.ctx("test"),args);
+        await f.handle("7polltest off");
+        await assert.rejects(r(),/delivery_expired/);
+        assert.deepEqual(await f.c.verifyConsolePoll(f.ctx("test"),args),{supported:false});
+        assert.equal(f.sends.length,1);
+    }finally{restore();}
+});
