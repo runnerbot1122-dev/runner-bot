@@ -26,7 +26,7 @@ railway sandbox exec --id "$id" -- bash -c '
   for lang in javascript javascript_async python; do
     node -e '\''const fs=require("node:fs"),crypto=require("node:crypto"),language=process.argv[1];const source=language==="python"?"print(6*7)":language==="javascript_async"?"return await Promise.resolve(6*7);":"console.log(6*7)";fs.writeFileSync("request.json",JSON.stringify({language,source,hash:crypto.createHash("sha256").update(source).digest("hex")}));'\'' "$lang"
     result="$(AI_DEV_CONTAINER_RUNNER=1 node scripts/ai-sandbox-draft.js)"
-    printf "%s" "$result" | node -e '\''const assert=require("node:assert/strict"),fs=require("node:fs"),r=JSON.parse(fs.readFileSync(0,"utf8")),d=JSON.parse(fs.readFileSync("request.json","utf8"));assert.equal(r.hash,d.hash);assert.equal(r.result.status,"passed");assert.equal(r.result.exitCode,0);assert.match(r.result.output,/\\b42\\b/);console.log("PASS: "+d.language);'\''
+    printf "%s" "$result" | node -e '\''const assert=require("node:assert/strict"),fs=require("node:fs"),r=JSON.parse(fs.readFileSync(0,"utf8")),d=JSON.parse(fs.readFileSync("request.json","utf8"));assert.equal(r.hash,d.hash);assert.equal(r.result.status,"passed");assert.equal(r.result.exitCode,0);assert.ok(r.result.output.split(String.fromCharCode(10)).some(line=>line.trim()===(d.language==="python"?"42":"# 42")),"expected exact output line");console.log("PASS: "+d.language);'\''
   done
   echo "RESTORE_SMOKE_OK"
 ' smoke "${payloads[@]}"
