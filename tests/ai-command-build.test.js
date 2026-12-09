@@ -178,6 +178,7 @@ test("natural draft follow-ups use scoped saved source and run previews without 
         const edit=await natural("Altera a resposta dele para letras maiúsculas");
         assert.match(edit.text,/Rascunho atualizado/);
         assert.match(edit.text,/Testes funcionais: não executados/);
+        assert.match((await natural("Testa novamente")).text,/\["HELLO"\]/);
         assert.ok((await natural("Me envia o código atualizado")).text.includes(changed));
         assert.match((await natural("Testa ele com hello")).text,/\["HELLO"\]/);
         await router.handle(other("7console shell on"));
@@ -186,7 +187,7 @@ test("natural draft follow-ups use scoped saved source and run previews without 
         await router.handle(ctx("7console shell off"));
         await router.handle(ctx("7console shell on"));
         assert.match((await natural("Manda o código completo")).text,/Ainda não há/);
-        assert.deepEqual(events,["command_test","javascript_async","javascript_async","javascript_async"]);
+        assert.deepEqual(events,["command_test","javascript_async","javascript_async","javascript_async","javascript_async"]);
     }finally{await router.handle(other("7console close"));await router.handle(ctx("7console close"));}
 });
 test("preview rejects invalid scope, integrity and argument limits",async()=>{
