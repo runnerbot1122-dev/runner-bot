@@ -561,6 +561,13 @@ async function handler(sock, m, opcoes = {}) {
             }
         }
 
+        // A button action is treated exactly like a typed command; all normal permission checks still apply.
+        const draftMenuAction = require("../utils/aiDraftMenu").parseMenuAction(interactiveId);
+        if (draftMenuAction) {
+            texto = `${prefixoPrincipal}${draftMenuAction.command} ${draftMenuAction.action}`;
+            prefixoUsado = prefixoPrincipal;
+        }
+
         if (interactiveId && menusNativos.includes(interactiveId)) {
             texto = `${prefixoPrincipal}${interactiveId}`;
             prefixoUsado = prefixoPrincipal;
@@ -649,6 +656,7 @@ async function handler(sock, m, opcoes = {}) {
             isMaster: isMaster(remetente) || isMaster(identidade.jid) || isMaster(identidade.lid),
             isAdmin: permissoes.admin, isGroup: chat.endsWith("@g.us"),
             reply(conteudo) { return sendNYX.sendCommandReply(this, conteudo); },
+            replyMenu(menu) { return require("../utils/aiDraftMenu").sendDraftMenu(this, menu); },
             replyNYX(texto, modo = "user") { return replyNYX(this, texto, modo); },
             react(emoji) {
                 const valor = String(emoji || "").trim();
