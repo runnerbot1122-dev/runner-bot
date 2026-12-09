@@ -7,14 +7,20 @@ function parseMenuAction(id){
     const m=/^draft_menu\|([a-z][a-z0-9_-]{0,39})\|([a-z][a-z0-9_-]{0,39})$/.exec(id);
     return m?{command:m[1],action:m[2]}:null;
 }
-function menuContent(command,input){
+function parsePreviewAction(id){
+    if(typeof id!=="string"||id.length>100)return null;
+    const m=/^draft_preview\|([a-f0-9]{32})\|([a-z][a-z0-9_-]{0,39})$/.exec(id);
+    return m?{token:m[1],action:m[2]}:null;
+}
+function menuContent(command,input,{previewToken}={}){
+    if(previewToken!==undefined&&!/^[a-f0-9]{32}$/.test(previewToken))throw Error("invalid_menu_token");
     if(typeof command!=="string"||!NAME.test(command))throw Error("invalid_menu_command");
     const menu=validateMenu(input);
     return {viewOnceMessage:{message:{
         messageContextInfo:{deviceListMetadata:{},deviceListMetadataVersion:2},
         interactiveMessage:{
             body:{text:menu.text},
-            nativeFlowMessage:{buttons:menu.buttons.map(b=>({name:"quick_reply",buttonParamsJson:JSON.stringify({display_text:b.label,id:"draft_menu|"+command+"|"+b.id})})),messageParamsJson:"",messageVersion:1}
+            nativeFlowMessage:{buttons:menu.buttons.map(b=>({name:"quick_reply",buttonParamsJson:JSON.stringify({display_text:b.label,id:previewToken?"draft_preview|"+previewToken+"|"+b.id:"draft_menu|"+command+"|"+b.id})})),messageParamsJson:"",messageVersion:1}
         }
     }}};
 }
@@ -30,10 +36,10 @@ function verifyMenuWire(content,codec){
     }
     return decoded;
 }
-async function sendDraftMenu(ctx,input,{baileys}={}){
+async function sendDraftMenu(ctx,input,{baileys,previewToken}={}){
     const lib=baileys||require("@whiskeysockets/baileys");
     if(typeof ctx?.chat!=="string"||typeof ctx?.sock?.relayMessage!=="function"||typeof ctx.sock.user?.id!=="string"||typeof lib.generateWAMessageFromContent!=="function")throw Error("menu_runtime_unavailable");
-    const content=menuContent(ctx.command,input);
+    const content=menuContent(ctx.command,input,{previewToken});
     verifyMenuWire(content,lib.proto?.Message);
     const m=lib.generateWAMessageFromContent(ctx.chat,content,{userJid:ctx.sock.user.id});
     if(typeof m?.key?.id!=="string"||!m.message)throw Error("menu_runtime_unavailable");
@@ -41,4 +47,4 @@ async function sendDraftMenu(ctx,input,{baileys}={}){
     const additionalNodes=[{tag:"biz",attrs:{},content:[{tag:"interactive",attrs:{type:"native_flow",v:"1"},content:[{tag:"native_flow",attrs:{v:"9",name:"mixed"}}]}]}];
     await ctx.sock.relayMessage(ctx.chat,m.message,{messageId:m.key.id,additionalNodes});
 }
-module.exports={parseMenuAction,menuContent,verifyMenuWire,sendDraftMenu};
+module.exports={parseMenuAction,parsePreviewAction,menuContent,verifyMenuWire,sendDraftMenu};
