@@ -442,7 +442,12 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                 }
                 const p=s.console.propose(ctx);s.pending=p;
                 return reply("Rascunho "+p.language+" ("+p.bytes+" bytes)\nSHA-256: "+p.hash+"\nConfirme em até 60s: confirmar "+p.id+"\nA saída será visível nesta conversa.");
-            }catch{return reply("Não foi possível concluir a operação da console.");}
+            }catch(e){
+                if(e?.message==="busy_cooldown")return reply("Intervalo entre envios: aguarde 60 segundos após o último envio confirmado e tente novamente.");
+                if(e?.message==="busy_pending_delivery")return reply("Existe um envio pendente. Confirme ou cancele a prévia anterior, ou aguarde sua expiração.");
+                if(e?.message==="busy")return reply("Não foi possível concluir a operação: recurso ocupado. Tente novamente.");
+                return reply("Não foi possível concluir a operação da console.");
+            }
             finally{busy=false;}
         }
     });
