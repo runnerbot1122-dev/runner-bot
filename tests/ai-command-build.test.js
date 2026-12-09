@@ -200,3 +200,68 @@ test("preview rejects invalid scope, integrity and argument limits",async()=>{
     assert.throws(()=>makePreview(entry,[1]),/preview_invalid_args/);
     await assert.rejects(previewDraft(entry,["1"],async()=>({hash:"wrong",status:"passed",exitCode:0,output:"fake"})),/unconfirmed_result/);
 });
+
+test("pasted CommonJS commands parse explicit args or empty args without changing normal JavaScript",()=>{
+    const {isPastedCommand,parsePastedCommand}=require("../src/utils/aiDraftPreview");
+    const {requestKind}=require("../src/utils/aiConsoleRouter");
+    const {parseConsole}=require("../src/utils/aiDeveloperConsole");
+    for(const prefix of ["$","$ ","$\n"]){
+        const p=parsePastedCommand(prefix+good);
+        assert.deepEqual(p.args,[]);
+        assert.equal(p.entry.source,good);
+        assert.equal(requestKind(ctx(prefix+good)).kind,"pasted_command");
+    }
+    assert.equal(parsePastedCommand('$"use strict";\n'+good).entry.source,'"use strict";\n'+good);
+    assert.deepEqual(parsePastedCommand('$args ["hello world","15"]\n'+good).args,["hello world","15"]);
+    for(const invalid of ['$args nope\n'+good,'$args [15]\n'+good,'$args ["15"]','$args\n'+good]){
+        assert.equal(isPastedCommand(invalid),true);
+        assert.throws(()=>parsePastedCommand(invalid),/preview_invalid_args/);
+    }
+    assert.equal(requestKind(ctx("$buildfixture hello")).kind,"draft_alias");
+    assert.equal(requestKind(ctx("$console.log(15 * 3)")).kind,"runtime");
+    assert.equal(parseConsole("$console.log(15 * 3)").source,"console.log(15 * 3)");
+    assert.equal(isPastedCommand('$const x=1; console.log(x)'),false);
+});
+test("pasted command previews execute only in the worker, never save or invoke the live bridge",async()=>{
+    const {createHash}=require("node:crypto");
+    let runs=0,live=0;
+    const router=createConsoleRouter({enabled:true,directGroupRuntime:true,directPrivateRuntime:true,enableBridge:true,runDraft:async d=>{
+        runs++;
+        assert.equal(d.language,"javascript_async");
+        assert.equal(d.hash,createHash("sha256").update(d.source).digest("hex"));
+        // Trusted, hardcoded arithmetic fixture only. Production transfers source to a sandbox.
+        const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
+        const output=await new AsyncFunction(d.source)();
+        return {hash:d.hash,status:"passed",exitCode:0,output};
+    }});
+    const fixture='module.exports={name:"triplo",execute:async ctx=>{await ctx.reply(String(Number(ctx.args[0]||0)*3));}};';
+    const group=text=>ctx(text,{sock:{sendMessage:async()=>{live++;}}});
+    const pv=text=>ctx(text,{chat:sender,isGroup:false,message:{key:{id:String(++seq),remoteJid:sender,fromMe:false}},sock:{sendMessage:async()=>{live++;}}});
+    try{
+        for(const make of [group,pv]){
+            await router.handle(make("7console shell on"));
+            const input=make('$args ["15"]\n'+fixture);
+            const r=await router.handle(input);
+            assert.match(r.text,/\["45"\]/);
+            assert.match(r.text,/código não salvo nem instalado/);
+            assert.doesNotMatch(r.text,/confirmar/);
+            assert.equal((await router.handle(input)).text,undefined);
+            assert.match((await router.handle(make("$"+fixture))).text,/\["0"\]/);
+            assert.match((await router.handle(make('$args [15]\n'+fixture))).text,/Argumentos inválidos/);
+            assert.match((await router.handle(make("$module.exports = ;"))).text,/Sintaxe inválida/);
+            assert.match((await router.handle(make("\\ ls"))).text,/workspace vazio/);
+            assert.match((await router.handle(make("$triplo 15"))).text,/não encontrado/);
+            await router.handle(make("7console close"));
+        }
+        assert.equal((await router.handle({...group('$args ["15"]\n'+fixture),isOwner:false})).handled,false);
+        assert.equal(runs,4);
+        assert.equal(live,0);
+    }finally{await router.handle(group("7console close"));await router.handle(pv("7console close"));}
+});
+test("pasted code cannot bypass the isolated runtime opt-in",async()=>{
+    const router=createConsoleRouter({enabled:true,runDraft:async()=>{throw Error("must_not_run");}});
+    try{
+        await router.handle(ctx("7console shell on"));
+        assert.match((await router.handle(ctx("$"+good))).text,/Prévia isolada direta indisponível/);
+    }finally{await router.handle(ctx("7console close"));}
+});
