@@ -75,3 +75,40 @@ test("ordinary members retain public command help in groups",async()=>{
     await commandHelp({...ctx,isOwner:false,prefix:"7",reply:async text=>replies.push(text)},"ping",new Map([["ping",{category:"member",description:"Teste"}]]));
     assert.match(replies[0],/7ping/);
 });
+
+test("group owner can explicitly enable direct isolated JS, Python and native delivery without confirmation",async()=>{
+    const {createConsoleRouter}=require("../src/utils/aiConsoleRouter");
+    let clock=Date.parse("2026-12-09T18:00:00Z"),seq=0;
+    const calls=[],drafts=[];
+    const sock={sendMessage:async(jid,content)=>{calls.push([jid,content]);return {key:{id:"sent",remoteJid:jid}};}};
+    const r=createConsoleRouter({enabled:true,enableBridge:true,directGroupRuntime:true,directGroupDelivery:true,now:()=>clock,runDraft:async draft=>{drafts.push(draft);return {status:"passed",exitCode:0,output:"42"};}});
+    const make=(text,extra={})=>({...ctx,prefix:"7",sock,text,message:{key:{...ctx.message.key,id:"event-"+(++seq)}},...extra});
+    await r.handle(make("7console js on"));
+    await r.handle(make("7console py on"));
+    await r.handle(make("7console wa on"));
+    await r.handle(make("$ console.log(42)"));
+    await r.handle(make("~ print(42)"));
+    assert.equal(drafts.length,2);
+    assert.deepEqual(drafts.map(d=>d.language),["javascript","python"]);
+    const m=make("$const msg=await sock.sendMessage(m.chat,{text:'Group test'})");
+    assert.match((await r.handle(m)).text,/Envio submetido/);
+    assert.deepEqual(await r.handle(m),{handled:true});
+    assert.deepEqual(calls,[[chat,{text:"Group test"}]]);
+    assert.deepEqual(await r.handle(make("$ console.log(42)",{isOwner:false,isAdmin:true})),{handled:false});
+    const other="999@g.us";
+    assert.deepEqual(await r.handle(make("$ console.log(42)",{chat:other,message:{key:{...ctx.message.key,remoteJid:other,id:"other"}}})),{handled:false});
+    assert.equal(drafts.length,2);
+    clock+=60001;
+    assert.match((await r.handle(make("$const msg=await sock.sendMessage(m.chat,{poll:{name:'Teste',values:['A','B'],selectableCount:1}})"))).text,/Envio submetido/);
+    assert.equal(calls.length,2);
+    assert.equal(calls[1][0],chat);
+    await r.handle(make("7console close"));
+});
+test("group direct bridge rejects disabled opt-in, nonowners and mismatched participant",async()=>{
+    const request={operation:"send_text",arguments:{text:"test"}};
+    const sock={sendMessage:async()=>{throw Error("unexpected_send");}};
+    const off=createBridge({enabled:true}),on=createBridge({enabled:true,directGroupDelivery:true});
+    await assert.rejects(off.sendDirect({...ctx,sock},request),/direct_delivery_forbidden/);
+    await assert.rejects(on.sendDirect({...ctx,sock,isOwner:false},request),/forbidden/);
+    await assert.rejects(on.sendDirect({...ctx,sock,sender:"999@s.whatsapp.net",message:{key:{...ctx.message.key,participantAlt:"999@s.whatsapp.net"}}},request),/direct_delivery_forbidden/);
+});
