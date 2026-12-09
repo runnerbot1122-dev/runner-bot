@@ -3,6 +3,8 @@ const { settings,allow,createRouter }=require("./aiChatbot");
 const { getMode,askConversation }=require("./aiConversation");
 const { getBotName }=require("./botNameStore");
 const {withTyping}=require("./aiTypingPresence");
+const {createNaturalDeveloper}=require("./aiNaturalDeveloper");
+const naturalDeveloper=createNaturalDeveloper({enabled:()=>process.env.BOT_DEV_CONSOLE==="true"&&process.env.BOT_DEV_CODE_AGENT==="true"&&process.env.BOT_DEV_NATURAL_CODE==="true",groupEnabled:()=>process.env.BOT_DEV_GROUP_RUNTIME==="true",botName:getBotName,dispatch:ctx=>require("./aiConsoleRouter").processConsoleMessage(ctx)});
 const cache=new Map();
 async function stickerBytes(style){
     if(!cache.has(style)){
@@ -24,6 +26,7 @@ async function answer(ctx,provider){
 }
 async function answerWithPresence(ctx,provider){
     try{
+        if(await naturalDeveloper(ctx))return;
         const result=await askConversation({...ctx,provider,text:String(ctx.text).trim().slice(0,4000),fallback:["openrouter","nvidia"],agentContext:ctx});
         if(result.toolDelivered)return;
         // Natural messages retain ordinary typography and quote the actual user.
