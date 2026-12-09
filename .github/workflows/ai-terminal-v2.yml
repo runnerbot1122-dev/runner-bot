@@ -122,3 +122,36 @@ jobs:
           node --input-type=module -e 'import { Sandbox } from "railway"; import assert from "node:assert/strict"; for (const method of ["create","connect","checkpoints"]) assert.equal(typeof Sandbox[method],"function",method); for (const method of ["exec","destroy","checkpoint"]) assert.equal(typeof Sandbox.prototype[method],"function",method); console.log("SDK_EXPORTS_OK")'
       - name: Exercise worker contract on Node 24
         run: node --test tests/ai-sandbox-worker.test.js tests/ai-railway-sandbox-factory.test.js tests/ai-sandbox-worker-config.test.js
+
+  production-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build exact production image
+        shell: bash
+        run: |
+          set -euo pipefail
+          context="$(mktemp -d)"
+          trap 'rm -rf "$context"' EXIT
+          git archive HEAD | tar -x -C "$context"
+          docker build --tag "runner-production-ci:$GITHUB_SHA" "$context"
+      - name: Verify runtime and dependencies without network or credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="runner-production-ci:$GITHUB_SHA"
+          args=(--rm --network none --cap-drop ALL --security-opt no-new-privileges=true --pids-limit 128 --memory 768m --cpus 2)
+          docker run "${args[@]}" "$image" node -e 'require("node:assert/strict").equal(Number(process.versions.node.split(".")[0]),24);require("canvas").createCanvas(2,2);require("sharp");console.log("NATIVE_DEPENDENCIES_OK")'
+          docker run "${args[@]}" "$image" node --input-type=module -e 'import { Sandbox } from "railway"; import assert from "node:assert/strict"; assert.equal(typeof Sandbox.create,"function"); await import("@whiskeysockets/baileys"); console.log("PRODUCTION_IMPORTS_OK")'
+          docker run "${args[@]}" "$image" node --test tests/ai-sandbox-worker.test.js tests/ai-railway-sandbox-factory.test.js tests/ai-sandbox-worker-config.test.js
+          docker run "${args[@]}" "$image" ffmpeg -version
+          docker run "${args[@]}" "$image" python3 --version
+          docker run "${args[@]}" "$image" yt-dlp --version
+      - name: Remove production test image
+        if: always()
+        run: docker image rm "runner-production-ci:$GITHUB_SHA" || true
