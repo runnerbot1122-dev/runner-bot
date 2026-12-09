@@ -12,7 +12,8 @@ const {projectContext}=require("./aiProjectContext");
 const {analyzeDraft,formatArchitecture}=require("./aiArchitectureReview");
 const {diagnoseDraft,formatDiagnosis}=require("./aiBugDetection");
 const {testCommand,validateCases}=require("./aiCommandTest");
-const {previewDraft,validateArgs}=require("./aiDraftPreview");
+const {previewDraft,validateArgs,isPastedCommand,parsePastedCommand}=require("./aiDraftPreview");
+const {checkSource}=require("./aiExecutionEngine");
 const {createPublicationPlanner,lookupBase,formatPlan}=require("./aiPublicationPlanner");
 const {createBranch}=require("./aiBranchManager");
 const {writeCommit}=require("./aiCommitWriter");
@@ -62,6 +63,7 @@ function requestKind(ctx){
     if(delivery)return {kind:"delivery_"+delivery[1],id:delivery[2]};
     const conf=/^(confirmar|cancelar) ([a-f0-9]{32})$/.exec(t);
     if(conf)return {kind:conf[1],id:conf[2]};
+    if(isPastedCommand(t))return {kind:"pasted_command"};
     if(compactJavaScript(t))return {kind:"runtime",compact:true};
     const alias=/^\$([a-z][a-z0-9_-]{0,39})(?:[ \t]+([^\r\n]+))?$/.exec(t);
     if(alias)return {kind:"draft_alias",name:alias[1],args:alias[2]?alias[2].trim().split(/\s+/u):[]};
@@ -166,6 +168,8 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                         "\\ ai review <id> <página>",
                         "\\ ai last-code | last-run | last-rerun | last-diagnose | last-fix | last-edit — último rascunho",
                         "$nome argumentos — prévia isolada de um rascunho",
+                        "$module.exports = {...} — prévia de código colado sem argumentos",
+                        "$args [\"15\"] + nova linha + código completo — prévia com argumentos",
                         "\\ git plan <rascunho> | git plan-review <id> | git plan-cancel <id> (privado)",
                         "\\ git branch-status — último resultado da criação (privado)",
                         "\\ git ci [número do PR e SHA] — validação do commit (privado)",
@@ -327,6 +331,21 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                         throw e;
                     }
                 }
+                if(req.kind==="pasted_command"){
+                    if(!s.shell&&!s.js)return reply("Ative o terminal ou JavaScript da console.");
+                    if(!directRuntime(ctx)||typeof runDraft!=="function")return reply("Prévia isolada direta indisponível.");
+                    let parsed;
+                    try{parsed=parsePastedCommand(ctx.text);}catch(e){return reply(e?.message==="preview_invalid_args"?"Argumentos inválidos. Use $args [\"15\"] e, na linha seguinte, o código completo.":"Código inválido ou acima de 8 KiB.");}
+                    const syntax=await checkSource(parsed.entry.source);
+                    if(syntax.status!=="passed"||syntax.exitCode!==0)return reply(syntax.status==="failed"?"Sintaxe inválida. Nenhum código executado.":"Não consegui validar a sintaxe. Nenhum código executado.");
+                    const t=now();
+                    while(executions.length&&executions[0]<=t-TTL)executions.shift();
+                    if(executions.length>=10)return reply("Limite de 10 execuções isoladas por 10 minutos atingido.");
+                    executions.push(t);
+                    let r;
+                    try{r=await previewDraft(parsed.entry,parsed.args,runDraft);}catch(e){r=normalizeFailure(e);}
+                    return reply(["Prévia: código colado","Argumentos: "+JSON.stringify(parsed.args),r.label,"Saída não verificada:",r.output||"(sem saída)",...(r.truncated?["[Saída truncada]"]:[]),"Contexto simulado; código não salvo nem instalado. Nenhuma operação no WhatsApp real."].join("\n"));
+                }
                 if(req.kind==="draft_alias"){
                     const name="src/commands/member/"+req.name+".js";
                     if(!(await s.manager.list()).some(e=>e.name===name&&e.originalHash===null))return reply("Rascunho não encontrado nesta conversa.");
@@ -342,7 +361,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                         const action=last[1];
                         if(action==="code"&&!last[2]){
                             if(Buffer.byteLength(entry.source)>8192)return reply("Código acima do limite de envio desta função.");
-                            return reply("Aqui está o código completo do comando "+entry.name.split("/").pop()+":\n\n"+entry.source+"\n\nPara testar: $"+entry.name.split("/").pop().slice(0,-3)+" <argumentos>");
+                            return reply("Aqui está o código completo do comando "+entry.name.split("/").pop()+":\n\n"+entry.source+"\n\nPara testar: $"+entry.name.split("/").pop().slice(0,-3)+" <argumentos>\nOu cole o código com $module.exports ou $args [\"15\"] antes do código.");
                         }
                         if(action==="run"&&last[2]){
                             let args;
