@@ -2,6 +2,7 @@
 const { settings,allow,createRouter }=require("./aiChatbot");
 const { getMode,askConversation }=require("./aiConversation");
 const { getBotName }=require("./botNameStore");
+const {withTyping}=require("./aiTypingPresence");
 const cache=new Map();
 async function stickerBytes(style){
     if(!cache.has(style)){
@@ -19,6 +20,9 @@ async function sendSticker(ctx,style){
     await ctx.sock.sendMessage(ctx.chat,{sticker:await stickerBytes(style)},{quoted:ctx.message});
 }
 async function answer(ctx,provider){
+    return withTyping(ctx,()=>answerWithPresence(ctx,provider));
+}
+async function answerWithPresence(ctx,provider){
     try{
         const result=await askConversation({...ctx,provider,text:String(ctx.text).trim().slice(0,4000),fallback:["openrouter","nvidia"],agentContext:ctx});
         if(result.toolDelivered)return;
