@@ -330,3 +330,82 @@ test("automatic runtime activation never enables live WhatsApp or an unapproved 
         assert.equal(executed,0);
     }finally{await router.handle(pv("7console close"));}
 });
+
+
+test("unsupported automatic coverage saves syntax-checked draft without claiming functional success",async()=>{
+    const base=ctx(),manager=await createFileManager(base);let generated=0;
+    try{
+        const agent=createDraftAgent(base,{manager,autoApplyDrafts:true,planCases:async()=>{throw Error("test_plan_unsupported");},
+            generate:async input=>{generated++;assert.equal(input.functional.status,"unsupported");return {source:good,summary:"Draft only"};},
+            runDraft:async()=>{throw Error("must_not_run");}});
+        const p=await agent.propose(ctx(),{mode:"build",name,task:"External integration",autoCases:true});
+        assert.equal(p.applied,true);
+        assert.equal(p.validationNote,"unsupported_test_suite");
+        assert.equal(p.functional,undefined);
+        assert.equal((await manager.read(name)).source,good);
+        assert.equal(generated,1);
+    }finally{await manager.close();}
+});
+test("unsupported coverage is reported separately from successful functional tests",async()=>{
+    const router=createConsoleRouter({enabled:true,autoApplyDrafts:true,planCases:async()=>{throw Error("test_plan_unsupported");},generateCode:async()=>({source:good,summary:"Requires integration"}),runDraft:async()=>{throw Error("must_not_run");}});
+    try{
+        await router.handle(ctx("7console shell on"));
+        const r=await router.handle(ctx("\\ ai build "+name+"\n"+JSON.stringify({task:"External integration",autoCases:true})));
+        assert.match(r.text,/Rascunho criado/);
+        assert.match(r.text,/Testes funcionais: não executados/);
+        assert.match(r.text,/Cobertura indisponível/);
+        assert.doesNotMatch(r.text,/passed|confirmar alteracao/);
+    }finally{await router.handle(ctx("7console close"));}
+});
+const menuFixture={text:"Escolha uma opção",buttons:[{id:"info",label:"Informações"},{id:"help",label:"Ajuda"}]};
+const menuPlan=[{args:[],expectedMenu:menuFixture},{args:["info"],expected:"Informações"},{args:["help"],expected:"Ajuda"}];
+const menuSource='module.exports={name:"buildfixture",description:"Menu",execute:async ctx=>{if(ctx.args[0]==="info")return await ctx.reply("Informações");if(ctx.args[0]==="help")return await ctx.reply("Ajuda");await ctx.replyMenu('+JSON.stringify(menuFixture)+');}};';
+test("interactive planner generates structured menu and separate action expectations",async()=>{
+    const {generateCases}=require("../src/utils/aiDraftAgent");
+    const plan=await generateCases({task:"Crie menu com botões Informações e Ajuda",name},{env:{GEMINI_API_KEY:"fixture"},fetchImpl:async(url,opts)=>{
+        const body=JSON.parse(opts.body);
+        assert.ok(body.generationConfig.responseSchema.properties.cases.items.properties.expectedMenu);
+        return new Response(JSON.stringify({candidates:[{finishReason:"STOP",content:{parts:[{text:JSON.stringify({supported:true,cases:menuPlan})}]}}]}));
+    }});
+    assert.deepEqual(plan,menuPlan);
+});
+test("menu test cases require valid distinct action IDs and never accept text as a menu",async()=>{
+    const {validateCases,encodeTest,decodeTest}=require("../src/utils/aiCommandTest");
+    assert.deepEqual(decodeTest(encodeTest(menuSource,menuPlan).source),{source:menuSource,cases:menuPlan});
+    assert.throws(()=>validateCases([{args:[],expectedMenu:{text:"Menu",buttons:[{id:"x",label:"X"},{id:"x",label:"Y"}]}}]),/invalid_test_cases/);
+    assert.throws(()=>validateCases([{args:[],expected:"text",expectedMenu:menuFixture}]),/invalid_test_cases/);
+    assert.throws(()=>validateCases([{args:[],expectedMenu:{text:"Menu",buttons:[{id:"x|admin",label:"X"}]}}]),/invalid_test_cases/);
+});
+test("menu build preserves structured test plan and labels simulation coverage",async()=>{
+    const router=createConsoleRouter({enabled:true,autoApplyDrafts:true,planCases:async()=>menuPlan,generateCode:async input=>{
+        assert.deepEqual(input.functional.cases,menuPlan);return {source:menuSource,summary:"Menu"};
+    },runDraft:async d=>{
+        assert.deepEqual(decodeTest(d.source),{source:menuSource,cases:menuPlan});
+        return {hash:d.hash,status:"passed",exitCode:0,output:"fixture"};
+    }});
+    try{
+        await router.handle(ctx("7console shell on"));
+        const r=await router.handle(ctx("\\ ai build "+name+"\n"+JSON.stringify({task:"Crie menu com botões",autoCases:true})));
+        assert.match(r.text,/Rascunho criado/);
+        assert.match(r.text,/Testes funcionais: passed \(3 casos\)/);
+        assert.match(r.text,/entrega e cliques reais ainda não validados/);
+    }finally{await router.handle(ctx("7console close"));}
+});
+test("menu preview renders simulated buttons without claiming actual delivery",()=>{
+    const {formatPreviewOutput}=require("../src/utils/aiDraftPreview");
+    const text=formatPreviewOutput({status:"passed",truncated:false,output:JSON.stringify([{type:"menu",menu:menuFixture}])});
+    assert.equal(text,"[Menu simulado]\nEscolha uma opção\nInformações — info\nAjuda — help");
+});
+test("quick reply menu payload survives Baileys codec and routes actions to its own command",async()=>{
+    const lib=require("@whiskeysockets/baileys");
+    const {menuContent,verifyMenuWire,parseMenuAction,sendDraftMenu}=require("../src/utils/aiDraftMenu");
+    const content=menuContent("buildfixture",menuFixture);
+    const decoded=verifyMenuWire(content,lib.proto.Message);
+    const buttons=decoded.viewOnceMessage.message.interactiveMessage.nativeFlowMessage.buttons;
+    assert.deepEqual(buttons.map(b=>parseMenuAction(JSON.parse(b.buttonParamsJson).id)),[{command:"buildfixture",action:"info"},{command:"buildfixture",action:"help"}]);
+    assert.equal(parseMenuAction("draft_menu|buildfixture|help extra"),null);
+    assert.equal(parseMenuAction("draft_menu|../test|help"),null);
+    let relayed=0;
+    await sendDraftMenu({chat,sock:{user:{id:sender},relayMessage:async(to,message,options)=>{assert.equal(to,chat);assert.ok(options.messageId);verifyMenuWire(message,lib.proto.Message);relayed++;}},command:"buildfixture"},menuFixture,{baileys:lib});
+    assert.equal(relayed,1);
+});
