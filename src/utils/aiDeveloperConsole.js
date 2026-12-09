@@ -9,13 +9,17 @@ function scope(ctx){
 function compactJavaScript(text){
     return typeof text==="string"&&/^\$(?:(?:const|let|var|await|return|throw|if|for|while|async|function|class)\b|console\s*\.)/.test(text);
 }
+// Compact Python is intentionally limited to recognizable code rather than conversational "~word".
+function compactPython(text){
+    return typeof text==="string"&&/^~(?:(?:print|[a-zA-Z_]\w*)\s*\(|(?:import|from|def|class|for|while|if|try|with|raise|assert|async|pass|return|del|global|nonlocal)\b|[a-zA-Z_]\w*\s*(?:=|\+=|-=|\*=|\/=)|#)/u.test(text);
+}
 function parseConsole(text){
     if(typeof text!=="string")return null;
     const match=/^([$\u007e\\])(?:[ \t]+|\r?\n)([\s\S]*)$/.exec(text);
-    const compact=!match&&compactJavaScript(text);
-    if(!match&&!compact)return null;
-    const language=compact?"javascript_async":match[1]==="$"?"javascript":match[1]==="~"?"python":"shell";
-    const source=compact?text.slice(1):match[2];
+    const compact=!match&&compactJavaScript(text),python=!match&&compactPython(text);
+    if(!match&&!compact&&!python)return null;
+    const language=compact?"javascript_async":python?"python":match[1]==="$"?"javascript":match[1]==="~"?"python":"shell";
+    const source=compact||python?text.slice(1):match[2];
     if(!source.trim()||Buffer.byteLength(source)>MAX_BYTES||source.includes("\0")||Buffer.from(source,"utf8").toString("utf8")!==source)throw Error("invalid_source");
     return {language,source};
 }
@@ -55,4 +59,4 @@ function createConsole({now=Date.now,enablePython=false}={}){
         }
     });
 }
-module.exports={parseConsole,createConsole,compactJavaScript};
+module.exports={parseConsole,createConsole,compactJavaScript,compactPython};
