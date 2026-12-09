@@ -33,7 +33,7 @@ test("configuration is opt-in and restricted to one configured session and disti
     assert.throws(()=>readConfig({...env,BOT_DEV_POLL_TEST_RECIPIENT:account},sessionId),/invalid_test_accounts/);
     assert.equal(config.chat,chat);
 });
-test("owner-only exact commands, two synthetic polls, no submission before confirmation, no replay",async()=>{
+test("owner-only exact commands, three independent synthetic polls, no submission before confirmation, no replay",async()=>{
     const restore=installCandidateCodec(baileys,{offline:true});
     try{
         const f=setup();
@@ -44,13 +44,19 @@ test("owner-only exact commands, two synthetic polls, no submission before confi
         const a=confirmation(await f.handle("7polltest a"));
         assert.equal(f.sends.length,0);
         assert.match(await f.handle(a),/Envio submetido/);
-        assert.deepEqual(inspectOfflineExtensions(f.sends[0].bytes,64),{endTime:String(start+300000),hideParticipantName:false,allowAddOption:true});
+        assert.deepEqual(inspectOfflineExtensions(f.sends[0].bytes,64),{endTime:String(start+300000)});
         assert.match(await f.handle(a),/inválida/);
         assert.match(await f.handle("7polltest a"),/já foi tentado/);
         const b=confirmation(await f.handle("7polltest b"));
         assert.match(await f.handle(b),/Envio submetido/);
-        assert.deepEqual(inspectOfflineExtensions(f.sends[1].bytes,49),{endTime:String(start+300000),hideParticipantName:true,allowAddOption:false});
-        assert.equal(f.sends.length,2);
+        assert.deepEqual(inspectOfflineExtensions(f.sends[1].bytes,64),{hideParticipantName:true});
+        const c=confirmation(await f.handle("7polltest c"));
+        assert.match(await f.handle(c),/Envio submetido/);
+        assert.deepEqual(inspectOfflineExtensions(f.sends[2].bytes,64),{allowAddOption:true});
+        assert.match(await f.handle("7polltest status"),/3\/3/);
+        assert.match(await f.handle("7polltest c"),/já foi tentado/);
+        assert.equal(f.sends.length,3);
+        for(const s of f.sends)assert.deepEqual(s.opts.additionalNodes,[{tag:"meta",attrs:{polltype:"creation"}}]);
         assert.ok(f.sends.every(s=>s.jid===chat));
     }finally{restore();}
 });
