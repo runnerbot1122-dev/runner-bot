@@ -28,33 +28,16 @@ function validate(request,{now=Date.now}={}){
     if(request.operation==="create_advanced_poll")return {operation:request.operation,content:{poll:validateAdvancedPoll(a,{now})}};
     throw Error("unsupported_operation");
 }
-// The trusted caller must display the exact preview and obtain a new explicit confirmation.
+// Explicit owner commands can opt into private direct delivery; other callers require a preview.
 // Never connect raw script stdout or arbitrary model calls directly to this dispatcher.
-function createBridge({enabled=false,now=Date.now,sendTimeoutMs=15000,verifyPoll=verifyAdvancedPoll,preparePollDelivery}={}){
+function createBridge({enabled=false,now=Date.now,sendTimeoutMs=15000,verifyPoll=verifyAdvancedPoll,preparePollDelivery,directPrivateDelivery=false}={}){
     if(!Number.isInteger(sendTimeoutMs)||sendTimeoutMs<50||sendTimeoutMs>30000)throw Error("invalid_timeout");
-    const pending=new Map(),recent=new Map();
+    const pending=new Map(),recent=new Map(),seenDirect=new Map();
     let active=false;
     function authorize(ctx){if(enabled!==true)throw Error("bridge_disabled");return scope(ctx);}
-    function prune(){const t=now();for(const m of [pending,recent])for(const [id,p] of m)if(p.expiresAt<=t)m.delete(id);}
-    return Object.freeze({
-        propose(ctx,request){
-            const owner=authorize(ctx);prune();
-            const approved=validate(request,{now});
-            if(recent.has(owner))throw Error("busy_cooldown");
-            if([...pending.values()].some(p=>p.owner===owner))throw Error("busy_pending_delivery");
-            if(active||pending.size>=MAX_PENDING||recent.size>=MAX_RECENT)throw Error("busy");
-            const id=crypto.randomBytes(16).toString("hex"),expiresAt=now()+TTL;
-            pending.set(id,{owner,origin:ctx.message.key.id,approved,expiresAt});
-            return {id,expiresAt,operation:approved.operation,preview:structuredClone(approved.content)};
-        },
-        async confirm(ctx,id){
-            const owner=authorize(ctx);prune();
-            if(typeof id!=="string"||!/^[a-f0-9]{32}$/.test(id)||ctx.text!=="confirmar envio "+id)throw Error("invalid_confirmation");
-            const p=pending.get(id);
-            if(!p||p.owner!==owner||p.origin===ctx.message.key.id)throw Error("invalid_confirmation");
-            if(active||recent.has(owner)||recent.size>=MAX_RECENT)throw Error("busy");
-            if(typeof ctx.sock?.sendMessage!=="function")throw Error("bridge_unavailable");
-            pending.delete(id);recent.set(owner,{expiresAt:now()+TTL});active=true;
+    function prune(){const t=now();for(const m of [pending,recent,seenDirect])for(const [id,p] of m)if(p.expiresAt<=t)m.delete(id);}
+    async function submit(ctx,owner,p){
+        recent.set(owner,{expiresAt:now()+TTL});active=true;
             let timer,expired=false,started=false;
             // A deadline releases the caller, not the in-flight delivery lock.
             // The underlying Baileys send may still finish; never retry it automatically.
@@ -85,6 +68,40 @@ function createBridge({enabled=false,now=Date.now,sendTimeoutMs=15000,verifyPoll
             const deadline=new Promise(resolve=>{timer=setTimeout(()=>{expired=true;resolve(outcome(started?"unconfirmed":"not_sent"));},sendTimeoutMs);});
             try{return await Promise.race([delivery,deadline]);}
             finally{clearTimeout(timer);}
+    }
+    return Object.freeze({
+        propose(ctx,request){
+            const owner=authorize(ctx);prune();
+            const approved=validate(request,{now});
+            if(recent.has(owner))throw Error("busy_cooldown");
+            if([...pending.values()].some(p=>p.owner===owner))throw Error("busy_pending_delivery");
+            if(active||pending.size>=MAX_PENDING||recent.size>=MAX_RECENT)throw Error("busy");
+            const id=crypto.randomBytes(16).toString("hex"),expiresAt=now()+TTL;
+            pending.set(id,{owner,origin:ctx.message.key.id,approved,expiresAt});
+            return {id,expiresAt,operation:approved.operation,preview:structuredClone(approved.content)};
+        },
+        async confirm(ctx,id){
+            const owner=authorize(ctx);prune();
+            if(typeof id!=="string"||!/^[a-f0-9]{32}$/.test(id)||ctx.text!=="confirmar envio "+id)throw Error("invalid_confirmation");
+            const p=pending.get(id);
+            if(!p||p.owner!==owner||p.origin===ctx.message.key.id)throw Error("invalid_confirmation");
+            if(active||recent.has(owner)||recent.size>=MAX_RECENT)throw Error("busy");
+            if(typeof ctx.sock?.sendMessage!=="function")throw Error("bridge_unavailable");
+            pending.delete(id);
+            return submit(ctx,owner,p);
+        },
+        async sendDirect(ctx,request){
+            const owner=authorize(ctx);prune();
+            if(directPrivateDelivery!==true||ctx.isGroup!==false||ctx.sender!==ctx.chat)throw Error("direct_delivery_forbidden");
+            const event=JSON.stringify([owner,ctx.message.key.id]);
+            if(seenDirect.has(event))return {status:"duplicate"};
+            if(recent.has(owner))throw Error("busy_cooldown");
+            if([...pending.values()].some(p=>p.owner===owner))throw Error("busy_pending_delivery");
+            if(active||recent.size>=MAX_RECENT||seenDirect.size>=256)throw Error("busy");
+            if(typeof ctx.sock?.sendMessage!=="function")throw Error("bridge_unavailable");
+            const approved=validate(request,{now});
+            seenDirect.set(event,{expiresAt:now()+600000});
+            return submit(ctx,owner,{approved,expiresAt:now()+TTL});
         },
         cancel(ctx,id){
             const owner=authorize(ctx);prune();const p=pending.get(id);
