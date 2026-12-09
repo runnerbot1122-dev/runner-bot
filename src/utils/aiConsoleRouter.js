@@ -22,6 +22,7 @@ const {createDiagnosticPlanner,formatPlan:formatDiagnosticPlan,formatResult:form
 const {selectWithGemini}=require("./aiToolSelection");
 const {readCapabilities,formatCapabilities}=require("./aiMessageCapabilities");
 const {validateAdvancedPoll,verifyAdvancedPoll}=require("./aiAdvancedPolls");
+const {parseSendSyntax}=require("./aiConsoleSendSyntax");
 const TTL=600000,MAX_SESSIONS=8,MAX_SEEN=256;
 const PATH="src/commands/(?:member|menu)/[a-z][a-z0-9_-]{0,39}\\.js";
 const draftPattern=new RegExp("^\\\\[ \\t]+(new|edit)[ \\t]+("+PATH+")(?:"+ "[ \\t]+([a-f0-9]{64}))?\\r?\\n([\\s\\S]+)$");
@@ -412,6 +413,25 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                 const draft=parseConsole(ctx.text);
                 if(!draft||!(["javascript","javascript_async"].includes(draft.language)?s.js:s.py))return reply("Runtime desativado.");
                 if(directPrivateRuntime===true&&ctx.isGroup===false&&ctx.sender===ctx.chat){
+                    if(["javascript","javascript_async"].includes(draft.language)){
+                        let request;
+                        try{request=parseSendSyntax(draft.source,{now});}catch{return reply("Sintaxe de envio não permitida. Use apenas m.chat e valores literais.");}
+                        if(request){
+                            if(!s.wa)return reply("Runtime WhatsApp desativado. Ative "+ctx.prefix+"console wa on.");
+                            if(request.operation==="create_advanced_poll"){
+                                let poll;
+                                try{poll=validateAdvancedPoll(request.arguments,{now});}catch{return reply("Configurações de enquete inválidas.");}
+                                let verified;
+                                try{verified=await verifyPoll(structuredClone(poll),{now});}catch{return reply("Não consegui confirmar a codificação da enquete. Nada enviado.");}
+                                if(verified?.supported!==true)return reply("A biblioteca não preserva todas as configurações solicitadas. Nenhuma enquete será enviada.");
+                                request={operation:"create_advanced_poll",arguments:poll};
+                            }
+                            const p=bridge.propose(ctx,request);
+                            s.delivery={id:p.id,expiresAt:p.expiresAt};
+                            s.deliveryContext={isOwner:ctx.isOwner,isGroup:ctx.isGroup,chat:ctx.chat,sender:ctx.sender,sessionId:ctx.sessionId,message:{key:{...ctx.message.key}}};
+                            return reply("Prévia do envio nesta conversa:\n"+JSON.stringify(p.preview,null,2)+"\nConfirme em até 60s: confirmar envio "+p.id+"\nOu: cancelar envio "+p.id);
+                        }
+                    }
                     if(typeof runDraft!=="function")return reply("Worker isolado indisponível.");
                     const t=now();
                     while(executions.length&&executions[0]<=t-TTL)executions.shift();
