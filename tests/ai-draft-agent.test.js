@@ -39,8 +39,10 @@ test("invalid generation and stale edit cannot overwrite a draft",async()=>{
 test("provider response uses bounded structured generation without execution tools",async()=>{
     const r=await generateDraft({task:"Crie exemplo",name,source:""},{env:{GEMINI_API_KEY:"fixture"},fetchImpl:async(url,opts)=>{
         assert.equal(new URL(url).hostname,"generativelanguage.googleapis.com");
+        assert.equal(new URL(url).pathname,"/v1beta/models/gemini-3.5-flash-lite:generateContent");
         const body=JSON.parse(opts.body);assert.equal(body.tools,undefined);
         assert.equal(body.generationConfig.responseMimeType,"application/json");
+        assert.equal(body.generationConfig.temperature,undefined);
         return new Response(JSON.stringify({candidates:[{finishReason:"STOP",content:{parts:[{text:JSON.stringify(await generate())}]}}]}));
     }});
     assert.equal(r.source,"module.exports=42;");
@@ -74,4 +76,12 @@ test("console exposes a safe provider code rather than raw exception text",async
             assert.ok(!result.text.includes("secret marker"));
         }finally{await r.handle(ctx("7console close"));}
     }
+});
+
+test("developer model override is independent of chatbot model",async()=>{
+    const r=await generateDraft({task:"fixture",name,source:""},{env:{GEMINI_API_KEY:"fixture",GEMINI_MODEL:"gemini-2.5-flash",BOT_DEV_GEMINI_MODEL:"gemini-3.8-flash"},fetchImpl:async(url)=>{
+        assert.equal(new URL(url).pathname,"/v1beta/models/gemini-3.8-flash:generateContent");
+        return new Response(JSON.stringify({candidates:[{finishReason:"STOP",content:{parts:[{text:JSON.stringify(await generate())}]}}]}));
+    }});
+    assert.equal(r.source,"module.exports=42;");
 });
