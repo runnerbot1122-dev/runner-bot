@@ -8,12 +8,12 @@ function parseNaturalDeveloper(text,botName=""){
     if(name&&value.toLowerCase().startsWith(name.toLowerCase())&&/^[ ,!:\-]/.test(value.slice(name.length)))value=value.slice(name.length).replace(/^[ ,!:\-]+/,"");
     value=value.replace(/^@\d{5,20}[ ,!:\-]+/,"").replace(/^por favor[, ]+/iu,"");
     const path=n=>"src/commands/member/"+n.toLowerCase()+".js";
-    const create=/^(?:cria|crie|gera|gere|faz|faça|desenvolva)\s+(?:um\s+)?(?:novo\s+)?comando\s+(?:chamado\s+)?([a-z][a-z0-9_-]{0,39})\s+(?:que\s+|para\s+|pra\s+|:\s*)(.+)$/iu.exec(value);
+    const create=/^(?:(?:quero que você|quero que vc|pode|consegue|preciso que você|preciso que vc)\s+)?(?:cria|crie|criar|gera|gere|gerar|faz|faça|fazer|desenvolva|desenvolver)\s+(?:um\s+)?(?:novo\s+)?comando\s+(?:chamado\s+)?([a-z][a-z0-9_-]{0,39})\s+(?:que\s+|para\s+|pra\s+|:\s*)(.+)$/iu.exec(value);
     if(create){
         const parts=create[2].split(/\s+casos:\s*/iu);
         const task=parts[0].trim();
         if(!task||Buffer.byteLength(task)>3000||parts.length>2)return {error:"Descreva o comando e, se quiser testes, até três casos no formato entrada -> resposta."};
-        if(parts.length===1)return {command:"\\ ai new "+path(create[1])+"\n"+task};
+        if(parts.length===1)return {command:"\\ ai build "+path(create[1])+"\n"+JSON.stringify({task,autoCases:true})};
         try{
             const cases=validateCases(parts[1].split(/\s*;\s*/).map(item=>{
                 const p=item.split(/\s*->\s*/);
