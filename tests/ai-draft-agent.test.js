@@ -57,3 +57,21 @@ test("group console connects model draft to existing workspace and review",async
         assert.match((await r.handle(ctx("\\ cat "+name))).text,/module.exports=42/);
     }finally{await r.handle(ctx("7console close"));}
 });
+
+test("provider failures are classified without exposing response bodies",async()=>{
+    for(const [status,code] of [[400,"provider_bad_request"],[401,"provider_auth"],[403,"provider_auth"],[404,"provider_model"],[429,"provider_rate_limit"],[503,"provider_unavailable"]]){
+        await assert.rejects(generateDraft({task:"fixture",name,source:""},{env:{GEMINI_API_KEY:"fixture"},fetchImpl:async()=>new Response("secret marker",{status})}),e=>e.message===code);
+    }
+    await assert.rejects(generateDraft({task:"fixture",name,source:""},{env:{GEMINI_API_KEY:"fixture"},fetchImpl:async()=>{throw Error("secret marker");}}),e=>e.message==="provider_network");
+});
+test("console exposes a safe provider code rather than raw exception text",async()=>{
+    for(const [failure,expected] of [["provider_rate_limit","provider_rate_limit"],["secret marker","unexpected"]]){
+        const r=createConsoleRouter({enabled:true,generateCode:async()=>{throw Error(failure);}});
+        try{
+            await r.handle(ctx("7console shell on"));
+            const result=await r.handle(ctx("\\ ai new "+name+"\nCrie exemplo"));
+            assert.ok(result.text.includes("["+expected+"]"));
+            assert.ok(!result.text.includes("secret marker"));
+        }finally{await r.handle(ctx("7console close"));}
+    }
+});
