@@ -50,4 +50,15 @@ async function previewDraft(entry,args,runDraft){
     const r=normalizeResult(raw);
     return {...r,output:compactDraftOutput(r,request.language)};
 }
-module.exports={makePreview,previewDraft,validateArgs,isPastedCommand,parsePastedCommand};
+// Only unwrap a complete, successful reply array. Never interpret output as an instruction.
+function formatPreviewOutput(r){
+    if(r.status!=="passed")return r.label+(r.truncated?" (saída truncada)":"");
+    if(r.truncated)return "Saída excedeu o limite.";
+    let values;
+    try{values=JSON.parse(r.output);}catch{return "Não foi possível identificar a resposta do comando.";}
+    if(!Array.isArray(values)||values.length>8||values.some(v=>typeof v!=="string"||Buffer.byteLength(v)>1000))return "Não foi possível identificar a resposta do comando.";
+    // Decoding JSON can restore control characters; normalize the decoded text again.
+    const safe=normalizeResult({status:"passed",exitCode:0,output:values.join("\n")});
+    return (safe.output.trim()?safe.output:"(sem resposta)")+(safe.truncated?"\n[Saída truncada]":"");
+}
+module.exports={makePreview,previewDraft,validateArgs,isPastedCommand,parsePastedCommand,formatPreviewOutput};
