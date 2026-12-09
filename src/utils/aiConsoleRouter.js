@@ -65,13 +65,17 @@ function requestKind(ctx){
     if(/^[$~\\](?:[ \t]|\r?\n)/.test(t))return {kind:"runtime"};
     return null;
 }
-function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateRuntime=false,directPrivateDelivery=false,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode,lookupPublicationBase,writePublicationBranch,writePublicationCommit,writePublicationPR,queryPublicationCI,queryPublicationRecovery,diagnosticRegistry,selectDiagnosticTools,verifyPoll=verifyAdvancedPoll,preparePollDelivery}={}){
+function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateRuntime=false,directPrivateDelivery=false,directGroupRuntime=false,directGroupDelivery=false,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode,lookupPublicationBase,writePublicationBranch,writePublicationCommit,writePublicationPR,queryPublicationCI,queryPublicationRecovery,diagnosticRegistry,selectDiagnosticTools,verifyPoll=verifyAdvancedPoll,preparePollDelivery}={}){
     const sessions=new Map(),seen=new Map();
     const executions=[]; // Global rolling cost guard; closing a session does not reset it.
-    const bridge=createBridge({enabled:enableBridge,now,sendTimeoutMs,verifyPoll,preparePollDelivery,directPrivateDelivery});
+    const bridge=createBridge({enabled:enableBridge,now,sendTimeoutMs,verifyPoll,preparePollDelivery,directPrivateDelivery,directGroupDelivery});
     let busy=false;
     const reply=(text)=>({handled:true,text});
     const scope=c=>JSON.stringify([c.sessionId,c.chat,c.sender]);
+    const privateDirect=ctx=>ctx.isGroup===false&&ctx.sender===ctx.chat;
+    const groupDirect=ctx=>ctx.isGroup===true&&ctx.message.key.participant===ctx.sender;
+    const directDelivery=ctx=>directPrivateDelivery===true&&privateDirect(ctx)||directGroupDelivery===true&&groupDirect(ctx);
+    const directRuntime=ctx=>directPrivateRuntime===true&&privateDirect(ctx)||directGroupRuntime===true&&groupDirect(ctx);
     async function close(key,s){
         if(s.delivery){bridge.cancel(s.deliveryContext,s.delivery.id);s.delivery=null;s.deliveryContext=null;}
         if(s.manager)await s.manager.close();
@@ -399,7 +403,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                         const [name,...values]=body.split("|").map(v=>v.trim());
                         request={operation:"create_poll",arguments:{name,values,selectableCount:1}};
                     }
-                    if(directPrivateDelivery===true&&ctx.isGroup===false&&ctx.sender===ctx.chat)return deliveryResult(await bridge.sendDirect(ctx,request));
+                    if(directDelivery(ctx))return deliveryResult(await bridge.sendDirect(ctx,request));
                     const p=bridge.propose(ctx,request);
                     s.delivery={id:p.id,expiresAt:p.expiresAt};
                     // Keep only the minimal trusted scope needed to cancel a pending proposal.
@@ -432,7 +436,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                 }
                 const draft=parseConsole(ctx.text);
                 if(!draft||!(["javascript","javascript_async"].includes(draft.language)?s.js:s.py))return reply("Runtime desativado.");
-                if(directPrivateRuntime===true&&ctx.isGroup===false&&ctx.sender===ctx.chat){
+                if(directRuntime(ctx)){
                     if(["javascript","javascript_async"].includes(draft.language)){
                         let request;
                         try{request=parseSendSyntax(draft.source,{now});}catch{return reply("Sintaxe de envio não permitida. Use apenas m.chat e valores literais.");}
@@ -446,7 +450,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                                 if(verified?.supported!==true)return reply("A biblioteca não preserva todas as configurações solicitadas. Nenhuma enquete será enviada.");
                                 request={operation:"create_advanced_poll",arguments:poll};
                             }
-                            if(directPrivateDelivery===true)return deliveryResult(await bridge.sendDirect(ctx,request));
+                            if(directDelivery(ctx))return deliveryResult(await bridge.sendDirect(ctx,request));
                             const p=bridge.propose(ctx,request);
                             s.delivery={id:p.id,expiresAt:p.expiresAt};
                             s.deliveryContext={isOwner:ctx.isOwner,isGroup:ctx.isGroup,chat:ctx.chat,sender:ctx.sender,sessionId:ctx.sessionId,message:{key:{...ctx.message.key}}};
@@ -477,7 +481,7 @@ let router,routerInit;
 async function processConsoleMessage(ctx){
     if(process.env.BOT_DEV_CONSOLE!=="true")return false;
     // The paid sandbox backend is restricted to the owner’s private chat.
-    if(process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox"&&ctx.isGroup){
+    if(process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox"&&ctx.isGroup&&process.env.BOT_DEV_GROUP_RUNTIME!=="true"){
         if(ctx.isOwner===true&&requestKind(ctx)){await ctx.reply("Console com sandbox disponível somente no privado.");return true;}
         return false;
     }
@@ -485,7 +489,7 @@ async function processConsoleMessage(ctx){
         if(!routerInit)routerInit=(async()=>{
         let runDraft;
         try{runDraft=await configuredWorkerAsync();}catch{/* Fail closed; no fallback execution on the WhatsApp host. */}
-        const initialized=createConsoleRouter({enabled:true,runDraft,verifyPoll:verifyRuntimePoll,preparePollDelivery:prepareRuntimePoll,directPrivateRuntime:process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox",directPrivateDelivery:process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox"&&process.env.BOT_DEV_WHATSAPP_BRIDGE==="true",consumeInactive:true,diagnosticRegistry:process.env.BOT_DEV_ORCHESTRATOR==="true"?require("./aiCommandRegistry").getRegistry():undefined,selectDiagnosticTools:process.env.BOT_DEV_ORCHESTRATOR==="true"&&process.env.BOT_DEV_ORCHESTRATOR_AI==="true"&&process.env.GEMINI_API_KEY?selectWithGemini:undefined,lookupPublicationBase:process.env.BOT_DEV_GITHUB_PLAN==="true"?lookupBase:undefined,writePublicationBranch:process.env.BOT_DEV_GITHUB_BRANCH==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?createBranch:undefined,writePublicationCommit:process.env.BOT_DEV_GITHUB_COMMIT==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?writeCommit:undefined,writePublicationPR:process.env.BOT_DEV_GITHUB_PR==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?openPullRequest:undefined,queryPublicationCI:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?monitorCI:undefined,queryPublicationRecovery:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?recoverPublication:undefined,generateCode:process.env.BOT_DEV_CODE_AGENT==="true"&&process.env.GEMINI_API_KEY?generateDraft:undefined,enableBridge:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true"});
+        const initialized=createConsoleRouter({enabled:true,runDraft,verifyPoll:verifyRuntimePoll,preparePollDelivery:prepareRuntimePoll,directPrivateRuntime:process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox",directPrivateDelivery:process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox"&&process.env.BOT_DEV_WHATSAPP_BRIDGE==="true",directGroupRuntime:process.env.BOT_DEV_GROUP_RUNTIME==="true"&&process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox",directGroupDelivery:process.env.BOT_DEV_GROUP_RUNTIME==="true"&&process.env.BOT_DEV_WHATSAPP_BRIDGE==="true",consumeInactive:true,diagnosticRegistry:process.env.BOT_DEV_ORCHESTRATOR==="true"?require("./aiCommandRegistry").getRegistry():undefined,selectDiagnosticTools:process.env.BOT_DEV_ORCHESTRATOR==="true"&&process.env.BOT_DEV_ORCHESTRATOR_AI==="true"&&process.env.GEMINI_API_KEY?selectWithGemini:undefined,lookupPublicationBase:process.env.BOT_DEV_GITHUB_PLAN==="true"?lookupBase:undefined,writePublicationBranch:process.env.BOT_DEV_GITHUB_BRANCH==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?createBranch:undefined,writePublicationCommit:process.env.BOT_DEV_GITHUB_COMMIT==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?writeCommit:undefined,writePublicationPR:process.env.BOT_DEV_GITHUB_PR==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?openPullRequest:undefined,queryPublicationCI:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?monitorCI:undefined,queryPublicationRecovery:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?recoverPublication:undefined,generateCode:process.env.BOT_DEV_CODE_AGENT==="true"&&process.env.GEMINI_API_KEY?generateDraft:undefined,enableBridge:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true"});
         // Cleanup idle workspaces even when no new console message arrives.
         const timer=setInterval(()=>{initialized.sweepExpired().catch(()=>{});},30000);
         timer.unref();
