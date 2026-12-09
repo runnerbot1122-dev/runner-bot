@@ -169,7 +169,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
             busy=true;
             try{await sweep();return true;}finally{busy=false;}
         },
-        async handle(ctx){
+        async handle(ctx,{onProgress}={}){
             if(enabled!==true||!allowedOwnerChat(ctx)||typeof ctx.sessionId!=="string"||!ctx.sessionId||ctx.sessionId.length>128||typeof ctx.sender!=="string"||!ctx.sender||ctx.sender.length>128||typeof ctx.message.key.id!=="string"||!ctx.message.key.id||ctx.message.key.id.length>128)return {handled:false};
             const req=requestKind(ctx);
             if(!req)return {handled:false};
@@ -462,7 +462,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                             if(Object.hasOwn(spec,"cases"))cases=validateCases(spec.cases);
                         }catch{return reply("Especificação inválida. Informe JSON com task e cases.");}
                         try{
-                            const p=await s.agent.propose(ctx,{mode:"build",name:build[1],task:spec.task,cases,autoCases:spec.autoCases===true});
+                            const p=await s.agent.propose(ctx,{mode:"build",name:build[1],task:spec.task,cases,autoCases:spec.autoCases===true,onProgress:directRuntime(ctx)&&typeof onProgress==="function"?onProgress:undefined});
                             if(p.applied===true)return draftResult(s,p);
                             if(p.validationNote==="unsupported_test_suite")return reply("Rascunho preparado: "+p.name+"\nSintaxe aprovada; testes funcionais indisponíveis.\nRevise: \\ ai review "+p.id+" 1\nConfirme em até 120s: confirmar alteracao "+p.id);
                             return reply("Comando preparado: "+p.name+"\nSintaxe: aprovada\nAnálise estática: sem alertas reconhecidos\nTeste funcional: "+p.functional.afterStatus+"\nCasos solicitados: "+p.functional.caseCount+"\nTentativas: "+p.functional.attempts+"\nSHA-256: "+p.hash+"\nContexto simulado; não valida WhatsApp real.\nRevise: \\ ai review "+p.id+" 1\nConfirme em até 120s: confirmar alteracao "+p.id+"\nOu: cancelar alteracao "+p.id);
@@ -479,7 +479,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                         try{
                             if(Buffer.byteLength(functional[3])>4096)throw Error("invalid_cases");
                             cases=validateCases(JSON.parse(functional[3]));
-                        }catch{return reply("Casos inválidos. Informe uma lista JSON com args e expected (até 3 casos).");}
+                        }catch{return reply("Casos inválidos. Informe uma lista JSON com args e expected (até 3 casos textuais; até 4 com expectedMenu).");}
                         if(functional[1]==="test"){
                             const d=await s.manager.read(functional[2]);
                             if(d.originalHash!==null)return reply("Somente rascunhos novos são elegíveis.");
@@ -683,6 +683,22 @@ async function deliverPreviewMessages(ctx,messages,{sendMenu=sendDraftMenu,group
         catch{await ctx.sock.sendMessage(ctx.chat,{text:"Não foi possível confirmar o envio do menu. "+formatPreviewMessage(message)});break;}
     }
 }
+const PROGRESS_TEXT=Object.freeze({
+    planning:"Vou planejar os testes do comando.",
+    generating:"Estou criando o código.",
+    testing:"Código gerado. Executando os testes isolados.",
+    repairing:"Encontrei um problema. Vou corrigir e testar novamente.",
+    draft_only:"Não há uma suíte compatível. Vou criar um rascunho sem afirmar que foi testado."
+});
+async function sendBuildProgress(ctx,stage,{groupAllowed=process.env.BOT_DEV_GROUP_RUNTIME==="true",timeoutMs=3000}={}){
+    if(!Object.hasOwn(PROGRESS_TEXT,stage)||!allowedOwnerChat(ctx)||!(ctx.isGroup===false&&ctx.sender===ctx.chat||ctx.isGroup===true&&groupAllowed&&ctx.sender===ctx.message.key.participant)||typeof ctx.sock?.sendMessage!=="function")return false;
+    let timer;
+    try{
+        await Promise.race([Promise.resolve().then(()=>ctx.sock.sendMessage(ctx.chat,{text:PROGRESS_TEXT[stage]})),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("progress_timeout")),timeoutMs);})]);
+        return true;
+    }catch{return false;}
+    finally{clearTimeout(timer);}
+}
 let router,routerInit;
 async function processConsoleMessage(ctx){
     if(process.env.BOT_DEV_CONSOLE!=="true")return false;
@@ -703,7 +719,7 @@ async function processConsoleMessage(ctx){
         })();
         router=await routerInit;
     }
-    const r=await router.handle(ctx);
+    const r=await router.handle(ctx,{onProgress:stage=>sendBuildProgress(ctx,stage)});
     if(!r.handled)return false;
     if(r.messages){await deliverPreviewMessages(ctx,r.messages);return true;}
     if(r.text){
@@ -714,4 +730,4 @@ async function processConsoleMessage(ctx){
     }
     return true;
 }
-module.exports={createConsoleRouter,processConsoleMessage,requestKind,deliverPreviewMessages};
+module.exports={createConsoleRouter,processConsoleMessage,requestKind,deliverPreviewMessages,sendBuildProgress};
