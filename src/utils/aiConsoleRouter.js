@@ -471,7 +471,35 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                 if(e?.message==="busy_cooldown")return reply("Intervalo entre envios: aguarde 60 segundos após o último envio e tente novamente.");
                 if(e?.message==="busy_pending_delivery")return reply("Existe um envio pendente. Confirme ou cancele a prévia anterior, ou aguarde sua expiração.");
                 if(e?.message==="busy")return reply("Não foi possível concluir a operação: recurso ocupado. Tente novamente.");
-                return reply("Não foi possível concluir a operação da console.");
+                const safeErrors={
+                    provider_bad_request:"Gemini recusou o formato da solicitação (HTTP 400).",
+                    provider_auth:"Gemini recusou a autenticação ou permissão (HTTP 401/403).",
+                    provider_model:"Modelo Gemini indisponível (HTTP 404).",
+                    provider_rate_limit:"Limite ou cota da Gemini atingido (HTTP 429).",
+                    provider_unavailable:"Serviço Gemini indisponível.",
+                    provider_timeout:"Tempo limite de resposta da Gemini excedido.",
+                    provider_network:"Falha na comunicação com a Gemini.",
+                    provider_invalid_json:"A Gemini retornou uma resposta JSON inválida.",
+                    provider_incomplete:"A Gemini não concluiu a geração.",
+                    provider_output_limit:"A geração excedeu o limite de saída.",
+                    invalid_generation:"A resposta da IA não contém o código e resumo esperados.",
+                    build_syntax_failed:"As duas tentativas terminaram sem sintaxe válida.",
+                    build_contract_failed:"As tentativas não atenderam ao contrato do comando.",
+                    build_review_failed:"A análise estática exigiu revisão do código gerado.",
+                    build_cases_failed:"O código gerado não passou nos casos funcionais.",
+                    functional_runner_unavailable:"Falha ao executar os testes no sandbox isolado.",
+                    cleanup_unconfirmed:"Limpeza do sandbox não confirmada; execução bloqueada.",
+                    project_context_mismatch:"Contrato local do projeto incompatível.",
+                    architecture_unavailable:"Índice local de arquitetura indisponível.",
+                    execution_unavailable:"Verificador de sintaxe indisponível.",
+                    already_exists:"Já existe um rascunho com esse nome.",
+                    invalid_request:"Solicitação de desenvolvimento inválida."
+                };
+                const code=typeof e?.message==="string"&&Object.hasOwn(safeErrors,e.message)?e.message:"unexpected";
+                // Never log raw provider/worker errors, prompts, code, chat identifiers or credentials.
+                console.error("[IA:console] failure",code);
+                if(code!=="unexpected")return reply(safeErrors[code]+" ["+code+"]");
+                return reply("Não foi possível concluir a operação da console. [unexpected]");
             }
             finally{busy=false;}
         }
