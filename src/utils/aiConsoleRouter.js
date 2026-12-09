@@ -21,7 +21,23 @@ const {recoverPublication,formatRecovery}=require("./aiPublicationRecovery");
 const {createDiagnosticPlanner,formatPlan:formatDiagnosticPlan,formatResult:formatDiagnosticResult}=require("./aiDiagnosticPlanner");
 const {selectWithGemini}=require("./aiToolSelection");
 const {readCapabilities,formatCapabilities}=require("./aiMessageCapabilities");
-const {validateAdvancedPoll,verifyAdvancedPoll}=require("./aiAdvancedPolls");
+const {validateAdvancedPoll,verifyAdvancedPoll,sendContent}=require("./aiAdvancedPolls");
+const {getCanary}=require("./aiPollCanary");
+const hasPollExtensions=p=>["endDate","hideVoter","canAddOption"].some(k=>Object.hasOwn(p,k));
+async function verifyRuntimePoll(p,{now=Date.now,ctx}={}){
+    if(!hasPollExtensions(p))return verifyAdvancedPoll(p,{now});
+    const canary=getCanary(ctx?.sock);
+    return canary?canary.verifyConsolePoll(ctx,p):{supported:false};
+}
+async function prepareRuntimePoll(ctx,p,{now=Date.now}={}){
+    if(!hasPollExtensions(p)){
+        const content=sendContent(p,{now});
+        return ()=>ctx.sock.sendMessage(ctx.chat,content);
+    }
+    const canary=getCanary(ctx.sock);
+    if(!canary)throw Error("advanced_poll_unavailable");
+    return canary.prepareConsoleDelivery(ctx,p);
+}
 const {parseSendSyntax}=require("./aiConsoleSendSyntax");
 const TTL=600000,MAX_SESSIONS=8,MAX_SEEN=256;
 const PATH="src/commands/(?:member|menu)/[a-z][a-z0-9_-]{0,39}\\.js";
@@ -374,7 +390,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                         try{poll=validateAdvancedPoll(JSON.parse(body),{now});}
                         catch{return reply("Configurações inválidas. Informe JSON com name, values, selectableCount e, opcionalmente, endDate (ISO UTC futuro), hideVoter e canAddOption.");}
                         let result;
-                        try{result=await verifyPoll(structuredClone(poll),{now});}
+                        try{result=await verifyPoll(structuredClone(poll),{now,ctx});}
                         catch{return reply("Não consegui confirmar a codificação desta enquete. Nenhum envio preparado.");}
                         if(result?.supported!==true)return reply("A biblioteca não preserva todas as configurações solicitadas na verificação local. Nenhuma enquete será enviada. Revise as capacidades com \\ wa capabilities.");
                         request={operation:"create_advanced_poll",arguments:poll};
@@ -426,7 +442,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                                 let poll;
                                 try{poll=validateAdvancedPoll(request.arguments,{now});}catch{return reply("Configurações de enquete inválidas.");}
                                 let verified;
-                                try{verified=await verifyPoll(structuredClone(poll),{now});}catch{return reply("Não consegui confirmar a codificação da enquete. Nada enviado.");}
+                                try{verified=await verifyPoll(structuredClone(poll),{now,ctx});}catch{return reply("Não consegui confirmar a codificação da enquete. Nada enviado.");}
                                 if(verified?.supported!==true)return reply("A biblioteca não preserva todas as configurações solicitadas. Nenhuma enquete será enviada.");
                                 request={operation:"create_advanced_poll",arguments:poll};
                             }
@@ -469,7 +485,7 @@ async function processConsoleMessage(ctx){
         if(!routerInit)routerInit=(async()=>{
         let runDraft;
         try{runDraft=await configuredWorkerAsync();}catch{/* Fail closed; no fallback execution on the WhatsApp host. */}
-        const initialized=createConsoleRouter({enabled:true,runDraft,directPrivateRuntime:process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox",directPrivateDelivery:process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox"&&process.env.BOT_DEV_WHATSAPP_BRIDGE==="true",consumeInactive:true,diagnosticRegistry:process.env.BOT_DEV_ORCHESTRATOR==="true"?require("./aiCommandRegistry").getRegistry():undefined,selectDiagnosticTools:process.env.BOT_DEV_ORCHESTRATOR==="true"&&process.env.BOT_DEV_ORCHESTRATOR_AI==="true"&&process.env.GEMINI_API_KEY?selectWithGemini:undefined,lookupPublicationBase:process.env.BOT_DEV_GITHUB_PLAN==="true"?lookupBase:undefined,writePublicationBranch:process.env.BOT_DEV_GITHUB_BRANCH==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?createBranch:undefined,writePublicationCommit:process.env.BOT_DEV_GITHUB_COMMIT==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?writeCommit:undefined,writePublicationPR:process.env.BOT_DEV_GITHUB_PR==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?openPullRequest:undefined,queryPublicationCI:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?monitorCI:undefined,queryPublicationRecovery:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?recoverPublication:undefined,generateCode:process.env.BOT_DEV_CODE_AGENT==="true"&&process.env.GEMINI_API_KEY?generateDraft:undefined,enableBridge:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true"});
+        const initialized=createConsoleRouter({enabled:true,runDraft,verifyPoll:verifyRuntimePoll,preparePollDelivery:prepareRuntimePoll,directPrivateRuntime:process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox",directPrivateDelivery:process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox"&&process.env.BOT_DEV_WHATSAPP_BRIDGE==="true",consumeInactive:true,diagnosticRegistry:process.env.BOT_DEV_ORCHESTRATOR==="true"?require("./aiCommandRegistry").getRegistry():undefined,selectDiagnosticTools:process.env.BOT_DEV_ORCHESTRATOR==="true"&&process.env.BOT_DEV_ORCHESTRATOR_AI==="true"&&process.env.GEMINI_API_KEY?selectWithGemini:undefined,lookupPublicationBase:process.env.BOT_DEV_GITHUB_PLAN==="true"?lookupBase:undefined,writePublicationBranch:process.env.BOT_DEV_GITHUB_BRANCH==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?createBranch:undefined,writePublicationCommit:process.env.BOT_DEV_GITHUB_COMMIT==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?writeCommit:undefined,writePublicationPR:process.env.BOT_DEV_GITHUB_PR==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?openPullRequest:undefined,queryPublicationCI:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?monitorCI:undefined,queryPublicationRecovery:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?recoverPublication:undefined,generateCode:process.env.BOT_DEV_CODE_AGENT==="true"&&process.env.GEMINI_API_KEY?generateDraft:undefined,enableBridge:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true"});
         // Cleanup idle workspaces even when no new console message arrives.
         const timer=setInterval(()=>{initialized.sweepExpired().catch(()=>{});},30000);
         timer.unref();
