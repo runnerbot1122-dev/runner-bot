@@ -37,7 +37,7 @@ test("failed builds are bounded and cannot create files; existing paths are reje
         const agent=createDraftAgent(base,{manager,runDraft:run,generate:async()=>{attempts++;return {source:bad,summary:"Fixture"};}});
         await assert.rejects(agent.propose(ctx(),{mode:"build",name:"src/commands/member/ping.js",task:"Echo",cases}),/command_path_exists/);
         assert.equal(attempts,0);
-        await assert.rejects(agent.propose(ctx(),{mode:"build",name,task:"Echo",cases}),/build_not_validated/);
+        await assert.rejects(agent.propose(ctx(),{mode:"build",name,task:"Echo",cases}),/build_(?:cases|contract|review|syntax)_failed/);
         assert.equal(attempts,2);
         assert.deepEqual(await manager.list(),[]);
     }finally{await manager.close();}
@@ -47,7 +47,7 @@ test("name mismatch and unreviewed structure cannot reach the worker",async()=>{
     try{
         for(const source of [good.replace('name:"buildfixture"','name:"other"'),good.replace("await ctx.reply","await ctx.unknown")]){
             const agent=createDraftAgent(base,{manager,runDraft:async()=>{throw Error("must_not_run");},generate:async()=>({source,summary:"Fixture"})});
-            await assert.rejects(agent.propose(ctx(),{mode:"build",name,task:"Echo",cases}),/build_not_validated/);
+            await assert.rejects(agent.propose(ctx(),{mode:"build",name,task:"Echo",cases}),/build_(?:cases|contract|review|syntax)_failed/);
         }
         assert.deepEqual(await manager.list(),[]);
     }finally{await manager.close();}
