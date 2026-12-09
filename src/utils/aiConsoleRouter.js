@@ -122,6 +122,8 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
         const lines=["Rascunho "+(["new","build"].includes(p.mode)?"criado":"atualizado")+": "+p.name,"Sintaxe: aprovada"];
         if(p.functional)lines.push("Testes funcionais: "+p.functional.afterStatus+" ("+p.functional.caseCount+" casos)",...(p.functional.casesSource==="ai"?["Casos planejados pela IA a partir do pedido; cobertura parcial."]:p.functional.casesSource==="owner"?["Casos informados pelo dono."]:[]),...(p.functional.attempts?["Tentativas: "+p.functional.attempts]:[]),"Testes em contexto simulado.");
         else lines.push("Testes funcionais: não executados.");
+        if(p.functional?.menuCases)lines.push("Menu e ações testados por simulação; entrega e cliques reais ainda não validados.");
+        if(p.validationNote==="unsupported_test_suite")lines.push("Cobertura indisponível para esta funcionalidade; rascunho não validado funcionalmente.","Resumo da IA (não verificado): "+p.summary);
         lines.push("Análise estática: "+(p.architecture.status==="no_obvious_findings"&&p.diagnosis.status==="no_obvious_findings"?"sem alertas reconhecidos":"há alertas; consulte o diagnóstico."),"Salvo no ambiente isolado. Nenhuma alteração na produção.");
         return reply(lines.join("\n"));
     }
@@ -439,6 +441,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                         try{
                             const p=await s.agent.propose(ctx,{mode:"build",name:build[1],task:spec.task,cases,autoCases:spec.autoCases===true});
                             if(p.applied===true)return draftResult(s,p);
+                            if(p.validationNote==="unsupported_test_suite")return reply("Rascunho preparado: "+p.name+"\nSintaxe aprovada; testes funcionais indisponíveis.\nRevise: \\ ai review "+p.id+" 1\nConfirme em até 120s: confirmar alteracao "+p.id);
                             return reply("Comando preparado: "+p.name+"\nSintaxe: aprovada\nAnálise estática: sem alertas reconhecidos\nTeste funcional: "+p.functional.afterStatus+"\nCasos solicitados: "+p.functional.caseCount+"\nTentativas: "+p.functional.attempts+"\nSHA-256: "+p.hash+"\nContexto simulado; não valida WhatsApp real.\nRevise: \\ ai review "+p.id+" 1\nConfirme em até 120s: confirmar alteracao "+p.id+"\nOu: cancelar alteracao "+p.id);
                         }catch(e){
                             const errors={command_path_exists:"O caminho já existe no projeto; criação recusada.",build_not_validated:"Não foi possível validar o comando nas duas tentativas. Nenhum rascunho criado.",functional_unconfirmed:"Teste indisponível ou inconclusivo. Nenhum rascunho criado."};
