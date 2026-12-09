@@ -673,6 +673,16 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
         }
     });
 }
+// Only reviewed, validated output objects from the router reach this transport.
+async function deliverPreviewMessages(ctx,messages,{sendMenu=sendDraftMenu,groupAllowed=process.env.BOT_DEV_GROUP_RUNTIME==="true"}={}){
+    if(!allowedOwnerChat(ctx)||!(ctx.isGroup===false&&ctx.sender===ctx.chat||ctx.isGroup===true&&groupAllowed&&ctx.sender===ctx.message.key.participant)||typeof ctx.sock?.sendMessage!=="function")return;
+    for(const message of messages){
+        if(message.type==="text"){await ctx.sock.sendMessage(ctx.chat,{text:message.text});continue;}
+        if(message.type!=="menu")return;
+        try{await sendMenu({...ctx,command:message.command},message.menu,{previewToken:message.token});}
+        catch{await ctx.sock.sendMessage(ctx.chat,{text:"Não foi possível confirmar o envio do menu. "+formatPreviewMessage(message)});break;}
+    }
+}
 let router,routerInit;
 async function processConsoleMessage(ctx){
     if(process.env.BOT_DEV_CONSOLE!=="true")return false;
@@ -695,15 +705,7 @@ async function processConsoleMessage(ctx){
     }
     const r=await router.handle(ctx);
     if(!r.handled)return false;
-    if(r.messages){
-        if(!allowedOwnerChat(ctx)||!(ctx.isGroup===false&&ctx.sender===ctx.chat||ctx.isGroup===true&&process.env.BOT_DEV_GROUP_RUNTIME==="true"&&ctx.sender===ctx.message.key.participant)||typeof ctx.sock?.sendMessage!=="function")return true;
-        for(const message of r.messages){
-            if(message.type==="text"){await ctx.sock.sendMessage(ctx.chat,{text:message.text});continue;}
-            try{await sendDraftMenu({...ctx,command:message.command},message.menu,{previewToken:message.token});}
-            catch{await ctx.sock.sendMessage(ctx.chat,{text:"Não foi possível confirmar o envio do menu. "+formatPreviewMessage(message)});break;}
-        }
-        return true;
-    }
+    if(r.messages){await deliverPreviewMessages(ctx,r.messages);return true;}
     if(r.text){
         // Exact owner origin already independently authorized by the handler.
         // Preserve executable snippets and output instead of applying decorative typography.
@@ -712,4 +714,4 @@ async function processConsoleMessage(ctx){
     }
     return true;
 }
-module.exports={createConsoleRouter,processConsoleMessage,requestKind};
+module.exports={createConsoleRouter,processConsoleMessage,requestKind,deliverPreviewMessages};
