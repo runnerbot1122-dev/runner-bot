@@ -480,7 +480,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
 let router,routerInit;
 async function processConsoleMessage(ctx){
     if(process.env.BOT_DEV_CONSOLE!=="true")return false;
-    // The paid sandbox backend is restricted to the owner’s private chat.
+    // Group sandbox access requires explicit deployment opt-in.
     if(process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox"&&ctx.isGroup&&process.env.BOT_DEV_GROUP_RUNTIME!=="true"){
         if(ctx.isOwner===true&&requestKind(ctx)){await ctx.reply("Console com sandbox disponível somente no privado.");return true;}
         return false;
@@ -500,9 +500,9 @@ async function processConsoleMessage(ctx){
     const r=await router.handle(ctx);
     if(!r.handled)return false;
     if(r.text){
-        // Exact private owner origin already independently authorized by the handler.
+        // Exact owner origin already independently authorized by the handler.
         // Preserve executable snippets and output instead of applying decorative typography.
-        if(ctx.isGroup===false&&ctx.isOwner===true&&ctx.sender===ctx.chat&&ctx.message?.key?.remoteJid===ctx.chat&&ctx.message.key.fromMe===false&&typeof ctx.sock?.sendMessage==="function")await ctx.sock.sendMessage(ctx.chat,{text:r.text});
+        if(allowedOwnerChat(ctx)&&(ctx.isGroup===false&&ctx.sender===ctx.chat||ctx.isGroup===true&&process.env.BOT_DEV_GROUP_RUNTIME==="true"&&ctx.sender===ctx.message.key.participant)&&typeof ctx.sock?.sendMessage==="function")await ctx.sock.sendMessage(ctx.chat,{text:r.text});
         else await ctx.reply(r.text);
     }
     return true;
