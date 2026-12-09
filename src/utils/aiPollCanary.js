@@ -1,5 +1,5 @@
 "use strict";
-// Explicitly opt-in, two fixed synthetic trials for the existing bot account.
+// Explicitly opt-in, three independent fixed synthetic trials for the existing bot account.
 // Do not enable on a shared multi-session deployment: codec is process-wide.
 const {randomBytes}=require("node:crypto");
 const {acceptanceConfig}=require("./aiPollAcceptanceRunner");
@@ -7,8 +7,9 @@ const {installCandidateCodec,prepareOfflineCandidatePoll}=require("./aiPollCodec
 const {createDevelopmentPollStore}=require("./aiPollDevelopmentStore");
 const {allowed}=require("./aiDeveloperInspector");
 const cases=Object.freeze({
-    a:Object.freeze({name:"Teste A - escolha única",values:Object.freeze(["Alfa","Beta"]),selectableCount:1,hideVoter:false,canAddOption:true}),
-    b:Object.freeze({name:"Teste B - múltiplas escolhas",values:Object.freeze(["Alfa","Beta","Gama"]),selectableCount:2,hideVoter:true,canAddOption:false})
+    a:Object.freeze({name:"Teste A - expiração",values:Object.freeze(["Alfa","Beta"]),selectableCount:1}),
+    b:Object.freeze({name:"Teste B - privacidade experimental",values:Object.freeze(["Alfa","Beta"]),selectableCount:1,hideVoter:true}),
+    c:Object.freeze({name:"Teste C - adicionar opções",values:Object.freeze(["Alfa","Beta"]),selectableCount:1,canAddOption:true})
 });
 const FLAG="BOT_DEV_POLL_ACCEPTANCE";
 function readConfig(env,id){
@@ -21,7 +22,7 @@ function readConfig(env,id){
 }
 function createCanary({baileys,config,enabled=()=>false,now=Date.now,timeoutMs=15000}){
     if(!config||typeof enabled!=="function"||!Number.isInteger(timeoutMs)||timeoutMs<50||timeoutMs>30000)throw Error("invalid_canary_config");
-    const store=createDevelopmentPollStore({offline:true,baileys,chat:config.chat,allowLid:config.chat.endsWith("@lid"),sessionId:config.sessionId,now,maxEntries:2,ttlMs:600000});
+    const store=createDevelopmentPollStore({offline:true,baileys,chat:config.chat,allowLid:config.chat.endsWith("@lid"),sessionId:config.sessionId,now,maxEntries:3,ttlMs:600000});
     let socket=null,open=false,disabled=false,pending=null,active=false,windowEnd=0;
     const attempted=new Set();
     const normalize=id=>baileys.jidNormalizedUser(id||"");
@@ -39,21 +40,21 @@ function createCanary({baileys,config,enabled=()=>false,now=Date.now,timeoutMs=1
     function recognizes(ctx){
         if(typeof ctx?.text!=="string"||typeof ctx.prefix!=="string"||!ctx.prefix)return false;
         return ctx.text===ctx.prefix+"polltest status"||ctx.text===ctx.prefix+"polltest off"||
-            ctx.text===ctx.prefix+"polltest a"||ctx.text===ctx.prefix+"polltest b"||/^confirmar polltest [a-f0-9]{32}$/.test(ctx.text);
+            ctx.text===ctx.prefix+"polltest a"||ctx.text===ctx.prefix+"polltest b"||ctx.text===ctx.prefix+"polltest c"||/^confirmar polltest [a-f0-9]{32}$/.test(ctx.text);
     }
     async function handle(ctx){
         if(!recognizes(ctx)||!authorized(ctx))return null;
         const text=ctx.text,base=ctx.prefix+"polltest ";
         if(text===base+"off"){disabled=true;pending=null;return "Modo de teste desativado. Nenhum novo teste será enviado. Reinicie com BOT_DEV_POLL_ACCEPTANCE=false para remover o codec experimental.";}
-        if(text===base+"status")return "Teste restrito: "+(disabled?"desativado":active?"envio em andamento":windowEnd&&now()>=windowEnd?"janela encerrada":"disponível")+". Tentativas: "+attempted.size+"/2. Entrega real ainda não validada.";
+        if(text===base+"status")return "Teste restrito: "+(disabled?"desativado":active?"envio em andamento":windowEnd&&now()>=windowEnd?"janela encerrada":"disponível")+". Tentativas: "+attempted.size+"/3. Entrega real ainda não validada.";
         if(disabled||active)return "Teste indisponível.";
         if(windowEnd&&now()>=windowEnd){pending=null;return "Janela de teste encerrada.";}
-        if(text===base+"a"||text===base+"b"){
+        if(text===base+"a"||text===base+"b"||text===base+"c"){
             const which=text.slice(-1);
             if(attempted.has(which))return "Este caso já foi tentado. Não será repetido automaticamente.";
             if(pending&&now()<pending.expiresAt)return "Já existe uma confirmação pendente.";
             if(!windowEnd)windowEnd=now()+15*60000;
-            const p={...cases[which],values:[...cases[which].values],endDate:new Date(now()+300000).toISOString()};
+            const p={...cases[which],values:[...cases[which].values],...(which==="a"?{endDate:new Date(now()+300000).toISOString()}:{})};
             const id=randomBytes(16).toString("hex");
             pending={which,id,p,origin:ctx.message.key.id,expiresAt:now()+60000};
             return "Prévia fictícia (privacidade não validada):\n"+JSON.stringify(p,null,2)+"\nConfirme em até 60s: confirmar polltest "+id;
