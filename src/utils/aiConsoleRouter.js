@@ -1,7 +1,7 @@
 "use strict";
 const {allowedOwnerChat}=require("./aiOwnerChatAccess");
 const {createHash}=require("node:crypto");
-const {createConsole,parseConsole,compactJavaScript}=require("./aiDeveloperConsole");
+const {createConsole,parseConsole,compactJavaScript,compactPython}=require("./aiDeveloperConsole");
 const {createFileManager}=require("./aiFileManager");
 const {createShellConsole}=require("./aiShellConsole");
 const {normalizeResult,normalizeFailure,compactDraftOutput}=require("./aiConsoleResult");
@@ -65,12 +65,13 @@ function requestKind(ctx){
     if(conf)return {kind:conf[1],id:conf[2]};
     if(isPastedCommand(t))return {kind:"pasted_command"};
     if(compactJavaScript(t))return {kind:"runtime",compact:true};
+    if(compactPython(t))return {kind:"runtime",compact:true,python:true};
     const alias=/^\$([a-z][a-z0-9_-]{0,39})(?:[ \t]+([^\r\n]+))?$/.exec(t);
     if(alias)return {kind:"draft_alias",name:alias[1],args:alias[2]?alias[2].trim().split(/\s+/u):[]};
     if(/^[$~\\](?:[ \t]|\r?\n)/.test(t))return {kind:"runtime"};
     return null;
 }
-function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateRuntime=false,directPrivateDelivery=false,directGroupRuntime=false,directGroupDelivery=false,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode,autoApplyDrafts=false,planCases,probeProvider=inspectProvider,lookupPublicationBase,writePublicationBranch,writePublicationCommit,writePublicationPR,queryPublicationCI,queryPublicationRecovery,diagnosticRegistry,selectDiagnosticTools,verifyPoll=verifyAdvancedPoll,preparePollDelivery}={}){
+function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateRuntime=false,directPrivateDelivery=false,directGroupRuntime=false,directGroupDelivery=false,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode,autoApplyDrafts=false,autoActivate=false,planCases,probeProvider=inspectProvider,lookupPublicationBase,writePublicationBranch,writePublicationCommit,writePublicationPR,queryPublicationCI,queryPublicationRecovery,diagnosticRegistry,selectDiagnosticTools,verifyPoll=verifyAdvancedPoll,preparePollDelivery}={}){
     const sessions=new Map(),seen=new Map();
     const executions=[]; // Global rolling cost guard; closing a session does not reset it.
     const bridge=createBridge({enabled:enableBridge,now,sendTimeoutMs,verifyPoll,preparePollDelivery,directPrivateDelivery,directGroupDelivery});
@@ -81,6 +82,18 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
     const groupDirect=ctx=>ctx.isGroup===true&&ctx.message.key.participant===ctx.sender;
     const directDelivery=ctx=>directPrivateDelivery===true&&privateDirect(ctx)||directGroupDelivery===true&&groupDirect(ctx);
     const directRuntime=ctx=>directPrivateRuntime===true&&privateDirect(ctx)||directGroupRuntime===true&&groupDirect(ctx);
+    function newSession(){return {js:false,py:false,shell:false,wa:false,delivery:null,deliveryContext:null,console:createConsole({now,enablePython:true}),pending:null,manager:null,expiresAt:now()+TTL};}
+    async function openShell(s,ctx){
+        if(s.manager)return;
+        const manager=await createFileManager(ctx);
+        try{
+            s.terminal=createShellConsole(ctx,{manager});
+            if(typeof generateCode==="function")s.agent=createDraftAgent(ctx,{manager,generate:generateCode,now,runDraft,autoApplyDrafts,planCases});
+            if(!ctx.isGroup&&typeof lookupPublicationBase==="function")s.publication=createPublicationPlanner(ctx,{manager,lookup:lookupPublicationBase,now,createBranch:writePublicationBranch,writeCommit:writePublicationCommit,openPullRequest:writePublicationPR,runDraft});
+            if(!ctx.isGroup&&diagnosticRegistry)s.diagnostic=createDiagnosticPlanner(ctx,{registry:diagnosticRegistry,now,selectTools:selectDiagnosticTools});
+            s.manager=manager;
+        }catch(e){await manager.close();throw e;}
+    }
     async function close(key,s){
         if(s.delivery){bridge.cancel(s.deliveryContext,s.delivery.id);s.delivery=null;s.deliveryContext=null;}
         if(s.manager)await s.manager.close();
@@ -94,6 +107,10 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
     async function executeDraft(draft){
         let r;
         try{r=normalizeResult(await runDraft(draft));}catch(e){r=normalizeFailure(e);}
+        if(autoActivate){
+            if(r.status!=="passed")return reply(r.label+(r.truncated?" (saída truncada)":""));
+            return reply((compactDraftOutput(r,draft.language)||"(sem saída)")+(r.truncated?"\n[Saída truncada]":""));
+        }
         return reply([r.label,"Saída não verificada:",compactDraftOutput(r,draft.language)||"(sem saída)",...(r.truncated?["[Saída truncada]"]:[])].join("\n"));
     }
     function deliveryResult(r){
@@ -146,11 +163,25 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                 await sweep();
                 let s=sessions.get(key);
                 if(seen.has(event))return {handled:true};
-                if(req.compact&&!s?.js)return {handled:false};
-                if(req.kind==="draft_alias"&&(!s?.shell||!s.manager))return {handled:false};
+                // Auto activation only enables isolated code paths; never the live WhatsApp bridge or publication.
+                const autoAllowed=autoActivate===true&&directRuntime(ctx)&&typeof runDraft==="function";
+                const autoRaw=autoAllowed&&(req.kind==="pasted_command"||req.kind==="runtime"&&/^[\x24~]/.test(ctx.text));
+                const autoBuild=autoAllowed&&typeof generateCode==="function"&&req.kind==="runtime"&&/^\\\\[ \t]+ai[ \t]+(?:build|new)[ \t]+/.test(ctx.text);
+                if(req.compact&&!s?.[req.python?"py":"js"]&&!autoRaw)return {handled:false};
+                if(req.kind==="draft_alias"&&(!s?.shell||!s.manager))return autoAllowed?reply("Rascunho não encontrado nesta conversa."):{handled:false};
+                if((autoRaw||autoBuild)&&!s){
+                    if(sessions.size>=MAX_SESSIONS)return reply("Limite de sessões atingido.");
+                    s=newSession();sessions.set(key,s);
+                }
                 if(req.kind!=="control"&&!s)return consumeInactive===true?reply("Console desativada. Consulte "+ctx.prefix+"console status."): {handled:false};
                 if(seen.size>=MAX_SEEN)return reply("Limite de solicitações da console atingido.");
                 seen.set(event,now()+TTL);
+                if(autoRaw){
+                    // Validate before setting the runtime flag. This is a per-session convenience only.
+                    if(req.kind==="pasted_command"){s.js=true;}
+                    else{const parsed=parseConsole(ctx.text);if(!parsed||!["javascript","javascript_async","python"].includes(parsed.language))return reply("Código inválido.");s[parsed.language==="python"?"py":"js"]=true;}
+                }
+                if(autoBuild){await openShell(s,ctx);s.shell=true;}
                 if(req.kind==="control"){
                     const [runtime,action,...rest]=req.args;
                     if(!req.args.length||(runtime==="status"&&!action))return reply(status(s));
@@ -158,7 +189,8 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                         "Developer Console — ajuda",
                         ctx.prefix+"console status | js on/off | py on/off | shell on/off | wa on/off | close",
                         "$ <JavaScript CommonJS> | $await ... | $const ... (modo async isolado)",
-                        "~ <Python>",
+                        "~ <Python> | ~print(...) ",
+                        ...(autoActivate?["JavaScript, Python e criação de rascunhos ativam a sessão automaticamente. WhatsApp real continua separado."]:[]),
                         "\\ ai context — contrato do projeto | \\ ai provider — catálogo Gemini (privado)",
                         "\\ ai new/edit <arquivo> + tarefa em nova linha",
                         "\\ ai build <arquivo> + JSON {task,cases}",
@@ -192,16 +224,10 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                     if(!s&&action==="off")return reply(status(s));
                     if(!s){
                         if(sessions.size>=MAX_SESSIONS)return reply("Limite de sessões atingido.");
-                        s={js:false,py:false,shell:false,wa:false,delivery:null,deliveryContext:null,console:createConsole({now,enablePython:true}),pending:null,manager:null,expiresAt:now()+TTL};
+                        s=newSession();
                         sessions.set(key,s);
                     }
-                    if(action==="on"&&runtime==="shell"&&!s.manager){
-                        s.manager=await createFileManager(ctx);
-                        s.terminal=createShellConsole(ctx,{manager:s.manager});
-                        if(typeof generateCode==="function")s.agent=createDraftAgent(ctx,{manager:s.manager,generate:generateCode,now,runDraft,autoApplyDrafts,planCases});
-                        if(!ctx.isGroup&&typeof lookupPublicationBase==="function")s.publication=createPublicationPlanner(ctx,{manager:s.manager,lookup:lookupPublicationBase,now,createBranch:writePublicationBranch,writeCommit:writePublicationCommit,openPullRequest:writePublicationPR,runDraft});
-                        if(!ctx.isGroup&&diagnosticRegistry)s.diagnostic=createDiagnosticPlanner(ctx,{registry:diagnosticRegistry,now,selectTools:selectDiagnosticTools});
-                    }
+                    if(action==="on"&&runtime==="shell")await openShell(s,ctx);
                     if(action==="off"&&s.pending&&((runtime==="js"&&["javascript","javascript_async"].includes(s.pending.language))||(runtime==="py"&&s.pending.language==="python"))){
                         s.console.cancel(ctx,s.pending.id);s.pending=null;
                     }
@@ -608,6 +634,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                     architecture_unavailable:"Índice local de arquitetura indisponível.",
                     execution_unavailable:"Verificador de sintaxe indisponível.",
                     already_exists:"Já existe um rascunho com esse nome.",
+                    invalid_source:"Código inválido ou acima do limite.",
                     invalid_request:"Solicitação de desenvolvimento inválida."
                 };
                 const code=typeof e?.message==="string"&&Object.hasOwn(safeErrors,e.message)?e.message:"unexpected";
@@ -632,7 +659,7 @@ async function processConsoleMessage(ctx){
         if(!routerInit)routerInit=(async()=>{
         let runDraft;
         try{runDraft=await configuredWorkerAsync();}catch{/* Fail closed; no fallback execution on the WhatsApp host. */}
-        const initialized=createConsoleRouter({enabled:true,autoApplyDrafts:true,runDraft,verifyPoll:verifyRuntimePoll,preparePollDelivery:prepareRuntimePoll,directPrivateRuntime:process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox",directPrivateDelivery:process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox"&&process.env.BOT_DEV_WHATSAPP_BRIDGE==="true",directGroupRuntime:process.env.BOT_DEV_GROUP_RUNTIME==="true"&&process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox",directGroupDelivery:process.env.BOT_DEV_GROUP_RUNTIME==="true"&&process.env.BOT_DEV_WHATSAPP_BRIDGE==="true",consumeInactive:true,diagnosticRegistry:process.env.BOT_DEV_ORCHESTRATOR==="true"?require("./aiCommandRegistry").getRegistry():undefined,selectDiagnosticTools:process.env.BOT_DEV_ORCHESTRATOR==="true"&&process.env.BOT_DEV_ORCHESTRATOR_AI==="true"&&process.env.GEMINI_API_KEY?selectWithGemini:undefined,lookupPublicationBase:process.env.BOT_DEV_GITHUB_PLAN==="true"?lookupBase:undefined,writePublicationBranch:process.env.BOT_DEV_GITHUB_BRANCH==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?createBranch:undefined,writePublicationCommit:process.env.BOT_DEV_GITHUB_COMMIT==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?writeCommit:undefined,writePublicationPR:process.env.BOT_DEV_GITHUB_PR==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?openPullRequest:undefined,queryPublicationCI:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?monitorCI:undefined,queryPublicationRecovery:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?recoverPublication:undefined,generateCode:process.env.BOT_DEV_CODE_AGENT==="true"&&process.env.GEMINI_API_KEY?generateDraft:undefined,enableBridge:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true"});
+        const initialized=createConsoleRouter({enabled:true,autoApplyDrafts:true,autoActivate:true,runDraft,verifyPoll:verifyRuntimePoll,preparePollDelivery:prepareRuntimePoll,directPrivateRuntime:process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox",directPrivateDelivery:process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox"&&process.env.BOT_DEV_WHATSAPP_BRIDGE==="true",directGroupRuntime:process.env.BOT_DEV_GROUP_RUNTIME==="true"&&process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox",directGroupDelivery:process.env.BOT_DEV_GROUP_RUNTIME==="true"&&process.env.BOT_DEV_WHATSAPP_BRIDGE==="true",consumeInactive:true,diagnosticRegistry:process.env.BOT_DEV_ORCHESTRATOR==="true"?require("./aiCommandRegistry").getRegistry():undefined,selectDiagnosticTools:process.env.BOT_DEV_ORCHESTRATOR==="true"&&process.env.BOT_DEV_ORCHESTRATOR_AI==="true"&&process.env.GEMINI_API_KEY?selectWithGemini:undefined,lookupPublicationBase:process.env.BOT_DEV_GITHUB_PLAN==="true"?lookupBase:undefined,writePublicationBranch:process.env.BOT_DEV_GITHUB_BRANCH==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?createBranch:undefined,writePublicationCommit:process.env.BOT_DEV_GITHUB_COMMIT==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?writeCommit:undefined,writePublicationPR:process.env.BOT_DEV_GITHUB_PR==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?openPullRequest:undefined,queryPublicationCI:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?monitorCI:undefined,queryPublicationRecovery:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?recoverPublication:undefined,generateCode:process.env.BOT_DEV_CODE_AGENT==="true"&&process.env.GEMINI_API_KEY?generateDraft:undefined,enableBridge:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true"});
         // Cleanup idle workspaces even when no new console message arrives.
         const timer=setInterval(()=>{initialized.sweepExpired().catch(()=>{});},30000);
         timer.unref();
