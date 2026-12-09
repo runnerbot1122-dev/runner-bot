@@ -40,4 +40,18 @@ function formatResult(result,language="javascript"){
     const r=normalizeResult(result);
     return ["Developer Console — "+(language==="python"?"Python":"JavaScript"),r.label,"Código de saída: "+(r.exitCode??"indisponível"),"Saída do processo (não verificada):",r.output||"(sem saída)",...(r.truncated?["[Saída truncada]"]:[])].join("\n");
 }
-module.exports={normalizeResult,normalizeFailure,formatResult};
+// Compact only complete successful single-draft TAP reports; keep errors and unknown output intact.
+function compactDraftOutput(r,language){
+    if(r.status!=="passed"||r.truncated||!["javascript","javascript_async"].includes(language))return r.output;
+    const lines=r.output.split(/\r?\n/);
+    if(lines[0]!=="TAP version 13")return r.output;
+    const name=language==="javascript_async"?"async console draft":"console draft";
+    const i=lines.lastIndexOf("# Subtest: "+name);
+    if(i<1||lines[i+1]!=="ok 1 - "+name)return r.output;
+    const tail=lines.slice(i+2);
+    if(!tail.includes("1..1")||!tail.includes("# tests 1")||!tail.includes("# pass 1")||!tail.includes("# fail 0"))return r.output;
+    const output=lines.slice(1,i);
+    if(output.some(line=>line!=="#"&&!line.startsWith("# ")))return r.output;
+    return output.map(line=>line.slice(2)).join("\n");
+}
+module.exports={normalizeResult,normalizeFailure,formatResult,compactDraftOutput};
