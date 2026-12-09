@@ -1,6 +1,6 @@
 "use strict";
 const {allowedOwnerChat}=require("./aiOwnerChatAccess");
-const {createHash}=require("node:crypto");
+const {createHash,randomBytes}=require("node:crypto");
 const {createConsole,parseConsole,compactJavaScript,compactPython}=require("./aiDeveloperConsole");
 const {createFileManager}=require("./aiFileManager");
 const {createShellConsole}=require("./aiShellConsole");
@@ -12,7 +12,8 @@ const {projectContext}=require("./aiProjectContext");
 const {analyzeDraft,formatArchitecture}=require("./aiArchitectureReview");
 const {diagnoseDraft,formatDiagnosis}=require("./aiBugDetection");
 const {testCommand,validateCases}=require("./aiCommandTest");
-const {previewDraft,validateArgs,isPastedCommand,parsePastedCommand,formatPreviewOutput}=require("./aiDraftPreview");
+const {previewDraft,validateArgs,isPastedCommand,parsePastedCommand,decodePreviewMessages,formatPreviewMessage}=require("./aiDraftPreview");
+const {parsePreviewAction,sendDraftMenu}=require("./aiDraftMenu");
 const {checkSource}=require("./aiExecutionEngine");
 const {createPublicationPlanner,lookupBase,formatPlan}=require("./aiPublicationPlanner");
 const {createBranch}=require("./aiBranchManager");
@@ -47,6 +48,7 @@ const draftPattern=new RegExp("^\\\\[ \\t]+(new|edit)[ \\t]+("+PATH+")(?:"+ "[ \
 function requestKind(ctx){
     if(typeof ctx?.text!=="string"||typeof ctx.prefix!=="string"||!ctx.prefix)return null;
     const t=ctx.text;
+    if(ctx.previewMenuId!==undefined){const action=parsePreviewAction(ctx.previewMenuId);return action?{kind:"preview_click",...action}:null;}
     const control=ctx.prefix+"console";
     if(t===control||t.startsWith(control+" "))return {kind:"control",args:t.slice(control.length).trim().split(/\s+/).filter(Boolean)};
     const diagnosis=/^confirmar diagnostico ([a-f0-9]{32})$/.exec(t);
@@ -71,7 +73,7 @@ function requestKind(ctx){
     if(/^[$~\\](?:[ \t]|\r?\n)/.test(t))return {kind:"runtime"};
     return null;
 }
-function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateRuntime=false,directPrivateDelivery=false,directGroupRuntime=false,directGroupDelivery=false,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode,autoApplyDrafts=false,autoActivate=false,planCases,probeProvider=inspectProvider,lookupPublicationBase,writePublicationBranch,writePublicationCommit,writePublicationPR,queryPublicationCI,queryPublicationRecovery,diagnosticRegistry,selectDiagnosticTools,verifyPoll=verifyAdvancedPoll,preparePollDelivery}={}){
+function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateRuntime=false,directPrivateDelivery=false,directGroupRuntime=false,directGroupDelivery=false,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode,autoApplyDrafts=false,autoActivate=false,livePreviewMenus=false,planCases,probeProvider=inspectProvider,lookupPublicationBase,writePublicationBranch,writePublicationCommit,writePublicationPR,queryPublicationCI,queryPublicationRecovery,diagnosticRegistry,selectDiagnosticTools,verifyPoll=verifyAdvancedPoll,preparePollDelivery}={}){
     const sessions=new Map(),seen=new Map();
     const executions=[]; // Global rolling cost guard; closing a session does not reset it.
     const bridge=createBridge({enabled:enableBridge,now,sendTimeoutMs,verifyPoll,preparePollDelivery,directPrivateDelivery,directGroupDelivery});
@@ -82,7 +84,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
     const groupDirect=ctx=>ctx.isGroup===true&&ctx.message.key.participant===ctx.sender;
     const directDelivery=ctx=>directPrivateDelivery===true&&privateDirect(ctx)||directGroupDelivery===true&&groupDirect(ctx);
     const directRuntime=ctx=>directPrivateRuntime===true&&privateDirect(ctx)||directGroupRuntime===true&&groupDirect(ctx);
-    function newSession(){return {js:false,py:false,shell:false,wa:false,delivery:null,deliveryContext:null,console:createConsole({now,enablePython:true}),pending:null,manager:null,expiresAt:now()+TTL};}
+    function newSession(){return {js:false,py:false,shell:false,wa:false,delivery:null,deliveryContext:null,console:createConsole({now,enablePython:true}),pending:null,manager:null,previewMenus:new Map(),expiresAt:now()+TTL};}
     async function openShell(s,ctx){
         if(s.manager)return;
         const manager=await createFileManager(ctx);
@@ -127,12 +129,25 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
         lines.push("Análise estática: "+(p.architecture.status==="no_obvious_findings"&&p.diagnosis.status==="no_obvious_findings"?"sem alertas reconhecidos":"há alertas; consulte o diagnóstico."),"Salvo no ambiente isolado. Nenhuma alteração na produção.");
         return reply(lines.join("\n"));
     }
-    async function runPreview(s,name,args){
+    function previewResult(r,s,ctx,entry,name){
+        const messages=decodePreviewMessages(r).map(m=>{
+            if(m.type==="text")return m;
+            if(!(livePreviewMenus&&directRuntime(ctx)&&directDelivery(ctx)&&enableBridge&&name&&entry&&s.manager))return {type:"text",text:formatPreviewMessage(m)};
+            const token=randomBytes(16).toString("hex");
+            for(const [id,v] of s.previewMenus)if(v.expiresAt<=now())s.previewMenus.delete(id);
+            while(s.previewMenus.size>=8)s.previewMenus.delete(s.previewMenus.keys().next().value);
+            s.previewMenus.set(token,{name,hash:entry.currentHash,actions:new Set(m.menu.buttons.map(b=>b.id)),expiresAt:now()+120000});
+            return {type:"menu",menu:m.menu,token,command:name.split("/").pop().slice(0,-3)};
+        });
+        return messages.length===1&&messages[0].type==="text"?reply(messages[0].text):{handled:true,messages};
+    }
+    async function runPreview(s,name,args,ctx,expectedHash){
         if(!s.shell||!s.manager)return reply("Ative o terminal.");
         if(typeof runDraft!=="function")return reply("Worker isolado indisponível.");
         try{args=validateArgs(args);}catch{return reply("Informe até oito argumentos curtos.");}
         const entry=await s.manager.read(name);
         if(entry.originalHash!==null)return reply("Somente rascunhos novos são elegíveis.");
+        if(expectedHash&&entry.currentHash!==expectedHash)return reply("O rascunho mudou. Abra o menu novamente.");
         const review=await diagnoseDraft(name,entry.source);
         if(review.syntax!=="passed"||review.status!=="no_obvious_findings"||review.architecture.status!=="no_obvious_findings")return reply("O rascunho precisa de revisão antes da prévia isolada.");
         const t=now();
@@ -143,7 +158,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
         try{r=await previewDraft(entry,args,runDraft);}catch(e){r=normalizeFailure(e);}
         if(r.status==="passed"||r.status==="failed")s.lastPreview={name,args:[...args]};
         // Process output is untrusted; a successful execution is not an assertion of correctness.
-        return reply(formatPreviewOutput(r));
+        return previewResult(r,s,ctx,entry,name);
     }
     function status(s){
         return "Developer Console\nJavaScript: "+(s?.js?"on":"off")+"\nPython: "+(s?.py?"on":"off")+"\nTerminal: "+(s?.shell?"on":"off")+"\nWhatsApp: "+(s?.wa?"on":"off")+"\nDeveloper Agent: "+(s?.agent?"ativo":typeof generateCode==="function"?"disponível (ative o terminal)":"indisponível")+"\nWorker: "+(typeof runDraft==="function"?"configurado":"indisponível")+"\nRascunhos isolados; resultados visíveis nesta conversa.";
@@ -175,9 +190,17 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                     if(sessions.size>=MAX_SESSIONS)return reply("Limite de sessões atingido.");
                     s=newSession();sessions.set(key,s);
                 }
+                if(req.kind==="preview_click"&&!s)return reply("Menu de teste expirado.");
                 if(req.kind!=="control"&&!s)return consumeInactive===true?reply("Console desativada. Consulte "+ctx.prefix+"console status."): {handled:false};
                 if(seen.size>=MAX_SEEN)return reply("Limite de solicitações da console atingido.");
                 seen.set(event,now()+TTL);
+                if(req.kind==="preview_click"){
+                    if(!livePreviewMenus||!enableBridge||!directRuntime(ctx)||!directDelivery(ctx)||!s.shell||!s.manager)return reply("Menu de teste indisponível.");
+                    const saved=s.previewMenus.get(req.token);
+                    if(!saved||saved.expiresAt<=now()||!saved.actions.has(req.action))return reply("Menu de teste expirado ou ação inválida.");
+                    s.expiresAt=now()+TTL;
+                    return await runPreview(s,saved.name,[req.action],ctx,saved.hash);
+                }
                 if(autoRaw){
                     // Validate before setting the runtime flag. This is a per-session convenience only.
                     if(req.kind==="pasted_command"){s.js=true;}
@@ -234,7 +257,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                         s.console.cancel(ctx,s.pending.id);s.pending=null;
                     }
                     if(action==="off"&&runtime==="shell"&&s.manager){
-                        await s.manager.close();s.manager=null;s.terminal=null;s.agent=null;s.publication=null;s.diagnostic=null;s.latestDraft=null;s.lastPreview=null;
+                        await s.manager.close();s.manager=null;s.terminal=null;s.agent=null;s.publication=null;s.diagnostic=null;s.latestDraft=null;s.lastPreview=null;s.previewMenus.clear();
                     }
                     if(action==="off"&&runtime==="wa"&&s.delivery){bridge.cancel(ctx,s.delivery.id);s.delivery=null;s.deliveryContext=null;}
                     s[runtime]=action==="on";s.expiresAt=now()+TTL;
@@ -372,12 +395,12 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                     executions.push(t);
                     let r;
                     try{r=await previewDraft(parsed.entry,parsed.args,runDraft);}catch(e){r=normalizeFailure(e);}
-                    return reply(formatPreviewOutput(r));
+                    return previewResult(r,s,ctx);
                 }
                 if(req.kind==="draft_alias"){
                     const name="src/commands/member/"+req.name+".js";
                     if(!(await s.manager.list()).some(e=>e.name===name&&e.originalHash===null))return reply("Rascunho não encontrado nesta conversa.");
-                    return runPreview(s,name,req.args);
+                    return runPreview(s,name,req.args,ctx);
                 }
                 if(/^\\[ \t]+ai(?:[ \t]|$)/.test(ctx.text)){
                     if(!s.shell||!s.agent)return reply("Ative o terminal e configure o agente de código. Consulte "+ctx.prefix+"console help.");
@@ -394,11 +417,11 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                         if(action==="run"&&last[2]){
                             let args;
                             try{args=validateArgs(JSON.parse(last[2]));}catch{return reply("Argumentos inválidos.");}
-                            return runPreview(s,entry.name,args);
+                            return runPreview(s,entry.name,args,ctx);
                         }
                         if(action==="rerun"&&!last[2]){
                             if(s.lastPreview?.name!==entry.name)return reply("Ainda não há uma prévia anterior deste comando. Informe os argumentos primeiro.");
-                            return runPreview(s,entry.name,s.lastPreview.args);
+                            return runPreview(s,entry.name,s.lastPreview.args,ctx);
                         }
                         if(action==="diagnose"&&!last[2]){
                             const r=await diagnoseDraft(entry.name,entry.source);
@@ -662,7 +685,7 @@ async function processConsoleMessage(ctx){
         if(!routerInit)routerInit=(async()=>{
         let runDraft;
         try{runDraft=await configuredWorkerAsync();}catch{/* Fail closed; no fallback execution on the WhatsApp host. */}
-        const initialized=createConsoleRouter({enabled:true,autoApplyDrafts:true,autoActivate:true,runDraft,verifyPoll:verifyRuntimePoll,preparePollDelivery:prepareRuntimePoll,directPrivateRuntime:process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox",directPrivateDelivery:process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox"&&process.env.BOT_DEV_WHATSAPP_BRIDGE==="true",directGroupRuntime:process.env.BOT_DEV_GROUP_RUNTIME==="true"&&process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox",directGroupDelivery:process.env.BOT_DEV_GROUP_RUNTIME==="true"&&process.env.BOT_DEV_WHATSAPP_BRIDGE==="true",consumeInactive:true,diagnosticRegistry:process.env.BOT_DEV_ORCHESTRATOR==="true"?require("./aiCommandRegistry").getRegistry():undefined,selectDiagnosticTools:process.env.BOT_DEV_ORCHESTRATOR==="true"&&process.env.BOT_DEV_ORCHESTRATOR_AI==="true"&&process.env.GEMINI_API_KEY?selectWithGemini:undefined,lookupPublicationBase:process.env.BOT_DEV_GITHUB_PLAN==="true"?lookupBase:undefined,writePublicationBranch:process.env.BOT_DEV_GITHUB_BRANCH==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?createBranch:undefined,writePublicationCommit:process.env.BOT_DEV_GITHUB_COMMIT==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?writeCommit:undefined,writePublicationPR:process.env.BOT_DEV_GITHUB_PR==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?openPullRequest:undefined,queryPublicationCI:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?monitorCI:undefined,queryPublicationRecovery:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?recoverPublication:undefined,generateCode:process.env.BOT_DEV_CODE_AGENT==="true"&&process.env.GEMINI_API_KEY?generateDraft:undefined,enableBridge:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true"});
+        const initialized=createConsoleRouter({enabled:true,autoApplyDrafts:true,autoActivate:true,livePreviewMenus:true,runDraft,verifyPoll:verifyRuntimePoll,preparePollDelivery:prepareRuntimePoll,directPrivateRuntime:process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox",directPrivateDelivery:process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox"&&process.env.BOT_DEV_WHATSAPP_BRIDGE==="true",directGroupRuntime:process.env.BOT_DEV_GROUP_RUNTIME==="true"&&process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox",directGroupDelivery:process.env.BOT_DEV_GROUP_RUNTIME==="true"&&process.env.BOT_DEV_WHATSAPP_BRIDGE==="true",consumeInactive:true,diagnosticRegistry:process.env.BOT_DEV_ORCHESTRATOR==="true"?require("./aiCommandRegistry").getRegistry():undefined,selectDiagnosticTools:process.env.BOT_DEV_ORCHESTRATOR==="true"&&process.env.BOT_DEV_ORCHESTRATOR_AI==="true"&&process.env.GEMINI_API_KEY?selectWithGemini:undefined,lookupPublicationBase:process.env.BOT_DEV_GITHUB_PLAN==="true"?lookupBase:undefined,writePublicationBranch:process.env.BOT_DEV_GITHUB_BRANCH==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?createBranch:undefined,writePublicationCommit:process.env.BOT_DEV_GITHUB_COMMIT==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?writeCommit:undefined,writePublicationPR:process.env.BOT_DEV_GITHUB_PR==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?openPullRequest:undefined,queryPublicationCI:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?monitorCI:undefined,queryPublicationRecovery:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?recoverPublication:undefined,generateCode:process.env.BOT_DEV_CODE_AGENT==="true"&&process.env.GEMINI_API_KEY?generateDraft:undefined,enableBridge:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true"});
         // Cleanup idle workspaces even when no new console message arrives.
         const timer=setInterval(()=>{initialized.sweepExpired().catch(()=>{});},30000);
         timer.unref();
@@ -672,6 +695,15 @@ async function processConsoleMessage(ctx){
     }
     const r=await router.handle(ctx);
     if(!r.handled)return false;
+    if(r.messages){
+        if(!allowedOwnerChat(ctx)||!(ctx.isGroup===false&&ctx.sender===ctx.chat||ctx.isGroup===true&&process.env.BOT_DEV_GROUP_RUNTIME==="true"&&ctx.sender===ctx.message.key.participant)||typeof ctx.sock?.sendMessage!=="function")return true;
+        for(const message of r.messages){
+            if(message.type==="text"){await ctx.sock.sendMessage(ctx.chat,{text:message.text});continue;}
+            try{await sendDraftMenu({...ctx,command:message.command},message.menu,{previewToken:message.token});}
+            catch{await ctx.sock.sendMessage(ctx.chat,{text:"Não foi possível confirmar o envio do menu. "+formatPreviewMessage(message)});break;}
+        }
+        return true;
+    }
     if(r.text){
         // Exact owner origin already independently authorized by the handler.
         // Preserve executable snippets and output instead of applying decorative typography.
