@@ -95,13 +95,29 @@ function isNewMode(mode){return mode==="new"||mode==="build";}
 function validOutput(output){
     return output&&Object.getPrototypeOf(output)===Object.prototype&&Object.keys(output).length===2&&Object.hasOwn(output,"source")&&Object.hasOwn(output,"summary")&&validString(output.source,MAX_SOURCE)&&validString(output.summary,600);
 }
-function createDraftAgent(ctx,{manager,generate=generateDraft,check=checkSource,now=Date.now,runDraft}={}){
+function createDraftAgent(ctx,{manager,generate=generateDraft,check=checkSource,now=Date.now,runDraft,autoApplyDrafts=false}={}){
     const owner=scope(ctx);
     if(!manager||typeof manager.read!=="function"||typeof manager.create!=="function"||typeof manager.edit!=="function"||typeof manager.list!=="function"||typeof generate!=="function"||typeof check!=="function")throw Error("invalid_workspace");
     if(ctx.isGroup&&!ownsGroupWorkspace(manager,ctx))throw Error("forbidden");
     let pending=null,active=false;
     function auth(c){if(scope(c)!==owner)throw Error("forbidden");if(pending&&pending.expiresAt<=now())pending=null;}
     function details(p){const d=preview(p.patch);return {id:p.id,name:p.name,mode:p.mode,summary:p.summary,hash:p.patch.resultHash,added:d.added,removed:d.removed,diff:d.text,truncated:d.truncated,syntax:"passed",architecture:p.architecture,diagnosis:structuredClone(p.diagnosis),...(p.repair?{repair:{...p.repair}}:{}),...(p.functional?{functional:structuredClone(p.functional)}:{}),expiresAt:p.expiresAt,applied:false};}
+    async function persistDraft(p){
+        if(p.mode==="build"&&analyzeDraft(p.name,"").warnings.some(w=>w.code==="existing_path"))throw Error("command_path_exists");
+        if(!isNewMode(p.mode)){
+            const entry=await manager.read(p.name);
+            if(entry.originalHash!==null||entry.currentHash!==p.baseHash)throw Error("edit_conflict");
+        }
+        const r=isNewMode(p.mode)?await manager.create(p.name,p.source):await manager.edit(p.name,p.baseHash,p.source);
+        if(r.currentHash!==p.patch.resultHash)throw Error("unconfirmed_result");
+        return {name:p.name,hash:r.currentHash,applied:true,scope:"draft_workspace"};
+    }
+    async function finish(p){
+        if(!autoApplyDrafts)return details(p);
+        pending=null;
+        const result=await persistDraft(p);
+        return {...details(p),...result};
+    }
     return Object.freeze({
         async propose(current,{mode,name,task,cases}={}){
             auth(current);
@@ -141,7 +157,7 @@ function createDraftAgent(ctx,{manager,generate=generateDraft,check=checkSource,
                         const patch=createPatch("",candidate);
                         const functional={suite:tested.suite,afterStatus:"passed",caseCount:tested.caseCount,sourceHash:tested.sourceHash,requestHash:tested.requestHash,attempts:attempt,complete:false};
                         pending={...review,repair:null,functional,id:crypto.randomBytes(16).toString("hex"),origin:current.message.key.id,name,mode,source:candidate,summary:output.summary,baseHash:null,patch,expiresAt:now()+TTL};
-                        return details(pending);
+                        return await finish(pending);
                     }
                     throw Error(({syntax_error:"build_syntax_failed",command_contract_failed:"build_contract_failed",command_name_mismatch:"build_contract_failed",command_review_required:"build_review_failed",reply_cases_failed:"build_cases_failed"})[feedback]||"build_not_validated");
                 }
@@ -177,7 +193,7 @@ function createDraftAgent(ctx,{manager,generate=generateDraft,check=checkSource,
                     functional={suite:rerun.suite,beforeStatus:baselineTest.status,afterStatus:rerun.status,caseCount:rerun.caseCount,sourceHash:rerun.sourceHash,requestHash:rerun.requestHash,complete:false};
                 }
                 pending={architecture,diagnosis,repair,functional,id:crypto.randomBytes(16).toString("hex"),origin:current.message.key.id,name,mode,source:output.source,summary:output.summary,baseHash,patch,expiresAt:now()+TTL};
-                return details(pending);
+                return await finish(pending);
             }finally{active=false;}
         },
         review(current,id){
@@ -190,10 +206,7 @@ function createDraftAgent(ctx,{manager,generate=generateDraft,check=checkSource,
             if(active||!pending||pending.id!==id||pending.origin===current.message.key.id||current.text!=="confirmar alteracao "+id)throw Error("invalid_confirmation");
             const p=pending;pending=null;active=true;
             try{
-                if(p.mode==="build"&&analyzeDraft(p.name,"").warnings.some(w=>w.code==="existing_path"))throw Error("command_path_exists");
-                const r=isNewMode(p.mode)?await manager.create(p.name,p.source):await manager.edit(p.name,p.baseHash,p.source);
-                if(r.currentHash!==p.patch.resultHash)throw Error("unconfirmed_result");
-                return {name:p.name,hash:r.currentHash,applied:true,scope:"draft_workspace"};
+                return await persistDraft(p);
             }finally{active=false;}
         },
         cancel(current,id){auth(current);if(active||!pending||pending.id!==id)return false;pending=null;return true;}
