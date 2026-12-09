@@ -4,7 +4,7 @@ const {createConsole,parseConsole,compactJavaScript}=require("./aiDeveloperConso
 const {createFileManager}=require("./aiFileManager");
 const {createShellConsole}=require("./aiShellConsole");
 const {normalizeResult,normalizeFailure}=require("./aiConsoleResult");
-const {configuredWorker}=require("./aiWorkerClient");
+const {configuredWorkerAsync}=require("./aiWorkerClient");
 const {createBridge}=require("./aiWhatsAppBridge");
 const {createDraftAgent,generateDraft}=require("./aiDraftAgent");
 const {projectContext}=require("./aiProjectContext");
@@ -411,16 +411,25 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
         }
     });
 }
-let router;
+let router,routerInit;
 async function processConsoleMessage(ctx){
     if(process.env.BOT_DEV_CONSOLE!=="true")return false;
+    // The paid sandbox backend is restricted to the owner’s private chat.
+    if(process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox"&&ctx.isGroup){
+        if(ctx.isOwner===true&&requestKind(ctx)){await ctx.reply("Console com sandbox disponível somente no privado.");return true;}
+        return false;
+    }
     if(!router){
+        if(!routerInit)routerInit=(async()=>{
         let runDraft;
-        try{runDraft=configuredWorker();}catch{/* Invalid worker configuration fails closed; shell remains available. */}
-        router=createConsoleRouter({enabled:true,runDraft,consumeInactive:true,diagnosticRegistry:process.env.BOT_DEV_ORCHESTRATOR==="true"?require("./aiCommandRegistry").getRegistry():undefined,selectDiagnosticTools:process.env.BOT_DEV_ORCHESTRATOR==="true"&&process.env.BOT_DEV_ORCHESTRATOR_AI==="true"&&process.env.GEMINI_API_KEY?selectWithGemini:undefined,lookupPublicationBase:process.env.BOT_DEV_GITHUB_PLAN==="true"?lookupBase:undefined,writePublicationBranch:process.env.BOT_DEV_GITHUB_BRANCH==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?createBranch:undefined,writePublicationCommit:process.env.BOT_DEV_GITHUB_COMMIT==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?writeCommit:undefined,writePublicationPR:process.env.BOT_DEV_GITHUB_PR==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?openPullRequest:undefined,queryPublicationCI:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?monitorCI:undefined,queryPublicationRecovery:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?recoverPublication:undefined,generateCode:process.env.BOT_DEV_CODE_AGENT==="true"&&process.env.GEMINI_API_KEY?generateDraft:undefined,enableBridge:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true"});
+        try{runDraft=await configuredWorkerAsync();}catch{/* Fail closed; no fallback execution on the WhatsApp host. */}
+        const initialized=createConsoleRouter({enabled:true,runDraft,consumeInactive:true,diagnosticRegistry:process.env.BOT_DEV_ORCHESTRATOR==="true"?require("./aiCommandRegistry").getRegistry():undefined,selectDiagnosticTools:process.env.BOT_DEV_ORCHESTRATOR==="true"&&process.env.BOT_DEV_ORCHESTRATOR_AI==="true"&&process.env.GEMINI_API_KEY?selectWithGemini:undefined,lookupPublicationBase:process.env.BOT_DEV_GITHUB_PLAN==="true"?lookupBase:undefined,writePublicationBranch:process.env.BOT_DEV_GITHUB_BRANCH==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?createBranch:undefined,writePublicationCommit:process.env.BOT_DEV_GITHUB_COMMIT==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?writeCommit:undefined,writePublicationPR:process.env.BOT_DEV_GITHUB_PR==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?openPullRequest:undefined,queryPublicationCI:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?monitorCI:undefined,queryPublicationRecovery:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?recoverPublication:undefined,generateCode:process.env.BOT_DEV_CODE_AGENT==="true"&&process.env.GEMINI_API_KEY?generateDraft:undefined,enableBridge:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true"});
         // Cleanup idle workspaces even when no new console message arrives.
-        const timer=setInterval(()=>{router.sweepExpired().catch(()=>{});},30000);
+        const timer=setInterval(()=>{initialized.sweepExpired().catch(()=>{});},30000);
         timer.unref();
+        return initialized;
+        })();
+        router=await routerInit;
     }
     const r=await router.handle(ctx);
     if(!r.handled)return false;
