@@ -23,6 +23,24 @@ function parseNaturalDeveloper(text,botName=""){
             return {command:"\\ ai build "+path(create[1])+"\n"+JSON.stringify({task,cases})};
         }catch{return {error:"Casos inválidos. Use até três pares, por exemplo: casos: 2 -> 4; 5 -> 10"};}
     }
+    // Resolve references only inside the authorized console session, never from chat history or the model.
+    const follow=value.replace(/^agora\s+/iu,"").replace(/^(?:pode|consegue)\s+/iu,"");
+    const code=/^(?:manda|mande|enviar|envia|envie|mostra|mostre|mostrar|me envia|me envie|me manda|me mande)\s+(?:o\s+)?c[oó]digo(?:\s+(?:completo|atualizado))?(?:\s+(?:do comando(?:\s+(?:criado|atualizado|anterior))?|do rascunho|dele))?[.!?]?$/iu;
+    if(code.test(follow))return {command:"\\ ai last-code"};
+    const trial=/^(?:testa|teste|testar|executa|execute|executar)\s+(?:ele|esse comando|este comando|o comando|o rascunho)(?:\s+(?:usando|com|usando o|com o))\s+(?:(?:o\s+)?(?:n[uú]mero|valor)\s+)?(.+)$/iu.exec(follow);
+    if(trial){
+        const args=trial[1].replace(/[!?]$/u,"").trim().split(/\s+/u);
+        if(args.length>8||args.some(a=>Buffer.byteLength(a)>100))return {error:"Informe até oito argumentos curtos."};
+        return {command:"\\ ai last-run\n"+JSON.stringify(args)};
+    }
+    if(/^(?:analisa|analise|diagnostica|diagnostique)\s+(?:ele|esse comando|este comando|o comando criado|o rascunho)[.!?]?$/iu.test(follow))return {command:"\\ ai last-diagnose"};
+    if(/^(?:corrige|corrija)\s+(?:ele|esse comando|este comando|o código|o rascunho)[.!?]?$/iu.test(follow))return {command:"\\ ai last-fix"};
+    const edit=/^(?:adiciona|adicione|altera|altere|muda|mude|modifica|modifique|corrige|corrija)\s+(.+)$/iu.exec(follow);
+    // Limit implicit editing to an explicit reference to a code feature, not general bot instructions.
+    if(edit&&/^(?:uma mensagem de erro|uma validação|a mensagem de erro|o código (?:dele|do comando|do rascunho)|a resposta (?:dele|do comando|do rascunho))\b/iu.test(edit[1])){
+        if(Buffer.byteLength(follow)>3000)return {error:"Descreva uma alteração mais curta."};
+        return {command:"\\ ai last-edit\n"+follow};
+    }
     const draft=/^(?:analisa|analise|diagnostica|diagnostique|corrige|corrija)\s+(?:o\s+)?rascunho\s+([a-z][a-z0-9_-]{0,39})[.!?]?$/iu.exec(value);
     if(draft)return {command:"\\ ai "+(/^corrig/iu.test(value)?"fix":"diagnose")+" "+path(draft[1])};
     const test=/^(?:testa|teste)\s+(?:o\s+)?rascunho\s+([a-z][a-z0-9_-]{0,39})\s+com\s+casos:\s*(.+)$/iu.exec(value);
