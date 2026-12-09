@@ -400,7 +400,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                 if(req.kind==="draft_alias"){
                     const name="src/commands/member/"+req.name+".js";
                     if(!(await s.manager.list()).some(e=>e.name===name&&e.originalHash===null))return reply("Rascunho não encontrado nesta conversa.");
-                    return runPreview(s,name,req.args,ctx);
+                    return await runPreview(s,name,req.args,ctx);
                 }
                 if(/^\\[ \t]+ai(?:[ \t]|$)/.test(ctx.text)){
                     if(!s.shell||!s.agent)return reply("Ative o terminal e configure o agente de código. Consulte "+ctx.prefix+"console help.");
@@ -417,11 +417,11 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                         if(action==="run"&&last[2]){
                             let args;
                             try{args=validateArgs(JSON.parse(last[2]));}catch{return reply("Argumentos inválidos.");}
-                            return runPreview(s,entry.name,args,ctx);
+                            return await runPreview(s,entry.name,args,ctx);
                         }
                         if(action==="rerun"&&!last[2]){
                             if(s.lastPreview?.name!==entry.name)return reply("Ainda não há uma prévia anterior deste comando. Informe os argumentos primeiro.");
-                            return runPreview(s,entry.name,s.lastPreview.args,ctx);
+                            return await runPreview(s,entry.name,s.lastPreview.args,ctx);
                         }
                         if(action==="diagnose"&&!last[2]){
                             const r=await diagnoseDraft(entry.name,entry.source);
