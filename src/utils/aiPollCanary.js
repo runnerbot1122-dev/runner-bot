@@ -20,7 +20,7 @@ function readConfig(env,id){
     if(lid!==undefined&&(!/^[0-9]{5,20}@lid$/.test(lid)||typeof lid!=="string"))throw Error("invalid_canary_config");
     return Object.freeze({...accounts,phoneChat:accounts.chat,chat:lid??accounts.chat,sessionId:id});
 }
-function createCanary({baileys,config,enabled=()=>false,now=Date.now,timeoutMs=15000}){
+function createCanary({baileys,config,enabled=()=>false,now=Date.now,timeoutMs=15000,direct=false}){
     if(!config||typeof enabled!=="function"||!Number.isInteger(timeoutMs)||timeoutMs<50||timeoutMs>30000)throw Error("invalid_canary_config");
     const store=createDevelopmentPollStore({offline:true,baileys,chat:config.chat,allowLid:config.chat.endsWith("@lid"),sessionId:config.sessionId,now,maxEntries:3,ttlMs:600000});
     let socket=null,open=false,disabled=false,pending=null,active=false,windowEnd=0;
@@ -49,18 +49,24 @@ function createCanary({baileys,config,enabled=()=>false,now=Date.now,timeoutMs=1
         if(text===base+"status")return "Teste restrito: "+(disabled?"desativado":active?"envio em andamento":windowEnd&&now()>=windowEnd?"janela encerrada":"disponível")+". Tentativas: "+attempted.size+"/3. Entrega real ainda não validada.";
         if(disabled||active)return "Teste indisponível.";
         if(windowEnd&&now()>=windowEnd){pending=null;return "Janela de teste encerrada.";}
+        let plan;
         if(text===base+"a"||text===base+"b"||text===base+"c"){
             const which=text.slice(-1);
             if(attempted.has(which))return "Este caso já foi tentado. Não será repetido automaticamente.";
             if(pending&&now()<pending.expiresAt)return "Já existe uma confirmação pendente.";
             if(!windowEnd)windowEnd=now()+15*60000;
             const p={...cases[which],values:[...cases[which].values],...(which==="a"?{endDate:new Date(now()+300000).toISOString()}:{})};
-            const id=randomBytes(16).toString("hex");
-            pending={which,id,p,origin:ctx.message.key.id,expiresAt:now()+60000};
-            return "Prévia fictícia (privacidade não validada):\n"+JSON.stringify(p,null,2)+"\nConfirme em até 60s: confirmar polltest "+id;
+            if(direct===true){
+                plan={which,p,expiresAt:now()+60000};
+            }else{
+                const id=randomBytes(16).toString("hex");
+                pending={which,id,p,origin:ctx.message.key.id,expiresAt:now()+60000};
+                return "Prévia fictícia (privacidade não validada):\n"+JSON.stringify(p,null,2)+"\nConfirme em até 60s: confirmar polltest "+id;
+            }
+        }else{
+            plan=pending;
+            if(!plan||text!=="confirmar polltest "+plan.id||plan.origin===ctx.message.key.id||now()>=plan.expiresAt)return "Confirmação inválida ou expirada.";
         }
-        const plan=pending;
-        if(!plan||text!=="confirmar polltest "+plan.id||plan.origin===ctx.message.key.id||now()>=plan.expiresAt)return "Confirmação inválida ou expirada.";
         pending=null;attempted.add(plan.which);active=true;
         let timer,started=false;
         const task=Promise.resolve().then(async()=>{
@@ -90,7 +96,7 @@ function configureConnection({env=process.env,id,state,baileys}){
     if(!singleton){
         const restore=installCandidateCodec(baileys,{isolatedAcceptance:true});
         try{
-            const controller=createCanary({baileys,config,enabled:()=>{try{return JSON.stringify(readConfig(env,id))===fingerprint;}catch{return false;}}});
+            const controller=createCanary({baileys,config,direct:true,enabled:()=>{try{return JSON.stringify(readConfig(env,id))===fingerprint;}catch{return false;}}});
             singleton={fingerprint,controller};
         }catch(e){restore();throw e;}
     }
