@@ -1,5 +1,6 @@
 "use strict";
 const {allowedOwnerChat}=require("./aiOwnerChatAccess");
+const {createHash}=require("node:crypto");
 const {createConsole,parseConsole,compactJavaScript}=require("./aiDeveloperConsole");
 const {createFileManager}=require("./aiFileManager");
 const {createShellConsole}=require("./aiShellConsole");
@@ -47,8 +48,9 @@ function requestKind(ctx){
     if(/^[$~\\](?:[ \t]|\r?\n)/.test(t))return {kind:"runtime"};
     return null;
 }
-function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode,lookupPublicationBase,writePublicationBranch,writePublicationCommit,writePublicationPR,queryPublicationCI,queryPublicationRecovery,diagnosticRegistry,selectDiagnosticTools,verifyPoll=verifyAdvancedPoll,preparePollDelivery}={}){
+function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateRuntime=false,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode,lookupPublicationBase,writePublicationBranch,writePublicationCommit,writePublicationPR,queryPublicationCI,queryPublicationRecovery,diagnosticRegistry,selectDiagnosticTools,verifyPoll=verifyAdvancedPoll,preparePollDelivery}={}){
     const sessions=new Map(),seen=new Map();
+    const executions=[]; // Global rolling cost guard; closing a session does not reset it.
     const bridge=createBridge({enabled:enableBridge,now,sendTimeoutMs,verifyPoll,preparePollDelivery});
     let busy=false;
     const reply=(text)=>({handled:true,text});
@@ -62,6 +64,11 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
         const t=now();
         for(const [k,s] of sessions)if(s.expiresAt<=t)await close(k,s);
         for(const [k,exp] of seen)if(exp<=t)seen.delete(k);
+    }
+    async function executeDraft(draft){
+        let r;
+        try{r=normalizeResult(await runDraft(draft));}catch(e){r=normalizeFailure(e);}
+        return reply([r.label,"Saída não verificada:",r.output||"(sem saída)",...(r.truncated?["[Saída truncada]"]:[])].join("\n"));
     }
     function status(s){
         return "Developer Console\nJavaScript: "+(s?.js?"on":"off")+"\nPython: "+(s?.py?"on":"off")+"\nTerminal: "+(s?.shell?"on":"off")+"\nWhatsApp: "+(s?.wa?"on":"off")+"\nDeveloper Agent: "+(s?.agent?"ativo":typeof generateCode==="function"?"disponível (ative o terminal)":"indisponível")+"\nWorker: "+(typeof runDraft==="function"?"configurado":"indisponível")+"\nRascunhos isolados; resultados visíveis nesta conversa.";
@@ -404,6 +411,15 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,enableBridge=f
                 }
                 const draft=parseConsole(ctx.text);
                 if(!draft||!(["javascript","javascript_async"].includes(draft.language)?s.js:s.py))return reply("Runtime desativado.");
+                if(directPrivateRuntime===true&&ctx.isGroup===false&&ctx.sender===ctx.chat){
+                    if(typeof runDraft!=="function")return reply("Worker isolado indisponível.");
+                    const t=now();
+                    while(executions.length&&executions[0]<=t-TTL)executions.shift();
+                    if(executions.length>=10)return reply("Limite de 10 execuções isoladas por 10 minutos atingido.");
+                    executions.push(t);
+                    const hash=createHash("sha256").update(draft.source,"utf8").digest("hex");
+                    return await executeDraft({...draft,hash});
+                }
                 const p=s.console.propose(ctx);s.pending=p;
                 return reply("Rascunho "+p.language+" ("+p.bytes+" bytes)\nSHA-256: "+p.hash+"\nConfirme em até 60s: confirmar "+p.id+"\nA saída será visível nesta conversa.");
             }catch{return reply("Não foi possível concluir a operação da console.");}
@@ -423,7 +439,7 @@ async function processConsoleMessage(ctx){
         if(!routerInit)routerInit=(async()=>{
         let runDraft;
         try{runDraft=await configuredWorkerAsync();}catch{/* Fail closed; no fallback execution on the WhatsApp host. */}
-        const initialized=createConsoleRouter({enabled:true,runDraft,consumeInactive:true,diagnosticRegistry:process.env.BOT_DEV_ORCHESTRATOR==="true"?require("./aiCommandRegistry").getRegistry():undefined,selectDiagnosticTools:process.env.BOT_DEV_ORCHESTRATOR==="true"&&process.env.BOT_DEV_ORCHESTRATOR_AI==="true"&&process.env.GEMINI_API_KEY?selectWithGemini:undefined,lookupPublicationBase:process.env.BOT_DEV_GITHUB_PLAN==="true"?lookupBase:undefined,writePublicationBranch:process.env.BOT_DEV_GITHUB_BRANCH==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?createBranch:undefined,writePublicationCommit:process.env.BOT_DEV_GITHUB_COMMIT==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?writeCommit:undefined,writePublicationPR:process.env.BOT_DEV_GITHUB_PR==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?openPullRequest:undefined,queryPublicationCI:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?monitorCI:undefined,queryPublicationRecovery:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?recoverPublication:undefined,generateCode:process.env.BOT_DEV_CODE_AGENT==="true"&&process.env.GEMINI_API_KEY?generateDraft:undefined,enableBridge:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true"});
+        const initialized=createConsoleRouter({enabled:true,runDraft,directPrivateRuntime:process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox",consumeInactive:true,diagnosticRegistry:process.env.BOT_DEV_ORCHESTRATOR==="true"?require("./aiCommandRegistry").getRegistry():undefined,selectDiagnosticTools:process.env.BOT_DEV_ORCHESTRATOR==="true"&&process.env.BOT_DEV_ORCHESTRATOR_AI==="true"&&process.env.GEMINI_API_KEY?selectWithGemini:undefined,lookupPublicationBase:process.env.BOT_DEV_GITHUB_PLAN==="true"?lookupBase:undefined,writePublicationBranch:process.env.BOT_DEV_GITHUB_BRANCH==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?createBranch:undefined,writePublicationCommit:process.env.BOT_DEV_GITHUB_COMMIT==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?writeCommit:undefined,writePublicationPR:process.env.BOT_DEV_GITHUB_PR==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?openPullRequest:undefined,queryPublicationCI:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?monitorCI:undefined,queryPublicationRecovery:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?recoverPublication:undefined,generateCode:process.env.BOT_DEV_CODE_AGENT==="true"&&process.env.GEMINI_API_KEY?generateDraft:undefined,enableBridge:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true"});
         // Cleanup idle workspaces even when no new console message arrives.
         const timer=setInterval(()=>{initialized.sweepExpired().catch(()=>{});},30000);
         timer.unref();
@@ -433,7 +449,12 @@ async function processConsoleMessage(ctx){
     }
     const r=await router.handle(ctx);
     if(!r.handled)return false;
-    if(r.text)await ctx.reply(r.text);
+    if(r.text){
+        // Exact private owner origin already independently authorized by the handler.
+        // Preserve executable snippets and output instead of applying decorative typography.
+        if(ctx.isGroup===false&&ctx.isOwner===true&&ctx.sender===ctx.chat&&ctx.message?.key?.remoteJid===ctx.chat&&ctx.message.key.fromMe===false&&typeof ctx.sock?.sendMessage==="function")await ctx.sock.sendMessage(ctx.chat,{text:r.text});
+        else await ctx.reply(r.text);
+    }
     return true;
 }
 module.exports={createConsoleRouter,processConsoleMessage,requestKind};
