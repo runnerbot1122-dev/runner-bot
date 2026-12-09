@@ -409,3 +409,64 @@ test("quick reply menu payload survives Baileys codec and routes actions to its 
     await sendDraftMenu({chat,sock:{user:{id:sender},relayMessage:async(to,message,options)=>{assert.equal(to,chat);assert.ok(options.messageId);verifyMenuWire(message,lib.proto.Message);relayed++;}},command:"buildfixture"},menuFixture,{baileys:lib});
     assert.equal(relayed,1);
 });
+
+
+test("named draft previews deliver multiple messages in order and bind interactive actions to the owner session",async()=>{
+    let clock=1000,runs=0;
+    const router=createConsoleRouter({enabled:true,autoActivate:true,autoApplyDrafts:true,livePreviewMenus:true,enableBridge:true,directGroupRuntime:true,directGroupDelivery:true,now:()=>clock,planCases:async()=>menuPlan,generateCode:async()=>({source:menuSource,summary:"Menu"}),runDraft:async d=>{
+        if(d.language==="command_test")return {hash:d.hash,status:"passed",exitCode:0,output:"fixture"};
+        runs++;
+        const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
+        const output=await new AsyncFunction(d.source)();
+        return {hash:d.hash,status:"passed",exitCode:0,output};
+    }});
+    const click=(token,action,changes={})=>ctx("",{previewMenuId:"draft_preview|"+token+"|"+action,...changes});
+    try{
+        const built=await router.handle(ctx("\\ ai build "+name+"\n"+JSON.stringify({task:"Menu",autoCases:true})));
+        assert.match(built.text,/Rascunho criado/);
+        const r=await router.handle(ctx("$buildfixture"));
+        assert.equal(r.messages.length,1);
+        assert.equal(r.messages[0].type,"menu");
+        assert.deepEqual(r.messages[0].menu,menuFixture);
+        const token=r.messages[0].token;
+        assert.match(token,/^[a-f0-9]{32}$/);
+        assert.equal((await router.handle(click(token,"info",{isOwner:false}))).handled,false);
+        assert.match((await router.handle(click(token,"info",{sessionId:"other"}))).text,/expirado/);
+        assert.match((await router.handle(click(token,"not_registered"))).text,/inválida/);
+        const input=click(token,"info");
+        assert.equal((await router.handle(input)).text,"Informações");
+        assert.equal((await router.handle(input)).text,undefined);
+        assert.equal((await router.handle(click(token,"help"))).text,"Ajuda");
+        const multiple='module.exports={name:"multiteste",execute:async ctx=>{await ctx.reply("Primeira");await ctx.reply("Segunda");}};';
+        const result=await router.handle(ctx("$"+multiple));
+        assert.deepEqual(result.messages,[{type:"text",text:"Primeira"},{type:"text",text:"Segunda"}]);
+        clock+=120001;
+        assert.match((await router.handle(click(token,"info"))).text,/expirado/);
+        assert.equal(runs,4);
+    }finally{await router.handle(ctx("7console close"));}
+});
+test("preview transport sends separate messages and a codec verified menu only to the authorized chat",async()=>{
+    const {deliverPreviewMessages}=require("../src/utils/aiConsoleRouter");
+    const {menuContent,verifyMenuWire,parsePreviewAction}=require("../src/utils/aiDraftMenu");
+    const lib=require("@whiskeysockets/baileys");
+    const token="a".repeat(32),calls=[];
+    const c=ctx("",{sock:{sendMessage:async(to,payload)=>{assert.equal(to,chat);calls.push(payload.text);}}});
+    const messages=[{type:"text",text:"Primeira"},{type:"menu",menu:menuFixture,token,command:"buildfixture"},{type:"text",text:"Segunda"}];
+    const sendMenu=async(context,menu,opts)=>{
+        assert.equal(context.chat,chat);
+        const payload=menuContent(context.command,menu,opts);
+        const decoded=verifyMenuWire(payload,lib.proto.Message);
+        const id=JSON.parse(decoded.viewOnceMessage.message.interactiveMessage.nativeFlowMessage.buttons[0].buttonParamsJson).id;
+        assert.deepEqual(parsePreviewAction(id),{token,action:"info"});
+        calls.push("menu");
+    };
+    await deliverPreviewMessages(c,messages,{sendMenu,groupAllowed:true});
+    assert.deepEqual(calls,["Primeira","menu","Segunda"]);
+    await deliverPreviewMessages({...c,isOwner:false},messages,{sendMenu,groupAllowed:true});
+    await deliverPreviewMessages(c,messages,{sendMenu,groupAllowed:false});
+    assert.deepEqual(calls,["Primeira","menu","Segunda"]);
+    await deliverPreviewMessages(c,messages,{groupAllowed:true,sendMenu:async()=>{throw Error("transport error");}});
+    assert.equal(calls[3],"Primeira");
+    assert.match(calls[4],/Não foi possível confirmar o envio do menu/);
+    assert.equal(calls.length,5);
+});
