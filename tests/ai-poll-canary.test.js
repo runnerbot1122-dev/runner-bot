@@ -9,10 +9,10 @@ const account="11111111111",recipient="22222222222",chat=recipient+"@s.whatsapp.
 const start=Date.parse("2026-12-07T21:00:00.000Z");
 const env={BOT_DEV_POLL_ACCEPTANCE:"true",BOT_DEV_POLL_TEST_SESSION:sessionId,BOT_DEV_POLL_SINGLE_SESSION_ACK:"true",BOT_DEV_POLL_TEST_SENDER:account,BOT_DEV_POLL_TEST_RECIPIENT:recipient};
 const config=readConfig(env,sessionId);
-function setup({timeoutMs=15000,relay}={}){
+function setup({timeoutMs=15000,relay,direct=false}={}){
     let clock=start,on=true,seq=0;
     const sends=[];
-    const c=createCanary({baileys,config,now:()=>clock,enabled:()=>on,timeoutMs});
+    const c=createCanary({baileys,config,now:()=>clock,enabled:()=>on,timeoutMs,direct});
     const socket={user:{id:account+":1@s.whatsapp.net"},async relayMessage(jid,message,opts){
         const bytes=Buffer.from(baileys.proto.Message.encode(message).finish());
         const saved=await c.getMessage({id:opts.messageId,remoteJid:jid,fromMe:true});
@@ -96,4 +96,24 @@ test("startup guard rejects unregistered or different sender; inactive config do
         assert.throws(()=>configureConnection({env,id:sessionId,state:{creds},baileys}),/requires_existing_test_sender/);
     }
     assert.equal(baileys.proto.Message.PollCreationMessage.encode,original);
+});
+
+test("direct synthetic canaries submit only from the exact authorized private context and never repeat a case",async()=>{
+    const restore=installCandidateCodec(baileys,{offline:true});
+    try{
+        const f=setup({direct:true});
+        assert.equal(await f.handle("7polltest a",{isOwner:false}),null);
+        assert.equal(await f.handle("7polltest a",{sessionId:"other"}),null);
+        for(const which of ["a","b","c"]){
+            const result=await f.handle("7polltest "+which);
+            assert.match(result,/Envio submetido/);
+            assert.doesNotMatch(result,/Confirme em/);
+            assert.match(await f.handle("7polltest "+which),/já foi tentado/);
+        }
+        assert.equal(f.sends.length,3);
+        assert.deepEqual(f.sends.map(s=>inspectOfflineExtensions(s.bytes,64)),[{endTime:String(start+300000)},{hideParticipantName:true},{allowAddOption:true}]);
+        assert.match(await f.handle("7polltest off"),/desativado/);
+        assert.match(await f.handle("7polltest a"),/indisponível/);
+        assert.equal(f.sends.length,3);
+    }finally{restore();}
 });
