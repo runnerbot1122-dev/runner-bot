@@ -40,7 +40,9 @@ function createBridge({enabled=false,now=Date.now,sendTimeoutMs=15000,verifyPoll
         propose(ctx,request){
             const owner=authorize(ctx);prune();
             const approved=validate(request,{now});
-            if(pending.size>=MAX_PENDING||recent.size>=MAX_RECENT||recent.has(owner)||[...pending.values()].some(p=>p.owner===owner))throw Error("busy");
+            if(recent.has(owner))throw Error("busy_cooldown");
+            if([...pending.values()].some(p=>p.owner===owner))throw Error("busy_pending_delivery");
+            if(active||pending.size>=MAX_PENDING||recent.size>=MAX_RECENT)throw Error("busy");
             const id=crypto.randomBytes(16).toString("hex"),expiresAt=now()+TTL;
             pending.set(id,{owner,origin:ctx.message.key.id,approved,expiresAt});
             return {id,expiresAt,operation:approved.operation,preview:structuredClone(approved.content)};
