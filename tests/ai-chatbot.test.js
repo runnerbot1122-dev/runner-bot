@@ -81,3 +81,28 @@ test("generated original stickers are valid distinct 512x512 WebP images",async(
         assert.equal(meta.format,"webp");assert.equal(meta.width,512);assert.equal(meta.height,512);
     }
 });
+
+test("typing presence begins with actual response work and stops on success or failure",async()=>{
+    const {withTyping}=require("../src/utils/aiTypingPresence");
+    const events=[],c={chat:"123@g.us",sock:{async sendPresenceUpdate(type,jid){events.push([type,jid]);}}};
+    const flush=()=>new Promise(resolve=>setImmediate(resolve));
+    assert.equal(await withTyping(c,async()=>{await flush();assert.deepEqual(events,[["composing",c.chat]]);return 42;}),42);
+    await flush();
+    assert.deepEqual(events,[["composing",c.chat],["paused",c.chat]]);
+    events.length=0;
+    await assert.rejects(withTyping(c,async()=>{await flush();throw Error("failed");}),/failed/);
+    await flush();
+    assert.deepEqual(events,[["composing",c.chat],["paused",c.chat]]);
+});
+test("typing presence does not block responses or stop an overlapping answer",async()=>{
+    const {startTyping,withTyping}=require("../src/utils/aiTypingPresence");
+    const events=[],c={chat:"123@g.us",sock:{async sendPresenceUpdate(type){events.push(type);}}};
+    const flush=()=>new Promise(resolve=>setImmediate(resolve));
+    const a=startTyping(c),b=startTyping(c);
+    await flush();a();a();await flush();
+    assert.deepEqual(events,["composing"]);
+    b();await flush();assert.deepEqual(events,["composing","paused"]);
+    assert.equal(await withTyping({...c,sock:{async sendPresenceUpdate(){throw Error("offline");}}},async()=>123),123);
+    assert.equal(await withTyping({...c,sock:{sendPresenceUpdate:()=>new Promise(()=>{})}},async()=>456),456);
+    assert.equal(await withTyping({...c,chat:"status@broadcast"},async()=>789),789);
+});
