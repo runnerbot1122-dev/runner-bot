@@ -15,7 +15,7 @@ async function runConsoleDraft(draft){
             'const cases='+JSON.stringify(cases)+';',
             'const command=require("./source.cjs");',
             'test("command export contract",()=>{assert.equal(typeof command,"object");assert.ok(command);assert.equal(typeof command.execute,"function");assert.ok(typeof command.name==="string"&&command.name.trim()||Array.isArray(command.name)&&command.name.length&&command.name.every(n=>typeof n==="string"&&n.trim()));});',
-            'for(const [index,c] of cases.entries())test("reply case "+(index+1),async()=>{const replies=[];const reply=async text=>{assert.equal(typeof text,"string");replies.push(text);};const ctx=Object.freeze({args:Object.freeze([...c.args]),command:Array.isArray(command.name)?command.name[0]:command.name,prefix:"7",isGroup:true,isOwner:false,isAdmin:false,reply,replyNYX:reply,react:async()=>{}});await command.execute(ctx);assert.deepEqual(replies,[c.expected]);});'
+            'for(const [index,c] of cases.entries())test("command case "+(index+1),async()=>{const replies=[];const reply=async text=>{assert.equal(typeof text,"string");replies.push({type:"text",text});};const replyMenu=async menu=>{replies.push({type:"menu",menu:structuredClone(menu)});};const ctx=Object.freeze({args:Object.freeze([...c.args]),command:Array.isArray(command.name)?command.name[0]:command.name,prefix:"7",isGroup:true,isOwner:false,isAdmin:false,reply,replyNYX:reply,replyMenu,react:async()=>{}});await command.execute(ctx);assert.deepEqual(replies,[Object.hasOwn(c,"expectedMenu")?{type:"menu",menu:c.expectedMenu}:{type:"text",text:c.expected}]);});'
         ].join("\n");
         return runDraftTests(source,testSource);
     }
