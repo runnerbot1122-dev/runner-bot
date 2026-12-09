@@ -13,11 +13,11 @@ test("arbitrary code never reaches trusted socket dispatcher",()=>{
     for(const s of ["console.log(42)","await sock.sendMessage(m.chat,{text:'ok'}); console.log(1)","await sock['sendMessage'](m.chat,{text:'ok'})","await other.sendMessage(m.chat,{text:'ok'})"])assert.equal(parseSendSyntax(s),null);
     for(const s of ["await sock.sendMessage('other',{text:'ok'})","await sock.sendMessage(m.chat,{text:process.env.KEY})","await sock.sendMessage(m.chat,{...payload})","await sock.sendMessage(m.chat,{text:'one',text:'two'})","await sock.sendMessage(m.chat,{text:'ok',__proto__:{}})","await sock.sendMessage(m.chat,{poll:{endDate:new Date(Date.now()+900000000)}})"])assert.throws(()=>parseSendSyntax(s),/invalid_send_syntax/);
 });
-function fixture(supported=true,clock=now){
+function fixture(supported=true,clock=now,directPrivateDelivery=false){
     let seq=0;const calls=[],runs=[],chat="12345678901@lid";
     const sock={sendMessage:async(...a)=>{calls.push(a);return {key:{id:"sent",remoteJid:chat}};}};
     const ctx=(text)=>({text,chat,sender:chat,isOwner:true,isGroup:false,sessionId:"s",prefix:"7",message:{key:{id:String(++seq),remoteJid:chat,fromMe:false}},sock});
-    const r=createConsoleRouter({enabled:true,directPrivateRuntime:true,enableBridge:true,now:clock,verifyPoll:async()=>({supported}),runDraft:async d=>{runs.push(d);return {status:"passed",exitCode:0,output:"42"};}});
+    const r=createConsoleRouter({enabled:true,directPrivateRuntime:true,enableBridge:true,directPrivateDelivery,now:clock,verifyPoll:async()=>({supported}),runDraft:async d=>{runs.push(d);return {status:"passed",exitCode:0,output:"42"};}});
     return {r,ctx,calls,runs,chat};
 }
 test("recognized send requires bridge enabled and distinct preview confirmation",async()=>{
@@ -71,4 +71,30 @@ test("text followed by poll reports cooldown, then prepares and submits native p
     assert.match((await r.handle(ctx("confirmar envio "+qid))).text,/Envio submetido/);
     assert.deepEqual(calls[1],[chat,{poll:{name:"Qual versão você prefere?",values:["Stable","Beta"],selectableCount:1}}]);
     assert.equal(runs.length,0);
+});
+
+test("explicit private delivery submits once without confirmation, preserving rate limit and opt-in",async()=>{
+    let t=now();
+    const {r,ctx,calls,runs,chat}=fixture(true,()=>t,true);
+    await r.handle(ctx("7console js on"));
+    const code="$const msg = await sock.sendMessage(m.chat,{text:'Teste'})";
+    assert.match((await r.handle(ctx(code))).text,/WhatsApp desativado/);
+    await r.handle(ctx("7console wa on"));
+    const m=ctx(code);
+    assert.match((await r.handle(m)).text,/Envio submetido/);
+    assert.deepEqual(await r.handle(m),{handled:true});
+    assert.equal(calls.length,1);
+    assert.match((await r.handle(ctx(code))).text,/Intervalo entre envios/);
+    t+=60001;
+    assert.match((await r.handle(ctx("\\ wa poll Pergunta | A | B"))).text,/Envio submetido/);
+    assert.deepEqual(calls,[[chat,{text:"Teste"}],[chat,{poll:{name:"Pergunta",values:["A","B"],selectableCount:1}}]]);
+    assert.equal(runs.length,0);
+});
+test("direct private delivery never bypasses unsupported advanced fields or owner check",async()=>{
+    const {r,ctx,calls}=fixture(false,now,true);
+    await r.handle(ctx("7console js on"));
+    await r.handle(ctx("7console wa on"));
+    assert.match((await r.handle(ctx("$"+source))).text,/Nenhuma enquete será enviada/);
+    assert.deepEqual(await r.handle({...ctx("$const msg=await sock.sendMessage(m.chat,{text:'Teste'})"),isOwner:false}),{handled:false});
+    assert.equal(calls.length,0);
 });
