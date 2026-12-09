@@ -58,3 +58,14 @@ test("default personality matches requested informal adaptive high-humor behavio
     assert.match(professional, /técnico, preciso/);
     assert.doesNotMatch(professional, /Humor alto/);
 });
+
+test("adaptive conversation uses short contextual examples without forcing slang in professional mode",()=>{
+    const adaptive=buildSystemPrompt("adaptativo","Bot");
+    assert.match(adaptive,/uma ou duas frases curtas/);
+    assert.match(adaptive,/Não termine toda mensagem com pergunta/);
+    assert.match(adaptive,/exemplos de ritmo, não frases fixas/);
+    assert.match(adaptive,/ações realmente realizadas/);
+    const professional=buildSystemPrompt("profissional","Bot");
+    assert.doesNotMatch(professional,/Tô sim kkkkk/);
+    assert.match(professional,/sem um resultado real/);
+});
