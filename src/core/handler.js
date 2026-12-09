@@ -310,6 +310,10 @@ async function handler(sock, m, opcoes = {}) {
             interactiveId = interactiveButtonId;
         }
 
+        // Reserve preview buttons for the isolated developer console; never route them to installed commands.
+        const previewMenuId = typeof interactiveId==="string"&&interactiveId.startsWith("draft_preview|") ? interactiveId : null;
+        if (previewMenuId && !require("../utils/aiDraftMenu").parsePreviewAction(previewMenuId)) return;
+
         if (interactiveId && interactiveId.startsWith("ytsearch_audio|")) {
             const urlVideo = interactiveId.split("|")[1];
             await sock.sendMessage(chat, { text: "🎵 Baixando seu áudio, aguarde..." }, { quoted: m });
@@ -584,7 +588,7 @@ async function handler(sock, m, opcoes = {}) {
         const isStatusMentionForReturn = Boolean(m.message.groupStatusMentionMessage || m.message.messageContextInfo?.groupStatusMentionMessage);
         const isCallLogForReturn = Boolean(m.message.call || m.message.callLogMesssage || m.message.callMessage);
 
-        if (!texto && !buttonId && !isStatusMentionForReturn && !isCallLogForReturn) return;
+        if (!texto && !buttonId && !previewMenuId && !isStatusMentionForReturn && !isCallLogForReturn) return;
 
         const { logMensagem } = require("../utils/logs");
         const mensagemConteudo = desembrulharConteudo(m.message);
@@ -667,6 +671,15 @@ async function handler(sock, m, opcoes = {}) {
             },
             delete() { return sock.sendMessage(chat, { delete: { remoteJid: chat, fromMe: m.key.fromMe, id: m.key.id, participant: m.key.participant } }); }
         };
+
+        if(previewMenuId){
+            if(process.env.BOT_DEV_CONSOLE==="true"&&!botOff&&ctx.isOwner){
+                const {authorizeConsole}=require("../utils/aiConsoleAuthorization");
+                const authorized=await authorizeConsole({...ctx,text:"",previewMenuId},getPermissions);
+                if(authorized)await require("../utils/aiConsoleRouter").processConsoleMessage(authorized);
+            }
+            return;
+        }
 
         if (buttonId === "runner_menu") { await sendCategoriesMenu(ctx); return; }
 
