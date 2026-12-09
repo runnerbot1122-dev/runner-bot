@@ -102,3 +102,45 @@ test("direct mode never saves a failed build and rejects another owner scope",as
         assert.equal((await manager.read(name)).source,bad);
     }finally{await manager.close();}
 });
+
+test("automatic cases are planned independently before generation and preserved across repair",async()=>{
+    const base=ctx(),manager=await createFileManager(base);
+    const plan=[{args:["hello"],expected:"hello"},{args:["world"],expected:"world"}],events=[];
+    try{
+        let generations=0;
+        const agent=createDraftAgent(base,{manager,autoApplyDrafts:true,
+            planCases:async input=>{events.push("plan");assert.deepEqual(input,{task:"Echo input",name});return structuredClone(plan);},
+            generate:async input=>{events.push("generate");assert.deepEqual(input.functional.cases,plan);input.functional.cases[0].expected="tampered";return {source:++generations===1?bad:good,summary:"Fixture"};},
+            runDraft:async draft=>{events.push("test");assert.deepEqual(decodeTest(draft.source).cases,plan);return run(draft);}
+        });
+        const p=await agent.propose(ctx(),{mode:"build",name,task:"Echo input",autoCases:true});
+        assert.equal(p.applied,true);
+        assert.equal(p.functional.casesSource,"ai");
+        assert.equal(p.functional.caseCount,2);
+        assert.deepEqual(events,["plan","generate","test","generate","test"]);
+        assert.equal((await manager.read(name)).source,good);
+    }finally{await manager.close();}
+});
+test("invalid automatic test plans cannot trigger code generation or save a draft",async()=>{
+    const base=ctx(),manager=await createFileManager(base);
+    try{
+        for(const plan of [[],[{args:[],expected:"one"}],[{args:["a"],expected:"one"},{args:["a"],expected:"two"}]]){
+            const agent=createDraftAgent(base,{manager,autoApplyDrafts:true,planCases:async()=>plan,generate:async()=>{throw Error("must_not_generate");},runDraft:run});
+            await assert.rejects(agent.propose(ctx(),{mode:"build",name,task:"Echo",autoCases:true}),/test_plan_invalid/);
+        }
+        assert.deepEqual(await manager.list(),[]);
+    }finally{await manager.close();}
+});
+test("automatic cases work in group console without confirmation and label AI coverage",async()=>{
+    const plan=[{args:["hello"],expected:"hello"},{args:["world"],expected:"world"}];
+    const router=createConsoleRouter({enabled:true,autoApplyDrafts:true,planCases:async()=>plan,generateCode:async()=>({source:good,summary:"Fixture"}),runDraft:run});
+    try{
+        await router.handle(ctx("7console shell on"));
+        const p=await router.handle(ctx("\\ ai build "+name+"\n"+JSON.stringify({task:"Echo",autoCases:true})));
+        assert.match(p.text,/Rascunho criado/);
+        assert.match(p.text,/Testes funcionais: passed \(2 casos\)/);
+        assert.match(p.text,/Casos planejados pela IA/);
+        assert.doesNotMatch(p.text,/confirmar alteracao/);
+        assert.match((await router.handle(ctx("\\ cat "+name))).text,/ctx.args/);
+    }finally{await router.handle(ctx("7console close"));}
+});
