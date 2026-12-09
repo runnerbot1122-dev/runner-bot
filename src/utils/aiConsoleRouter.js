@@ -12,6 +12,7 @@ const {projectContext}=require("./aiProjectContext");
 const {analyzeDraft,formatArchitecture}=require("./aiArchitectureReview");
 const {diagnoseDraft,formatDiagnosis}=require("./aiBugDetection");
 const {testCommand,validateCases}=require("./aiCommandTest");
+const {previewDraft,validateArgs}=require("./aiDraftPreview");
 const {createPublicationPlanner,lookupBase,formatPlan}=require("./aiPublicationPlanner");
 const {createBranch}=require("./aiBranchManager");
 const {writeCommit}=require("./aiCommitWriter");
@@ -62,6 +63,8 @@ function requestKind(ctx){
     const conf=/^(confirmar|cancelar) ([a-f0-9]{32})$/.exec(t);
     if(conf)return {kind:conf[1],id:conf[2]};
     if(compactJavaScript(t))return {kind:"runtime",compact:true};
+    const alias=/^\$([a-z][a-z0-9_-]{0,39})(?:[ \t]+([^\r\n]+))?$/.exec(t);
+    if(alias)return {kind:"draft_alias",name:alias[1],args:alias[2]?alias[2].trim().split(/\s+/u):[]};
     if(/^[$~\\](?:[ \t]|\r?\n)/.test(t))return {kind:"runtime"};
     return null;
 }
@@ -94,12 +97,30 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
     function deliveryResult(r){
         return reply(r.status==="submitted"?"Envio submetido ao WhatsApp.":r.status==="duplicate"?"Envio duplicado ignorado.":r.status==="unsupported"?"A biblioteca não preservou as configurações solicitadas. Nenhuma enquete enviada.":r.status==="not_sent"?"Validação ou prazo de envio falhou. Nenhuma mensagem enviada.":"Não foi possível confirmar o envio. Não será repetido automaticamente.");
     }
-    function draftResult(p){
+    function draftResult(s,p){
+        s.latestDraft=p.name;
         const lines=["Rascunho "+(["new","build"].includes(p.mode)?"criado":"atualizado")+": "+p.name,"Sintaxe: aprovada"];
         if(p.functional)lines.push("Testes funcionais: "+p.functional.afterStatus+" ("+p.functional.caseCount+" casos)",...(p.functional.casesSource==="ai"?["Casos planejados pela IA a partir do pedido; cobertura parcial."]:p.functional.casesSource==="owner"?["Casos informados pelo dono."]:[]),...(p.functional.attempts?["Tentativas: "+p.functional.attempts]:[]),"Testes em contexto simulado.");
         else lines.push("Testes funcionais: não executados.");
         lines.push("Análise estática: "+(p.architecture.status==="no_obvious_findings"&&p.diagnosis.status==="no_obvious_findings"?"sem alertas reconhecidos":"há alertas; consulte o diagnóstico."),"Salvo no ambiente isolado. Nenhuma alteração na produção.");
         return reply(lines.join("\n"));
+    }
+    async function runPreview(s,name,args){
+        if(!s.shell||!s.manager)return reply("Ative o terminal.");
+        if(typeof runDraft!=="function")return reply("Worker isolado indisponível.");
+        try{args=validateArgs(args);}catch{return reply("Informe até oito argumentos curtos.");}
+        const entry=await s.manager.read(name);
+        if(entry.originalHash!==null)return reply("Somente rascunhos novos são elegíveis.");
+        const review=await diagnoseDraft(name,entry.source);
+        if(review.syntax!=="passed"||review.status!=="no_obvious_findings"||review.architecture.status!=="no_obvious_findings")return reply("O rascunho precisa de revisão antes da prévia isolada.");
+        const t=now();
+        while(executions.length&&executions[0]<=t-TTL)executions.shift();
+        if(executions.length>=10)return reply("Limite de 10 execuções isoladas por 10 minutos atingido.");
+        executions.push(t);
+        let r;
+        try{r=await previewDraft(entry,args,runDraft);}catch(e){r=normalizeFailure(e);}
+        // Process output is untrusted; a successful execution is not an assertion of correctness.
+        return reply(["Prévia: "+name.split("/").pop(),"Argumentos: "+JSON.stringify(args),r.label,"Saída não verificada:",r.output||"(sem saída)",...(r.truncated?["[Saída truncada]"]:[]),"Contexto simulado; nada enviado ao WhatsApp real."].join("\n"));
     }
     function status(s){
         return "Developer Console\nJavaScript: "+(s?.js?"on":"off")+"\nPython: "+(s?.py?"on":"off")+"\nTerminal: "+(s?.shell?"on":"off")+"\nWhatsApp: "+(s?.wa?"on":"off")+"\nDeveloper Agent: "+(s?.agent?"ativo":typeof generateCode==="function"?"disponível (ative o terminal)":"indisponível")+"\nWorker: "+(typeof runDraft==="function"?"configurado":"indisponível")+"\nRascunhos isolados; resultados visíveis nesta conversa.";
@@ -122,6 +143,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                 let s=sessions.get(key);
                 if(seen.has(event))return {handled:true};
                 if(req.compact&&!s?.js)return {handled:false};
+                if(req.kind==="draft_alias"&&(!s?.shell||!s.manager))return {handled:false};
                 if(req.kind!=="control"&&!s)return consumeInactive===true?reply("Console desativada. Consulte "+ctx.prefix+"console status."): {handled:false};
                 if(seen.size>=MAX_SEEN)return reply("Limite de solicitações da console atingido.");
                 seen.set(event,now()+TTL);
@@ -140,6 +162,8 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                         "\\ ai test <rascunho> + JSON de casos",
                         "\\ ai fix-test <rascunho> + JSON de casos",
                         "\\ ai review <id> <página>",
+                        "\\ ai last-code | last-run | last-diagnose | last-fix | last-edit — último rascunho",
+                        "$nome argumentos — prévia isolada de um rascunho",
                         "\\ git plan <rascunho> | git plan-review <id> | git plan-cancel <id> (privado)",
                         "\\ git branch-status — último resultado da criação (privado)",
                         "\\ git ci [número do PR e SHA] — validação do commit (privado)",
@@ -176,7 +200,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                         s.console.cancel(ctx,s.pending.id);s.pending=null;
                     }
                     if(action==="off"&&runtime==="shell"&&s.manager){
-                        await s.manager.close();s.manager=null;s.terminal=null;s.agent=null;s.publication=null;s.diagnostic=null;
+                        await s.manager.close();s.manager=null;s.terminal=null;s.agent=null;s.publication=null;s.diagnostic=null;s.latestDraft=null;
                     }
                     if(action==="off"&&runtime==="wa"&&s.delivery){bridge.cancel(ctx,s.delivery.id);s.delivery=null;s.deliveryContext=null;}
                     s[runtime]=action==="on";s.expiresAt=now()+TTL;
@@ -190,6 +214,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                     if(!s.shell||!s.agent)return reply("Agente de código indisponível.");
                     if(req.kind==="change_cancelar")return reply(s.agent.cancel(ctx,req.id)?"Alteração cancelada.":"Proposta inexistente.");
                     const r=await s.agent.confirm(ctx,req.id);
+                    s.latestDraft=r.name;
                     return reply("Rascunho atualizado: "+r.name+"\nSHA-256: "+r.hash+"\nNenhuma alteração na produção.");
                 }
                 if(ctx.text==="\\ wa capabilities"){
@@ -299,8 +324,45 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                         throw e;
                     }
                 }
+                if(req.kind==="draft_alias"){
+                    const name="src/commands/member/"+req.name+".js";
+                    if(!(await s.manager.list()).some(e=>e.name===name&&e.originalHash===null))return reply("Rascunho não encontrado nesta conversa.");
+                    return runPreview(s,name,req.args);
+                }
                 if(/^\\[ \t]+ai(?:[ \t]|$)/.test(ctx.text)){
                     if(!s.shell||!s.agent)return reply("Ative o terminal e configure o agente de código. Consulte "+ctx.prefix+"console help.");
+                    const last=/^\\[ \t]+ai[ \t]+last-(code|run|diagnose|fix|edit)(?:\r?\n([\s\S]+))?$/.exec(ctx.text);
+                    if(last){
+                        if(!s.latestDraft)return reply("Ainda não há rascunho salvo nesta sessão.");
+                        const entry=await s.manager.read(s.latestDraft);
+                        if(entry.originalHash!==null)return reply("Somente rascunhos novos são elegíveis.");
+                        const action=last[1];
+                        if(action==="code"&&!last[2]){
+                            if(Buffer.byteLength(entry.source)>8192)return reply("Código acima do limite de envio desta função.");
+                            return reply("Aqui está o código completo do comando "+entry.name.split("/").pop()+":\n\n"+entry.source+"\n\nPara testar: $"+entry.name.split("/").pop().slice(0,-3)+" <argumentos>");
+                        }
+                        if(action==="run"&&last[2]){
+                            let args;
+                            try{args=validateArgs(JSON.parse(last[2]));}catch{return reply("Argumentos inválidos.");}
+                            return runPreview(s,entry.name,args);
+                        }
+                        if(action==="diagnose"&&!last[2]){
+                            const r=await diagnoseDraft(entry.name,entry.source);
+                            return reply(formatDiagnosis(r)+"\n"+formatArchitecture(r.architecture));
+                        }
+                        if(action==="fix"&&!last[2]||action==="edit"&&last[2]&&Buffer.byteLength(last[2])<=3000){
+                            try{
+                                const p=await s.agent.propose(ctx,{mode:action==="fix"?"fix":"edit",name:entry.name,task:last[2]||"Corrija os problemas detectados preservando o comportamento pretendido."});
+                                if(p.applied===true)return draftResult(s,p);
+                                return reply("Proposta revisada: "+p.name+"\nConfirme em até 120s: confirmar alteracao "+p.id);
+                            }catch(e){
+                                const errors={repair_no_findings:"Não encontrei problemas nos padrões analisados.",repair_no_improvement:"A correção não melhorou o diagnóstico. Rascunho preservado.",repair_regression:"A correção introduziu novos alertas. Rascunho preservado.",repair_unconfirmed:"Correção inconclusiva. Rascunho preservado.",syntax_failed:"A alteração não passou na sintaxe. Rascunho preservado.",no_change:"O código permanece igual."};
+                                if(Object.hasOwn(errors,e?.message))return reply(errors[e.message]);
+                                throw e;
+                            }
+                        }
+                        return reply("Solicitação de rascunho inválida.");
+                    }
                     if(ctx.text==="\\ ai provider"){
                         if(ctx.isGroup)return reply("Consulta de catálogo Gemini somente no privado do dono.");
                         if(s.providerProbeAt!==undefined&&now()-s.providerProbeAt<60000)return reply("Consulta de catálogo limitada a uma por minuto.");
@@ -324,7 +386,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                         }catch{return reply("Especificação inválida. Informe JSON com task e cases.");}
                         try{
                             const p=await s.agent.propose(ctx,{mode:"build",name:build[1],task:spec.task,cases,autoCases:spec.autoCases===true});
-                            if(p.applied===true)return draftResult(p);
+                            if(p.applied===true)return draftResult(s,p);
                             return reply("Comando preparado: "+p.name+"\nSintaxe: aprovada\nAnálise estática: sem alertas reconhecidos\nTeste funcional: "+p.functional.afterStatus+"\nCasos solicitados: "+p.functional.caseCount+"\nTentativas: "+p.functional.attempts+"\nSHA-256: "+p.hash+"\nContexto simulado; não valida WhatsApp real.\nRevise: \\ ai review "+p.id+" 1\nConfirme em até 120s: confirmar alteracao "+p.id+"\nOu: cancelar alteracao "+p.id);
                         }catch(e){
                             const errors={command_path_exists:"O caminho já existe no projeto; criação recusada.",build_not_validated:"Não foi possível validar o comando nas duas tentativas. Nenhum rascunho criado.",functional_unconfirmed:"Teste indisponível ou inconclusivo. Nenhum rascunho criado."};
@@ -348,7 +410,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                         }
                         try{
                             const p=await s.agent.propose(ctx,{mode:"fix-test",name:functional[2],task:"Corrija a falha nos casos funcionais definidos pelo dono. Preserve o comportamento pretendido.",cases});
-                            if(p.applied===true)return draftResult(p);
+                            if(p.applied===true)return draftResult(s,p);
                             return reply("Proposta de correção funcional: "+p.name+"\nTeste original: "+p.functional.beforeStatus+"\nTeste da proposta: "+p.functional.afterStatus+"\nCasos solicitados: "+p.functional.caseCount+"\nContexto simulado; resultado não garante segurança nem compatibilidade integral.\n"+formatDiagnosis(p.diagnosis)+"\n"+p.diff.slice(0,1800)+"\nRevise: \\ ai review "+p.id+" 1\nConfirme em até 120s: confirmar alteracao "+p.id+"\nOu: cancelar alteracao "+p.id);
                         }catch(e){
                             const errors={functional_already_passed:"Os casos já passaram; nenhuma correção proposta.",functional_still_failed:"A proposta não passou nos mesmos casos. Rascunho preservado.",functional_unconfirmed:"Não foi possível confirmar o teste. Rascunho preservado."};
@@ -387,7 +449,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                         if(Object.hasOwn(errors,e?.message))return reply(errors[e.message]);
                         throw e;
                     }
-                    if(p.applied===true)return draftResult(p);
+                    if(p.applied===true)return draftResult(s,p);
                     return reply("Proposta de código: "+p.name+"\nResumo da IA (não verificado): "+p.summary+"\nSintaxe: aprovada; testes funcionais não executados.\n"+formatArchitecture(p.architecture)+"\n"+formatDiagnosis(p.diagnosis)+(p.repair?"\nCorreção estática: "+p.repair.beforeSyntax+" → "+p.repair.afterSyntax+" | alertas/erros: "+p.repair.beforeFindings+" → "+p.repair.afterFindings+" (sem teste funcional)":"")+"\n+"+p.added+" / -"+p.removed+"\n"+p.diff.slice(0,1800)+"\nRevise o código completo: \\ ai review "+p.id+" 1\nConfirme em até 120s: confirmar alteracao "+p.id+"\nOu: cancelar alteracao "+p.id);
                 }
                 if(req.kind==="delivery_confirmar"||req.kind==="delivery_cancelar"){
@@ -446,6 +508,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                         const [,op,name,hash,source]=match;
                         if((op==="edit")!==Boolean(hash))return reply("Rascunho inválido.");
                         const r=op==="new"?await s.manager.create(name,source):await s.manager.edit(name,hash,source);
+                        s.latestDraft=r.name;
                         return reply("Rascunho salvo: "+r.name+"\nSHA-256: "+r.currentHash+"\nSem alteração na produção.");
                     }
                     const r=await s.terminal.execute(ctx);
@@ -504,6 +567,8 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                     provider_incomplete:"A Gemini não concluiu a geração.",
                     provider_output_limit:"A geração excedeu o limite de saída.",
                     invalid_generation:"A resposta da IA não contém o código e resumo esperados.",
+                    unknown_file:"Rascunho não encontrado nesta sessão.",
+                    preview_invalid_source:"Rascunho inválido para a prévia isolada.",
                     test_plan_invalid:"Não consegui elaborar casos distintos e válidos. Nenhum código foi salvo.",
                     test_plan_unsupported:"A tarefa não define respostas textuais determinísticas suficientes para testes automáticos. Descreva as entradas e saídas esperadas ou use rascunho sem testes.",
                     build_syntax_failed:"As duas tentativas terminaram sem sintaxe válida.",
