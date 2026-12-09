@@ -47,7 +47,7 @@ function createBridge({enabled=false,now=Date.now,sendTimeoutMs=15000,verifyPoll
                 let content=structuredClone(p.approved.content),submitPrepared;
                 if(operation==="create_advanced_poll"){
                     let verified;
-                    try{verified=await verifyPoll(structuredClone(content.poll),{now});}
+                    try{verified=await verifyPoll(structuredClone(content.poll),{now,ctx});}
                     catch{return outcome("not_sent");}
                     if(verified?.supported!==true)return outcome("unsupported");
                     if(expired||now()>=p.expiresAt)return outcome("not_sent");
