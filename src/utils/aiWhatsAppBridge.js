@@ -30,7 +30,7 @@ function validate(request,{now=Date.now}={}){
 }
 // Explicit owner commands can opt into private direct delivery; other callers require a preview.
 // Never connect raw script stdout or arbitrary model calls directly to this dispatcher.
-function createBridge({enabled=false,now=Date.now,sendTimeoutMs=15000,verifyPoll=verifyAdvancedPoll,preparePollDelivery,directPrivateDelivery=false}={}){
+function createBridge({enabled=false,now=Date.now,sendTimeoutMs=15000,verifyPoll=verifyAdvancedPoll,preparePollDelivery,directPrivateDelivery=false,directGroupDelivery=false}={}){
     if(!Number.isInteger(sendTimeoutMs)||sendTimeoutMs<50||sendTimeoutMs>30000)throw Error("invalid_timeout");
     const pending=new Map(),recent=new Map(),seenDirect=new Map();
     let active=false;
@@ -92,7 +92,7 @@ function createBridge({enabled=false,now=Date.now,sendTimeoutMs=15000,verifyPoll
         },
         async sendDirect(ctx,request){
             const owner=authorize(ctx);prune();
-            if(directPrivateDelivery!==true||ctx.isGroup!==false||ctx.sender!==ctx.chat)throw Error("direct_delivery_forbidden");
+            if(!(directPrivateDelivery===true&&ctx.isGroup===false&&ctx.sender===ctx.chat)&&!(directGroupDelivery===true&&ctx.isGroup===true&&ctx.message.key.participant===ctx.sender))throw Error("direct_delivery_forbidden");
             const event=JSON.stringify([owner,ctx.message.key.id]);
             if(seenDirect.has(event))return {status:"duplicate"};
             if(recent.has(owner))throw Error("busy_cooldown");
