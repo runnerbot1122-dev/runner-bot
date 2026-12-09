@@ -1,5 +1,5 @@
 # Usa uma imagem do Node.js
-FROM node:20-slim
+FROM node:24-slim
 
 # Instala o FFmpeg, Python e o yt-dlp
 # O yt-dlp precisa do Python, e o FFmpeg é essencial para converter áudio e vídeo
@@ -18,6 +18,12 @@ RUN npm ci --no-audit --no-fund
 
 # Copia o resto do código
 COPY . .
+
+# SDK isolado: não modifica o package-lock.json nem as dependências existentes.
+RUN npm install --prefix /opt/railway-sdk --save-exact --ignore-scripts --no-audit --no-fund railway@3.20.3 && \
+    test ! -e /app/node_modules/railway && \
+    ln -s /opt/railway-sdk/node_modules/railway /app/node_modules/railway && \
+    node --input-type=module -e 'import { Sandbox } from "railway"; if (typeof Sandbox.create !== "function") process.exit(1)'
 
 # Comando para iniciar o bot
 CMD ["node", "index.js"]
