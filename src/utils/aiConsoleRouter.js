@@ -4,7 +4,7 @@ const {createHash}=require("node:crypto");
 const {createConsole,parseConsole,compactJavaScript}=require("./aiDeveloperConsole");
 const {createFileManager}=require("./aiFileManager");
 const {createShellConsole}=require("./aiShellConsole");
-const {normalizeResult,normalizeFailure}=require("./aiConsoleResult");
+const {normalizeResult,normalizeFailure,compactDraftOutput}=require("./aiConsoleResult");
 const {configuredWorkerAsync}=require("./aiWorkerClient");
 const {createBridge}=require("./aiWhatsAppBridge");
 const {createDraftAgent,generateDraft}=require("./aiDraftAgent");
@@ -69,7 +69,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
     async function executeDraft(draft){
         let r;
         try{r=normalizeResult(await runDraft(draft));}catch(e){r=normalizeFailure(e);}
-        return reply([r.label,"Saída não verificada:",r.output||"(sem saída)",...(r.truncated?["[Saída truncada]"]:[])].join("\n"));
+        return reply([r.label,"Saída não verificada:",compactDraftOutput(r,draft.language)||"(sem saída)",...(r.truncated?["[Saída truncada]"]:[])].join("\n"));
     }
     function status(s){
         return "Developer Console\nJavaScript: "+(s?.js?"on":"off")+"\nPython: "+(s?.py?"on":"off")+"\nTerminal: "+(s?.shell?"on":"off")+"\nWhatsApp: "+(s?.wa?"on":"off")+"\nDeveloper Agent: "+(s?.agent?"ativo":typeof generateCode==="function"?"disponível (ative o terminal)":"indisponível")+"\nWorker: "+(typeof runDraft==="function"?"configurado":"indisponível")+"\nRascunhos isolados; resultados visíveis nesta conversa.";
