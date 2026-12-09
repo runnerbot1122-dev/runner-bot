@@ -7,7 +7,7 @@ const {createShellConsole}=require("./aiShellConsole");
 const {normalizeResult,normalizeFailure,compactDraftOutput}=require("./aiConsoleResult");
 const {configuredWorkerAsync}=require("./aiWorkerClient");
 const {createBridge}=require("./aiWhatsAppBridge");
-const {createDraftAgent,generateDraft}=require("./aiDraftAgent");
+const {createDraftAgent,generateDraft,inspectProvider}=require("./aiDraftAgent");
 const {projectContext}=require("./aiProjectContext");
 const {analyzeDraft,formatArchitecture}=require("./aiArchitectureReview");
 const {diagnoseDraft,formatDiagnosis}=require("./aiBugDetection");
@@ -65,7 +65,7 @@ function requestKind(ctx){
     if(/^[$~\\](?:[ \t]|\r?\n)/.test(t))return {kind:"runtime"};
     return null;
 }
-function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateRuntime=false,directPrivateDelivery=false,directGroupRuntime=false,directGroupDelivery=false,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode,lookupPublicationBase,writePublicationBranch,writePublicationCommit,writePublicationPR,queryPublicationCI,queryPublicationRecovery,diagnosticRegistry,selectDiagnosticTools,verifyPoll=verifyAdvancedPoll,preparePollDelivery}={}){
+function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateRuntime=false,directPrivateDelivery=false,directGroupRuntime=false,directGroupDelivery=false,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode,probeProvider=inspectProvider,lookupPublicationBase,writePublicationBranch,writePublicationCommit,writePublicationPR,queryPublicationCI,queryPublicationRecovery,diagnosticRegistry,selectDiagnosticTools,verifyPoll=verifyAdvancedPoll,preparePollDelivery}={}){
     const sessions=new Map(),seen=new Map();
     const executions=[]; // Global rolling cost guard; closing a session does not reset it.
     const bridge=createBridge({enabled:enableBridge,now,sendTimeoutMs,verifyPoll,preparePollDelivery,directPrivateDelivery,directGroupDelivery});
@@ -126,7 +126,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                         ctx.prefix+"console status | js on/off | py on/off | shell on/off | wa on/off | close",
                         "$ <JavaScript CommonJS> | $await ... | $const ... (modo async isolado)",
                         "~ <Python>",
-                        "\\ ai context — contrato do projeto",
+                        "\\ ai context — contrato do projeto | \\ ai provider — catálogo Gemini (privado)",
                         "\\ ai new/edit <arquivo> + tarefa em nova linha",
                         "\\ ai build <arquivo> + JSON {task,cases}",
                         "\\ ai inspect/diagnose/fix <rascunho>",
@@ -294,6 +294,13 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                 }
                 if(/^\\[ \t]+ai(?:[ \t]|$)/.test(ctx.text)){
                     if(!s.shell||!s.agent)return reply("Ative o terminal e configure o agente de código. Consulte "+ctx.prefix+"console help.");
+                    if(ctx.text==="\\ ai provider"){
+                        if(ctx.isGroup)return reply("Consulta de catálogo Gemini somente no privado do dono.");
+                        if(s.providerProbeAt!==undefined&&now()-s.providerProbeAt<60000)return reply("Consulta de catálogo limitada a uma por minuto.");
+                        s.providerProbeAt=now();
+                        const r=await probeProvider();
+                        return reply("Gemini — catálogo HTTP 200\nModelo configurado: "+r.model+"\nPresente na página consultada: "+(r.listed?"sim":"não")+"\nAlternativas revisadas listadas: "+(r.available.join(", ")||"nenhuma")+"\n"+(r.partial?"Catálogo paginado: resultado parcial.\n":"")+"Listagem não garante cota ou disponibilidade de geração. Nenhuma geração executada.");
+                    }
                     if(ctx.text==="\\ ai context"){
                         const p=projectContext();
                         return reply("Project Context v"+p.schemaVersion+"\n"+p.moduleSystem+" | Baileys "+p.dependencies.baileys.lockedVersion+" (lockfile)\n"+p.commandContract.export+"\nContexto: "+Object.keys(p.commandContract.context).join(", ")+"\n"+p.commandContract.usage+"\nContrato revisado; não é inventário completo do projeto.");
@@ -476,7 +483,11 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                     provider_auth:"Gemini recusou a autenticação ou permissão (HTTP 401/403).",
                     provider_model:"Modelo Gemini indisponível (HTTP 404).",
                     provider_rate_limit:"Limite ou cota da Gemini atingido (HTTP 429).",
-                    provider_unavailable:"Serviço Gemini indisponível.",
+                    provider_unavailable:"Serviço Gemini indisponível ou configuração ausente.",
+                    provider_http_500:"Gemini retornou erro interno HTTP 500.",
+                    provider_http_502:"Gemini retornou HTTP 502.",
+                    provider_http_503:"Gemini temporariamente indisponível (HTTP 503).",
+                    provider_http_504:"Gemini retornou HTTP 504 (tempo limite do servidor).",
                     provider_timeout:"Tempo limite de resposta da Gemini excedido.",
                     provider_network:"Falha na comunicação com a Gemini.",
                     provider_invalid_json:"A Gemini retornou uma resposta JSON inválida.",
