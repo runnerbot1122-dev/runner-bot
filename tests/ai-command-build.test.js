@@ -63,3 +63,42 @@ test("group console supports one-request build and separate review",async()=>{
         assert.match((await router.handle(ctx("\\ cat "+name))).text,/ctx.args/);
     }finally{await router.handle(ctx("7console close"));}
 });
+
+test("direct build saves tested drafts without a confirmation or pending proposal",async()=>{
+    const router=createConsoleRouter({enabled:true,autoApplyDrafts:true,generateCode:async()=>({source:good,summary:"Fixture"}),runDraft:run});
+    const pv=text=>ctx(text,{chat:sender,isGroup:false,message:{key:{id:String(++seq),remoteJid:sender,fromMe:false}}});
+    try{
+        for(const make of [ctx,pv]){
+            await router.handle(make("7console shell on"));
+            const request=make("\\ ai build "+name+"\n"+JSON.stringify({task:"Echo",cases}));
+            const p=await router.handle(request);
+            assert.match(p.text,/Rascunho criado/);
+            assert.match(p.text,/Testes funcionais: passed/);
+            assert.match(p.text,/Nenhuma alteração na produção/);
+            assert.doesNotMatch(p.text,/confirmar alteracao|[a-f0-9]{32}/);
+            assert.match((await router.handle(make("\\ cat "+name))).text,/ctx.args/);
+            assert.equal((await router.handle(request)).text,undefined);
+            await router.handle(make("7console close"));
+        }
+    }finally{await router.handle(ctx("7console close"));await router.handle(pv("7console close"));}
+});
+test("direct mode never saves a failed build and rejects another owner scope",async()=>{
+    const base=ctx(),manager=await createFileManager(base);
+    try{
+        const agent=createDraftAgent(base,{manager,autoApplyDrafts:true,runDraft:run,generate:async()=>({source:bad,summary:"Fixture"})});
+        await assert.rejects(agent.propose(ctx("",{sessionId:"other"}),{mode:"build",name,task:"Echo",cases}),/forbidden/);
+        await assert.rejects(agent.propose(ctx(),{mode:"build",name,task:"Echo",cases}),/build_cases_failed/);
+        assert.deepEqual(await manager.list(),[]);
+        const editor=createDraftAgent(base,{manager,autoApplyDrafts:true,generate:async()=>({source:good,summary:"Fixture"})});
+        const result=await editor.propose(ctx(),{mode:"new",name,task:"Echo"});
+        assert.equal(result.applied,true);
+        assert.equal((await manager.read(name)).source,good);
+        assert.throws(()=>editor.review(ctx(),result.id),/unknown_proposal/);
+        const broken=createDraftAgent(base,{manager,autoApplyDrafts:true,generate:async()=>({source:"module.exports = ;",summary:"Invalid"})});
+        await assert.rejects(broken.propose(ctx(),{mode:"edit",name,task:"Change"}),/syntax_failed/);
+        assert.equal((await manager.read(name)).source,good);
+        const edited=createDraftAgent(base,{manager,autoApplyDrafts:true,generate:async()=>({source:bad,summary:"Change"})});
+        assert.equal((await edited.propose(ctx(),{mode:"edit",name,task:"Change"})).applied,true);
+        assert.equal((await manager.read(name)).source,bad);
+    }finally{await manager.close();}
+});
