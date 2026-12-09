@@ -5,11 +5,23 @@ const SUITE="command-replies-v1";
 const hash=s=>crypto.createHash("sha256").update(s,"utf8").digest("hex");
 function exact(o,keys){return o&&Object.getPrototypeOf(o)===Object.prototype&&Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k));}
 function str(s,max){return typeof s==="string"&&Buffer.byteLength(s)<=max&&!s.includes("\0")&&Buffer.from(s,"utf8").toString("utf8")===s;}
+function validateMenu(menu){
+    if(!exact(menu,["text","buttons"])||!str(menu.text,800)||!menu.text.trim()||!Array.isArray(menu.buttons)||menu.buttons.length<1||menu.buttons.length>3)throw Error("invalid_menu");
+    const buttons=menu.buttons.map(b=>{
+        if(!exact(b,["id","label"])||typeof b.id!=="string"||!/^[a-z][a-z0-9_-]{0,39}$/.test(b.id)||!str(b.label,80)||!b.label.trim()||/[\u0000-\u001f\u007f]/u.test(b.label))throw Error("invalid_menu");
+        return {id:b.id,label:b.label};
+    });
+    if(new Set(buttons.map(b=>b.id)).size!==buttons.length)throw Error("invalid_menu");
+    return {text:menu.text,buttons};
+}
 function validateCases(cases){
     if(!Array.isArray(cases)||cases.length<1||cases.length>3)throw Error("invalid_test_cases");
     return Array.from(cases,c=>{
-        if(!exact(c,["args","expected"])||!Array.isArray(c.args)||c.args.length>8||!str(c.expected,500)||!c.expected.trim())throw Error("invalid_test_cases");
+        const isText=exact(c,["args","expected"]),isMenu=exact(c,["args","expectedMenu"]);
+        if(!(isText||isMenu)||!Array.isArray(c.args)||c.args.length>8)throw Error("invalid_test_cases");
         const args=Array.from(c.args,a=>{if(!str(a,100))throw Error("invalid_test_cases");return a;});
+        if(isMenu){try{return {args,expectedMenu:validateMenu(c.expectedMenu)};}catch{throw Error("invalid_test_cases");}}
+        if(!str(c.expected,500)||!c.expected.trim())throw Error("invalid_test_cases");
         return {args,expected:c.expected};
     });
 }
@@ -32,4 +44,4 @@ async function testCommand(source,cases,runDraft){
     const r=normalizeResult(raw);
     return {...r,suite:SUITE,sourceHash:hash(source),requestHash:request.hash,caseCount:cases.length,complete:false};
 }
-module.exports={encodeTest,decodeTest,validateCases,testCommand};
+module.exports={encodeTest,decodeTest,validateCases,validateMenu,testCommand};
