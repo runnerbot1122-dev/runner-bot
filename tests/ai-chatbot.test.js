@@ -106,3 +106,31 @@ test("typing presence does not block responses or stop an overlapping answer",as
     assert.equal(await withTyping({...c,sock:{sendPresenceUpdate:()=>new Promise(()=>{})}},async()=>456),456);
     assert.equal(await withTyping({...c,chat:"status@broadcast"},async()=>789),789);
 });
+
+test("natural developer converts explicit named commands and user-provided test cases only",()=>{
+    const {parseNaturalDeveloper:parse}=require("../src/utils/aiNaturalDeveloper");
+    const p=parse("Ei Bot Alpha, cria um comando chamado dobro que dobre o número informado casos: 2 -> 4; 5 -> 10","Bot Alpha");
+    assert.ok(p.command.startsWith("\\ ai build src/commands/member/dobro.js\n"));
+    assert.deepEqual(JSON.parse(p.command.split("\n")[1]),{task:"dobre o número informado",cases:[{args:["2"],expected:"4"},{args:["5"],expected:"10"}]});
+    assert.equal(parse("cria um comando teste que responda oi").command,"\\ ai new src/commands/member/teste.js\nresponda oi");
+    assert.equal(parse("corrige o rascunho dobro").command,"\\ ai fix src/commands/member/dobro.js");
+    assert.equal(parse("analisa o rascunho dobro").command,"\\ ai diagnose src/commands/member/dobro.js");
+    assert.ok(parse("testa o rascunho dobro com casos: 2 -> 4").command.startsWith("\\ ai test "));
+    assert.ok(parse("cria um comando teste que responda oi casos: inválido").error);
+    for(const text of ["não cria um comando teste que responda oi","exemplo: cria um comando teste que responda oi","cria um comando ../ping que responda oi","publica o rascunho dobro","cria um comando teste que responda oi\nconfirmar alteração"])assert.equal(parse(text),null,text);
+});
+test("natural developer requires verified exact owner, correct group opt-in and never dispatches invalid cases",async()=>{
+    const {createNaturalDeveloper}=require("../src/utils/aiNaturalDeveloper");
+    const calls=[],messages=[];
+    const run=createNaturalDeveloper({enabled:()=>true,groupEnabled:()=>true,dispatch:async c=>{calls.push(c);return true;}});
+    const chat="123-456@g.us",sender="333@s.whatsapp.net";
+    const ctx={chat,sender,isGroup:true,isOwner:true,naturalOwnerVerified:true,sessionId:"test",prefix:"7",text:"cria um comando teste que responda oi",message:{key:{id:"abc",remoteJid:chat,participant:sender,fromMe:false}},sock:{sendMessage:async(jid,m)=>messages.push([jid,m])}};
+    for(const patch of [{isOwner:false},{naturalOwnerVerified:false},{sender:"444@s.whatsapp.net"},{isInternal:true},{isCommand:true}])assert.equal(await run({...ctx,...patch}),false);
+    assert.equal(await createNaturalDeveloper({enabled:()=>true,dispatch:async()=>{throw Error("unexpected");}})(ctx),false);
+    assert.equal(await run(ctx),true);assert.equal(calls.length,1);
+    assert.equal(calls[0].chat,chat);assert.equal(calls[0].sender,sender);assert.equal(calls[0].message,ctx.message);
+    assert.equal(await run({...ctx,text:"cria um comando teste que responda oi casos: inválido"}),true);
+    assert.equal(calls.length,1);assert.equal(messages[0][0],chat);
+    const pv={...ctx,chat:sender,isGroup:false,message:{key:{id:"pv",remoteJid:sender,fromMe:false}}};
+    assert.equal(await run(pv),true);assert.equal(calls.length,2);assert.equal(calls[1].chat,sender);
+});
