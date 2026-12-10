@@ -21,11 +21,24 @@ function selectImage(ctx){
     return q.imageMessage||null;
 }
 function visionError(code){const e=Error(code);e.code=code;return e;}
+function approvedMediaLocation(node){
+    // Only the WhatsApp media CDN; no arbitrary URL, host, path traversal or redirects.
+    const candidates=[node?.url,typeof node?.directPath==="string"&&/^\/[^/\\]/u.test(node.directPath)?"https://mmg.whatsapp.net"+node.directPath:null];
+    for(const candidate of candidates){
+        if(typeof candidate!=="string"||candidate.length>4096||/[\u0000-\u0020\\]/u.test(candidate))continue;
+        try{
+            const u=new URL(candidate);
+            if(u.origin==="https://mmg.whatsapp.net"&&!u.username&&!u.password&&!u.hash&&u.pathname!=="/")return u.href;
+        }catch{}
+    }
+    throw visionError("vision_format");
+}
 async function collectImage(node,{download,timeoutMs=15000}={}){
     if(!TYPES.has(node?.mimetype))throw visionError("vision_format");
     const declared=node.fileLength==null?null:Number(node.fileLength);
     if(declared!==null&&(!Number.isSafeInteger(declared)||declared<1||declared>MAX_INPUT))throw visionError("vision_limit");
-    const read=download||((n)=>require("@whiskeysockets/baileys").downloadContentFromMessage(n,"image"));
+    const abort=new AbortController();
+    const read=download||((n)=>require("@whiskeysockets/baileys").downloadContentFromMessage({mediaKey:n.mediaKey,url:approvedMediaLocation(n)},"image",{options:{signal:abort.signal,timeout:timeoutMs,maxRedirects:0}}));
     let stream,timer,expired=false;
     const operation=(async()=>{
         stream=await read(node);
@@ -41,8 +54,8 @@ async function collectImage(node,{download,timeoutMs=15000}={}){
         if(!total)throw visionError("vision_format");
         return Buffer.concat(parts,total);
     })();
-    try{return await Promise.race([operation,new Promise((_,reject)=>{timer=setTimeout(()=>{expired=true;stream?.destroy?.();reject(visionError("vision_timeout"));},timeoutMs);})]);}
-    finally{clearTimeout(timer);stream?.destroy?.();}
+    try{return await Promise.race([operation,new Promise((_,reject)=>{timer=setTimeout(()=>{expired=true;abort.abort();stream?.destroy?.();reject(visionError("vision_timeout"));},timeoutMs);})]);}
+    finally{clearTimeout(timer);abort.abort();stream?.destroy?.();}
 }
 async function prepareImage(bytes){
     try{
@@ -71,4 +84,4 @@ function createVision({download,prepare=prepareImage,ask=(prompt,image)=>require
     };
 }
 const analyzeImage=createVision();
-module.exports={selectImage,collectImage,prepareImage,createVision,analyzeImage,MAX_INPUT,MAX_OUTPUT};
+module.exports={approvedMediaLocation,selectImage,collectImage,prepareImage,createVision,analyzeImage,MAX_INPUT,MAX_OUTPUT};
