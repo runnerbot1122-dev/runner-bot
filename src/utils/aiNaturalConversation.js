@@ -33,8 +33,9 @@ async function answerWithPresence(ctx,provider){
                 const result=await vision.analyzeImage(ctx);
                 await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
             }catch(error){
-                const errors={vision_limit:"Imagem acima do limite de análise (4 MB).",vision_format:"Não consegui ler esta imagem. Envie JPEG, PNG ou WebP estático.",vision_timeout:"O download da imagem demorou demais.",vision_busy:"Já existem análises em andamento. Tente novamente.",not_configured:"Gemini não está configurado para análise de imagens."};
-                console.warn("[IA:vision]",Object.hasOwn(errors,error?.code)?error.code:"provider_error");
+                const errors={vision_limit:"Imagem acima do limite de análise (4 MB).",vision_format:"Não consegui ler esta imagem. Envie JPEG, PNG ou WebP estático.",vision_timeout:"O download da imagem demorou demais.",vision_busy:"Já existem análises em andamento. Tente novamente.",not_configured:"Gemini não está configurado para análise de imagens.",unauthorized:"A autenticação do Gemini falhou.",rate_limit:"O limite de solicitações do Gemini foi atingido.",timeout:"A análise da imagem demorou demais.",invalid_request:"O Gemini recusou a solicitação de análise.",model_not_found:"O modelo Gemini configurado não está disponível."};
+                const info=error?.visionDiagnostic||vision.diagnostic(error,"delivery");
+                console.warn("[IA:vision]",JSON.stringify(info));
                 await ctx.sock.sendMessage(ctx.chat,{text:errors[error?.code]||"Não consegui analisar a imagem agora."},{quoted:ctx.message});
             }
             return;
