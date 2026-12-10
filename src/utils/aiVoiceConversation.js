@@ -35,13 +35,14 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
         active++;
         let phase="download";
         try{
+            const voiceEnabled=ttsEnabled(ctx);
             await presence(ctx,async()=>{
                 const bytes=await collectAudio(node,{download});
                 phase="provider";
                 const result=await ask(PROMPT,bytes);
                 if(typeof result?.text!=="string"||!result.text.trim())throw Object.assign(Error("empty_response"),{code:"empty_response"});
                 const text=result.text.trim().slice(0,4000);
-                if(ttsEnabled(ctx)&&require("./aiVoiceTts").speechText(text)){
+                if(voiceEnabled&&require("./aiVoiceTts").speechText(text)){
                     let voice;
                     try{voice=await synthesize(text);require("./aiAudio").validateOggOpus(voice);}
                     catch(error){
@@ -59,7 +60,7 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
                 }
                 phase="delivery";
                 await send(text);
-            });
+            },{type:voiceEnabled?"recording":"composing",maxMs:120000});
         }catch(error){
             log(diagnostic(error,phase));
             const errors={audio_limit:"O áudio excede 1 MB ou 60 segundos.",audio_format:"Não consegui ler este formato de áudio.",audio_container:"Não reconheci o formato do arquivo de voz.",audio_decode:"Não consegui decodificar este áudio.",audio_timeout:"O download do áudio demorou demais.",model_not_found:"O modelo Gemini configurado não está disponível.",rate_limit:"O limite temporário da IA foi atingido.",not_configured:"Gemini não está configurado."};
