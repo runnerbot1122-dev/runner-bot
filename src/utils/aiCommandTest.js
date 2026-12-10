@@ -5,7 +5,18 @@ const SUITE="command-replies-v1";
 const hash=s=>crypto.createHash("sha256").update(s,"utf8").digest("hex");
 function exact(o,keys){return o&&Object.getPrototypeOf(o)===Object.prototype&&Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k));}
 function str(s,max){return typeof s==="string"&&Buffer.byteLength(s)<=max&&!s.includes("\0")&&Buffer.from(s,"utf8").toString("utf8")===s;}
+function validateList(menu){
+    if(!exact(menu,["text","buttonText","rows"])||!str(menu.text,500)||!menu.text.trim()||!str(menu.buttonText,40)||!menu.buttonText.trim()||!Array.isArray(menu.rows)||menu.rows.length<2||menu.rows.length>5)throw Error("invalid_menu");
+    const rows=Array.from(menu.rows,b=>{
+        if(!exact(b,["id","label","description"])||typeof b.id!=="string"||!/^[a-z][a-z0-9_-]{0,39}$/.test(b.id)||!str(b.label,60)||!b.label.trim()||!str(b.description,100)||/[\u0000-\u001f\u007f]/u.test(b.label+b.description))throw Error("invalid_menu");
+        return {id:b.id,label:b.label,description:b.description};
+    });
+    if(new Set(rows.map(b=>b.id)).size!==rows.length)throw Error("invalid_menu");
+    return {text:menu.text,buttonText:menu.buttonText,rows};
+}
+function menuActions(menu){return menu.rows||menu.buttons;}
 function validateMenu(menu){
+    if(exact(menu,["text","buttonText","rows"]))return validateList(menu);
     if(!exact(menu,["text","buttons"])||!str(menu.text,800)||!menu.text.trim()||!Array.isArray(menu.buttons)||menu.buttons.length<1||menu.buttons.length>3)throw Error("invalid_menu");
     const buttons=menu.buttons.map(b=>{
         if(!exact(b,["id","label"])||typeof b.id!=="string"||!/^[a-z][a-z0-9_-]{0,39}$/.test(b.id)||!str(b.label,80)||!b.label.trim()||/[\u0000-\u001f\u007f]/u.test(b.label))throw Error("invalid_menu");
@@ -15,7 +26,7 @@ function validateMenu(menu){
     return {text:menu.text,buttons};
 }
 function validateCases(cases){
-    if(!Array.isArray(cases)||cases.length<1||cases.length>4||cases.length===4&&!cases.some(c=>exact(c,["args","expectedMenu"])))throw Error("invalid_test_cases");
+    if(!Array.isArray(cases)||cases.length<1||cases.length>6||cases.length>3&&!cases.some(c=>exact(c,["args","expectedMenu"]))||cases.length>4&&!cases.some(c=>exact(c,["args","expectedMenu"])&&exact(c.expectedMenu,["text","buttonText","rows"])))throw Error("invalid_test_cases");
     return Array.from(cases,c=>{
         const isText=exact(c,["args","expected"]),isMenu=exact(c,["args","expectedMenu"]);
         if(!(isText||isMenu)||!Array.isArray(c.args)||c.args.length>8)throw Error("invalid_test_cases");
@@ -44,4 +55,4 @@ async function testCommand(source,cases,runDraft){
     const r=normalizeResult(raw);
     return {...r,suite:SUITE,sourceHash:hash(source),requestHash:request.hash,caseCount:cases.length,complete:false};
 }
-module.exports={encodeTest,decodeTest,validateCases,validateMenu,testCommand};
+module.exports={encodeTest,decodeTest,validateCases,validateMenu,menuActions,testCommand};
