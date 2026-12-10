@@ -47,7 +47,7 @@ async function answerWithPresence(ctx,provider){
                 const result=await audio.analyzeAudio(ctx);
                 await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
             }catch(error){
-                const errors={audio_limit:"Áudio acima do limite de 1 MB ou 60 segundos.",audio_format:"Não consegui ler o áudio. Envie uma mensagem de voz normal do WhatsApp.",vision_format:"Não consegui acessar a mídia no WhatsApp.",audio_timeout:"O download do áudio demorou demais.",audio_busy:"Já existem análises de áudio em andamento. Tente novamente.",not_configured:"Gemini não está configurado para análise de áudio."};
+                const errors={audio_limit:"Áudio acima do limite de 1 MB ou 60 segundos.",audio_format:"Não consegui ler este formato de áudio.",audio_container:"Não reconheci o formato do arquivo de voz.",audio_decode:"Não consegui decodificar este áudio.",vision_format:"Não consegui acessar a mídia no WhatsApp.",audio_timeout:"O download do áudio demorou demais.",audio_busy:"Já existem análises de áudio em andamento. Tente novamente.",not_configured:"Gemini não está configurado para análise de áudio."};
                 console.warn("[IA:audio]",Object.hasOwn(errors,error?.code)?error.code:"provider_error");
                 await ctx.sock.sendMessage(ctx.chat,{text:errors[error?.code]||"Não consegui analisar o áudio agora."},{quoted:ctx.message});
             }
