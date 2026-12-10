@@ -141,7 +141,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
         lines.push("Análise estática: "+(p.architecture.status==="no_obvious_findings"&&p.diagnosis.status==="no_obvious_findings"?"sem alertas reconhecidos":"há alertas; consulte o diagnóstico."),"Salvo no ambiente isolado. Nenhuma alteração na produção.");
         return reply(lines.join("\n"));
     }
-    function previewResult(r,s,ctx,entry,name){
+    function previewResult(r,s,ctx,entry,name,{compatibility=false}={}){
         const messages=decodePreviewMessages(r).map(m=>{
             if(m.type==="text")return m;
             if(!(livePreviewMenus&&directRuntime(ctx)&&directDelivery(ctx)&&enableBridge&&name&&entry&&s.manager))return {type:"text",text:formatPreviewMessage(m)};
@@ -149,11 +149,11 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
             for(const [id,v] of s.previewMenus)if(v.expiresAt<=now())s.previewMenus.delete(id);
             while(s.previewMenus.size>=8)s.previewMenus.delete(s.previewMenus.keys().next().value);
             s.previewMenus.set(token,{name,hash:entry.currentHash,actions:new Set(menuActions(m.menu).map(b=>b.id)),expiresAt:now()+120000});
-            return {type:"menu",menu:m.menu,token,command:name.split("/").pop().slice(0,-3)};
+            return {type:"menu",menu:m.menu,token,command:name.split("/").pop().slice(0,-3),...(compatibility&&m.menu.rows?{compatibility:true}:{})};
         });
         return messages.length===1&&messages[0].type==="text"?reply(messages[0].text):{handled:true,messages};
     }
-    async function runPreview(s,name,args,ctx,expectedHash){
+    async function runPreview(s,name,args,ctx,expectedHash,{compatibility=false}={}){
         if(!s.shell||!s.manager)return reply("Ative o terminal.");
         if(typeof runDraft!=="function")return reply("Worker isolado indisponível.");
         try{args=validateArgs(args);}catch{return reply("Informe até oito argumentos curtos.");}
@@ -170,7 +170,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
         try{r=await previewDraft(entry,args,runDraft);}catch(e){r=normalizeFailure(e);}
         if(r.status==="passed"||r.status==="failed")s.lastPreview={name,args:[...args]};
         // Process output is untrusted; a successful execution is not an assertion of correctness.
-        return previewResult(r,s,ctx,entry,name);
+        return previewResult(r,s,ctx,entry,name,{compatibility});
     }
     function status(s){
         return "Developer Console\nJavaScript: "+(s?.js?"on":"off")+"\nPython: "+(s?.py?"on":"off")+"\nTerminal: "+(s?.shell?"on":"off")+"\nWhatsApp: "+(s?.wa?"on":"off")+"\nDeveloper Agent: "+(s?.agent?"ativo":typeof generateCode==="function"?"disponível (ative o terminal)":"indisponível")+"\nWorker: "+(typeof runDraft==="function"?"configurado":"indisponível")+"\nRascunhos isolados; resultados visíveis nesta conversa.";
@@ -248,6 +248,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                         "\\ ai review <id> <página>",
                         "\\ ai last-code | last-run | last-rerun | last-diagnose | last-fix | last-edit — último rascunho",
                         "$nome argumentos — prévia isolada de um rascunho",
+                        "$nome --compat — lista em botões quick_reply quando o cliente não renderiza a lista nativa",
                         "$module.exports = {...} — prévia de código colado sem argumentos",
                         "$args [\"15\"] + nova linha + código completo — prévia com argumentos",
                         "\\ git plan <rascunho> | git plan-review <id> | git plan-cancel <id> (privado)",
@@ -423,7 +424,8 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                 if(req.kind==="draft_alias"){
                     const name="src/commands/member/"+req.name+".js";
                     if(!(await s.manager.list()).some(e=>e.name===name&&e.originalHash===null))return reply("Rascunho não encontrado nesta conversa.");
-                    return await runPreview(s,name,req.args,ctx);
+                    const compatibility=req.args.length===1&&req.args[0]==="--compat";
+                    return await runPreview(s,name,compatibility?[]:req.args,ctx,undefined,{compatibility});
                 }
                 if(/^\\[ \t]+ai(?:[ \t]|$)/.test(ctx.text)){
                     if(!s.shell||!s.agent)return reply("Ative o terminal e configure o agente de código. Consulte "+ctx.prefix+"console help.");
@@ -702,7 +704,25 @@ async function deliverPreviewMessages(ctx,messages,{sendMenu=sendDraftMenu,group
     for(const message of messages){
         if(message.type==="text"){await ctx.sock.sendMessage(ctx.chat,{text:message.text});continue;}
         if(message.type!=="menu")return;
-        try{await sendMenu({...ctx,command:message.command},message.menu,{previewToken:message.token});}
+        const send=menu=>sendMenu({...ctx,command:message.command},menu,{previewToken:message.token});
+        if(message.menu.rows){
+            // A relay acknowledgment does not prove that the receiving client rendered single_select.
+            // The visible companion is intentional, not a second execution or an automatic retry.
+            const alternatives=message.menu.rows.map(row=>row.label+" — $"+message.command+" "+row.id).join("\n");
+            await ctx.sock.sendMessage(ctx.chat,{text:message.menu.text+"\n\n"+alternatives+(message.compatibility?"":"\n\nSe a lista nativa não aparecer: $"+message.command+" --compat")});
+            try{
+                if(message.compatibility){
+                    const rows=message.menu.rows,total=Math.ceil(rows.length/3);
+                    for(let i=0;i<total;i++)await send({text:message.menu.text+" ("+(i+1)+"/"+total+")",buttons:rows.slice(i*3,i*3+3).map(({id,label})=>({id,label}))});
+                }else await send(message.menu);
+                console.info("[IA:console] list relay submitted",message.compatibility?"quick_reply":"single_select");
+            }catch{
+                console.warn("[IA:console] list relay unconfirmed");
+                await ctx.sock.sendMessage(ctx.chat,{text:"Não foi possível confirmar o envio interativo. As opções em texto acima continuam disponíveis."});
+            }
+            continue;
+        }
+        try{await send(message.menu);}
         catch{await ctx.sock.sendMessage(ctx.chat,{text:"Não foi possível confirmar o envio do menu. "+formatPreviewMessage(message)});break;}
     }
 }
