@@ -39,7 +39,8 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
             await presence(ctx,async()=>{
                 const bytes=await collectAudio(node,{download});
                 phase="provider";
-                const result=await ask(PROMPT,bytes);
+                const prompt=voiceEnabled?PROMPT+" Prefira respostas faladas concisas, com até 800 caracteres, quando suficiente para responder com precisão.":PROMPT;
+                const result=await ask(prompt,bytes);
                 if(typeof result?.text!=="string"||!result.text.trim())throw Object.assign(Error("empty_response"),{code:"empty_response"});
                 const text=result.text.trim().slice(0,4000);
                 if(voiceEnabled&&require("./aiVoiceTts").speechText(text)){
@@ -58,12 +59,13 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
                         }catch(error){log({...diagnostic(error,"delivery"),phase:"tts_delivery"});}
                     }
                 }
+                if(voiceEnabled&&!require("./aiVoiceTts").speechText(text))log({phase:"tts",code:"tts_text",status:null});
                 phase="delivery";
                 await send(text);
             },{type:voiceEnabled?"recording":"composing",maxMs:120000});
         }catch(error){
             log(diagnostic(error,phase));
-            const errors={audio_limit:"O áudio excede 1 MB ou 60 segundos.",audio_format:"Não consegui ler este formato de áudio.",audio_container:"Não reconheci o formato do arquivo de voz.",audio_decode:"Não consegui decodificar este áudio.",audio_timeout:"O download do áudio demorou demais.",model_not_found:"O modelo Gemini configurado não está disponível.",rate_limit:"O limite temporário da IA foi atingido.",not_configured:"Gemini não está configurado."};
+            const errors={audio_limit:"O áudio excede 1 MB ou 60 segundos.",audio_format:"Não consegui ler este formato de áudio.",audio_container:"Não reconheci o formato do arquivo de voz.",audio_decode:"Não consegui decodificar este áudio.",audio_timeout:"O download do áudio demorou demais.",model_not_found:"O modelo Gemini configurado não está disponível.",rate_limit:"O limite temporário da IA foi atingido.",upstream_error:"O Gemini está temporariamente indisponível, mesmo após novas tentativas. Tente novamente mais tarde.",not_configured:"Gemini não está configurado."};
             if(phase!=="delivery")await send(Object.hasOwn(errors,error?.code)?errors[error.code]:"Não consegui responder ao áudio agora.");
         }finally{active--;}
         return true;
