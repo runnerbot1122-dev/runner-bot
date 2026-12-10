@@ -11,7 +11,7 @@ const {createDraftAgent,generateDraft,inspectProvider}=require("./aiDraftAgent")
 const {projectContext}=require("./aiProjectContext");
 const {analyzeDraft,formatArchitecture}=require("./aiArchitectureReview");
 const {diagnoseDraft,formatDiagnosis}=require("./aiBugDetection");
-const {testCommand,validateCases}=require("./aiCommandTest");
+const {testCommand,validateCases,menuActions}=require("./aiCommandTest");
 const {previewDraft,validateArgs,isPastedCommand,parsePastedCommand,decodePreviewMessages,formatPreviewMessage}=require("./aiDraftPreview");
 const {parsePreviewAction,sendDraftMenu}=require("./aiDraftMenu");
 const {checkSource}=require("./aiExecutionEngine");
@@ -148,7 +148,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
             const token=randomBytes(16).toString("hex");
             for(const [id,v] of s.previewMenus)if(v.expiresAt<=now())s.previewMenus.delete(id);
             while(s.previewMenus.size>=8)s.previewMenus.delete(s.previewMenus.keys().next().value);
-            s.previewMenus.set(token,{name,hash:entry.currentHash,actions:new Set(m.menu.buttons.map(b=>b.id)),expiresAt:now()+120000});
+            s.previewMenus.set(token,{name,hash:entry.currentHash,actions:new Set(menuActions(m.menu).map(b=>b.id)),expiresAt:now()+120000});
             return {type:"menu",menu:m.menu,token,command:name.split("/").pop().slice(0,-3)};
         });
         return messages.length===1&&messages[0].type==="text"?reply(messages[0].text):{handled:true,messages};
@@ -502,7 +502,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                         try{
                             if(Buffer.byteLength(functional[3])>4096)throw Error("invalid_cases");
                             cases=validateCases(JSON.parse(functional[3]));
-                        }catch{return reply("Casos inválidos. Informe uma lista JSON com args e expected (até 3 casos textuais; até 4 com expectedMenu).");}
+                        }catch{return reply("Casos inválidos. Informe uma lista JSON com args e expected (até 3 casos textuais; até 6 com expectedMenu de lista).");}
                         if(functional[1]==="test"){
                             const d=await s.manager.read(functional[2]);
                             if(d.originalHash!==null)return reply("Somente rascunhos novos são elegíveis.");
