@@ -41,3 +41,15 @@ test("real FFmpeg encodes PCM to decodable bounded mono Ogg Opus",async()=>{
     assert.equal(decoded.status,0);
     await assert.rejects(encodeVoice(Buffer.alloc(MAX_PCM+2)),{code:"tts_format"});
 });
+
+test("speech synthesis recovers after Gemini 503 with identical speech request",async()=>{
+    const prev=process.env.GEMINI_API_KEY;process.env.GEMINI_API_KEY="test-key";
+    try{
+        let calls=0,first;
+        const result=await requestSpeech("Olá.",{request:async(config)=>{
+            if(++calls===1){first=config.data;throw Object.assign(Error("fixture"),{status:503});}
+            assert.deepEqual(config.data,first);return response();
+        }});
+        assert.equal(calls,2);assert.deepEqual(result,pcmFixture());
+    }finally{if(prev===undefined)delete process.env.GEMINI_API_KEY;else process.env.GEMINI_API_KEY=prev;}
+});
