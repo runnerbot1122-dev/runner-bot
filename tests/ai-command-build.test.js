@@ -640,10 +640,46 @@ test("saved list preview routes every selectable row back to isolated draft",asy
         assert.match(p.text,/passed \(6 casos\)/);
         const m=(await router.handle(ctx("$buildfixture"))).messages[0];
         assert.deepEqual(m.menu,listFixture);
+        const compatible=(await router.handle(ctx("$buildfixture --compat"))).messages[0];
+        assert.equal(compatible.compatibility,true);
+        assert.deepEqual(compatible.menu,listFixture);
+        assert.notEqual(compatible.token,m.token);
         const action=id=>ctx("",{previewMenuId:"draft_preview|"+m.token+"|"+id});
         for(const row of listFixture.rows)assert.equal((await router.handle(action(row.id))).text,row.label);
         assert.match((await router.handle(action("unregistered"))).text,/inválida/);
         const {formatPreviewOutput}=require("../src/utils/aiDraftPreview");
         assert.match(formatPreviewOutput({status:"passed",truncated:false,output:JSON.stringify([{type:"menu",menu:listFixture}])}),/^\[Lista simulada\]/);
     }finally{await router.handle(ctx("7console close"));}
+});
+
+
+test("native list delivery is visible even if relay acknowledges without rendering",async()=>{
+    const {deliverPreviewMessages}=require("../src/utils/aiConsoleRouter");
+    const {menuContent,verifyMenuWire}=require("../src/utils/aiDraftMenu");
+    const lib=require("@whiskeysockets/baileys"),token="a".repeat(32),events=[];
+    const c=ctx("",{sock:{sendMessage:async(to,m)=>{assert.equal(to,chat);events.push({text:m.text});}}});
+    const message={type:"menu",menu:listFixture,command:"buildfixture",token};
+    const sendMenu=async(c,menu,options)=>{
+        assert.equal(c.chat,chat);assert.equal(options.previewToken,token);
+        const wire=verifyMenuWire(menuContent(c.command,menu,options),lib.proto.Message);
+        events.push({buttons:wire.viewOnceMessage.message.interactiveMessage.nativeFlowMessage.buttons});
+    };
+    await deliverPreviewMessages(c,[message],{groupAllowed:true,sendMenu});
+    assert.equal(events.length,2);
+    assert.match(events[0].text,/\$buildfixture info/);
+    assert.match(events[0].text,/\$buildfixture --compat/);
+    assert.equal(events[1].buttons[0].name,"single_select");
+    events.length=0;
+    await deliverPreviewMessages(c,[{...message,compatibility:true}],{groupAllowed:true,sendMenu});
+    assert.equal(events.length,3);
+    assert.equal(events[1].buttons.length,3);
+    assert.equal(events[2].buttons.length,2);
+    assert.deepEqual(events.slice(1).flatMap(e=>e.buttons.map(b=>[b.name,JSON.parse(b.buttonParamsJson).id])),listFixture.rows.map(r=>["quick_reply","draft_preview|"+token+"|"+r.id]));
+    events.length=0;
+    await deliverPreviewMessages(c,[message],{groupAllowed:true,sendMenu:async()=>{throw Error("relay failed");}});
+    assert.equal(events.length,2);
+    assert.match(events[1].text,/opções em texto acima/);
+    events.length=0;
+    await deliverPreviewMessages({...c,isOwner:false},[message],{groupAllowed:true,sendMenu});
+    assert.equal(events.length,0);
 });
