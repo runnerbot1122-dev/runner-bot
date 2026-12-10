@@ -36,14 +36,25 @@ function validateMedia(media){
     if(exact(media,["kind","fileName","text"])&&media.kind==="document"&&typeof media.fileName==="string"&&/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}\.txt$/.test(media.fileName)&&clean(media.text,600)&&media.text.trim()&&JSON.stringify(media).length<=1100)return {kind:"document",fileName:media.fileName,text:media.text};
     throw Error("invalid_media");
 }
+function validateReplies(replies){
+    if(!Array.isArray(replies)||replies.length<2||replies.length>4)throw Error("invalid_test_cases");
+    const result=Array.from(replies,r=>{
+        if(exact(r,["type","text"])&&r.type==="text"&&str(r.text,500)&&r.text.trim())return {type:"text",text:r.text};
+        if(exact(r,["type","media"])&&r.type==="media")return {type:"media",media:validateMedia(r.media)};
+        throw Error("invalid_test_cases");
+    });
+    if(result.filter(r=>r.type==="media").length>1||Buffer.byteLength(JSON.stringify(result))>1800)throw Error("invalid_test_cases");
+    return result;
+}
 function validateCases(cases){
     if(!Array.isArray(cases)||cases.length<1||cases.length>6||cases.length>3&&!cases.some(c=>exact(c,["args","expectedMenu"]))||cases.length>4&&!cases.some(c=>exact(c,["args","expectedMenu"])&&exact(c.expectedMenu,["text","buttonText","rows"])))throw Error("invalid_test_cases");
     return Array.from(cases,c=>{
-        const isText=exact(c,["args","expected"]),isMenu=exact(c,["args","expectedMenu"]),isMedia=exact(c,["args","expectedMedia"]);
-        if(!(isText||isMenu||isMedia)||!Array.isArray(c.args)||c.args.length>8)throw Error("invalid_test_cases");
+        const isText=exact(c,["args","expected"]),isMenu=exact(c,["args","expectedMenu"]),isMedia=exact(c,["args","expectedMedia"]),isSequence=exact(c,["args","expectedReplies"]);
+        if(!(isText||isMenu||isMedia||isSequence)||!Array.isArray(c.args)||c.args.length>8)throw Error("invalid_test_cases");
         const args=Array.from(c.args,a=>{if(!str(a,100))throw Error("invalid_test_cases");return a;});
         if(isMenu){try{return {args,expectedMenu:validateMenu(c.expectedMenu)};}catch{throw Error("invalid_test_cases");}}
         if(isMedia){try{return {args,expectedMedia:validateMedia(c.expectedMedia)};}catch{throw Error("invalid_test_cases");}}
+        if(isSequence){try{return {args,expectedReplies:validateReplies(c.expectedReplies)};}catch{throw Error("invalid_test_cases");}}
         if(!str(c.expected,500)||!c.expected.trim())throw Error("invalid_test_cases");
         return {args,expected:c.expected};
     });
@@ -67,4 +78,4 @@ async function testCommand(source,cases,runDraft){
     const r=normalizeResult(raw);
     return {...r,suite:SUITE,sourceHash:hash(source),requestHash:request.hash,caseCount:cases.length,complete:false};
 }
-module.exports={encodeTest,decodeTest,validateCases,validateMenu,menuActions,validateMedia,testCommand};
+module.exports={encodeTest,decodeTest,validateCases,validateMenu,menuActions,validateMedia,validateReplies,testCommand};
