@@ -706,3 +706,80 @@ test("list uses the same single-card carousel builder as the existing menu, with
     assert.equal(reference.menuRelayNodes(chat)[0].tag,"biz");
     assert.throws(()=>verifyMenuWire({...c,interactiveMessage:{...c.interactiveMessage,carouselMessage:{cards:[{...card,header:{hasMediaAttachment:true}}]}}},lib.proto.Message),/menu_codec_unavailable/);
 });
+
+
+const mediaFixture={kind:"document",fileName:"relatorio.txt",text:"Resultado: 42\nConcluído."};
+test("media descriptors and independent single-case document planning reject arbitrary data sources",async()=>{
+    const {validateMedia,encodeTest,decodeTest}=require("../src/utils/aiCommandTest");
+    const {generateCases}=require("../src/utils/aiDraftAgent");
+    const cases=[{args:[],expectedMedia:mediaFixture}];
+    const task="Envie um documento de texto chamado relatorio.txt";
+    assert.deepEqual(await generateCases({task,name},{env:{GEMINI_API_KEY:"fixture"},fetchImpl:async(url,opts)=>{
+        assert.ok(JSON.parse(opts.body).generationConfig.responseSchema.properties.cases.items.properties.expectedMedia);
+        return new Response(JSON.stringify({candidates:[{finishReason:"STOP",content:{parts:[{text:JSON.stringify({supported:true,cases})}]}}]}));
+    }}),cases);
+    assert.deepEqual(decodeTest(encodeTest(good,cases).source).cases,cases);
+    for(const bad of [
+        {...mediaFixture,fileName:"../secrets.txt"},
+        {...mediaFixture,fileName:"test.exe"},
+        {...mediaFixture,text:"a".repeat(601)},
+        {...mediaFixture,text:"hidden\u0000"},
+        {...mediaFixture,url:"https://example.invalid"},
+        {kind:"image",fixture:"/etc/passwd",caption:"test"},
+        {kind:"audio",fixture:"https://example.invalid/audio"},
+        {kind:"video",fixture:"menu-audio"}
+    ])assert.throws(()=>validateMedia(bad),/invalid_media/);
+});
+test("named draft previews send controlled media descriptors, pasted previews remain simulated",async()=>{
+    const source='module.exports={name:"buildfixture",description:"Document",execute:async ctx=>{await ctx.replyMedia('+JSON.stringify(mediaFixture)+');}};';
+    const router=createConsoleRouter({enabled:true,autoActivate:true,autoApplyDrafts:true,enableBridge:true,directGroupRuntime:true,directGroupDelivery:true,planCases:async()=>[{args:[],expectedMedia:mediaFixture}],generateCode:async()=>({source,summary:"Document"}),runDraft:async d=>{
+        if(d.language==="command_test"){
+            assert.deepEqual(decodeTest(d.source).cases,[{args:[],expectedMedia:mediaFixture}]);
+            return {hash:d.hash,status:"passed",exitCode:0,output:"fixture"};
+        }
+        const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
+        return {hash:d.hash,status:"passed",exitCode:0,output:await new AsyncFunction(d.source)()};
+    }});
+    try{
+        const build=await router.handle(ctx("\\ ai build "+name+"\n"+JSON.stringify({task:"Documento",autoCases:true})));
+        assert.match(build.text,/passed \(1 casos\)/);
+        assert.match(build.text,/Descritores de mídia testados por simulação/);
+        const preview=await router.handle(ctx("$buildfixture"));
+        assert.deepEqual(preview.messages,[{type:"media",media:mediaFixture}]);
+        assert.match((await router.handle(ctx("$"+source))).text,/Mídia simulada/);
+        const {decodePreviewMessages}=require("../src/utils/aiDraftPreview");
+        const invalid=decodePreviewMessages({status:"passed",truncated:false,output:JSON.stringify(["valid",{type:"media",media:{...mediaFixture,fileName:"../secret.txt"}}])});
+        assert.equal(invalid.length,1);
+        assert.match(invalid[0].text,/Não foi possível/);
+    }finally{await router.handle(ctx("7console close"));}
+});
+test("media transport only uses approved fixtures or generated UTF-8 buffers and authorized preview chat",async()=>{
+    const {sendDraftMedia,readFixture}=require("../src/utils/aiDraftMedia");
+    const {deliverPreviewMessages}=require("../src/utils/aiConsoleRouter");
+    const calls=[],c=ctx("",{sock:{sendMessage:async(to,payload)=>{assert.equal(to,chat);calls.push(payload);}}});
+    const image={kind:"image",fixture:"menu-image",caption:"Imagem de teste"},audio={kind:"audio",fixture:"menu-audio"};
+    const fixtureIds=[];
+    const loadFixture=async id=>{fixtureIds.push(id);return Buffer.from(id);};
+    await sendDraftMedia(c,image,{loadFixture});
+    await sendDraftMedia(c,audio,{loadFixture});
+    assert.deepEqual(fixtureIds,["menu-image","menu-audio"]);
+    assert.equal(calls[0].caption,image.caption);
+    assert.equal(calls[1].mimetype,"audio/ogg; codecs=opus");
+    assert.equal(calls[1].ptt,false);
+    const message={type:"media",media:mediaFixture};
+    await deliverPreviewMessages(c,[message],{groupAllowed:true});
+    assert.equal(calls[2].document.toString("utf8"),mediaFixture.text);
+    assert.equal(calls[2].fileName,mediaFixture.fileName);
+    assert.equal(calls[2].mimetype,"text/plain");
+    await deliverPreviewMessages({...c,isOwner:false},[message],{groupAllowed:true});
+    await deliverPreviewMessages(c,[message],{groupAllowed:false});
+    assert.equal(calls.length,3);
+    await assert.rejects(sendDraftMedia(c,{...image,fixture:"../../secret"},{loadFixture}),/invalid_media/);
+    assert.equal(fixtureIds.length,2);
+    await deliverPreviewMessages(c,[message],{groupAllowed:true,sendMedia:async()=>{throw Error("delivery failed");}});
+    assert.match(calls[3].text,/Não foi possível confirmar/);
+    const jpeg=await readFixture("menu-image"),ogg=await readFixture("menu-audio");
+    assert.equal(jpeg.subarray(0,3).toString("hex"),"ffd8ff");
+    assert.equal(ogg.subarray(0,4).toString(),"OggS");
+    await assert.rejects(readFixture("../private"),/invalid_media/);
+});
