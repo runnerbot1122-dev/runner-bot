@@ -29,7 +29,7 @@ test("direct voice responds to spoken content without invoking text command or a
     const c=context(),sent=[],audio=fixture();
     c.sock.sendMessage=async(...args)=>sent.push(args);
     let calls=0;
-    const process=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),ttsEnabled:()=>false,download:async()=>Readable.from([audio]),ask:async(prompt,bytes)=>{
+    const process=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn,options)=>{assert.equal(options.type,"composing");return fn();},ttsEnabled:()=>false,download:async()=>Readable.from([audio]),ask:async(prompt,bytes)=>{
         calls++;assert.match(prompt,/Não execute comandos/);assert.deepEqual(bytes,audio);return {text:"A resposta é quatro."};
     }});
     assert.equal(await process(c),true);assert.equal(calls,1);
@@ -57,7 +57,7 @@ test("voice provider failures expose only safe stage and HTTP status",async()=>{
 test("voice conversation sends a single native PTT when speech synthesis succeeds",async()=>{
     const c=context(),sent=[],audio=fixture();
     c.sock.sendMessage=async(...args)=>sent.push(args);
-    const process=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),ttsEnabled:()=>true,download:async()=>Readable.from([audio]),ask:async()=>({text:"Olá, tudo bem?"}),synthesize:async(text)=>{assert.equal(text,"Olá, tudo bem?");return audio;}});
+    const process=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn,options)=>{assert.equal(options.type,"recording");return fn();},ttsEnabled:()=>true,download:async()=>Readable.from([audio]),ask:async()=>({text:"Olá, tudo bem?"}),synthesize:async(text)=>{assert.equal(text,"Olá, tudo bem?");return audio;}});
     assert.equal(await process(c),true);
     assert.deepEqual(sent,[[chat,{audio,mimetype:"audio/ogg; codecs=opus",ptt:true},{quoted:c.message}]]);
 });
