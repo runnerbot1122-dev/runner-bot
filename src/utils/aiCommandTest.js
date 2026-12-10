@@ -30,6 +30,9 @@ function validateMedia(media){
     const clean=(s,max)=>str(s,max)&&!/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/u.test(s);
     if(exact(media,["kind","fixture","caption"])&&media.kind==="image"&&media.fixture==="menu-image"&&clean(media.caption,300))return {kind:"image",fixture:"menu-image",caption:media.caption};
     if(exact(media,["kind","fixture"])&&media.kind==="audio"&&media.fixture==="menu-audio")return {kind:"audio",fixture:"menu-audio"};
+    if(exact(media,["kind","fixture","caption"])&&media.kind==="video"&&media.fixture==="menu-video"&&clean(media.caption,300))return {kind:"video",fixture:"menu-video",caption:media.caption};
+    if(exact(media,["kind","fixture"])&&media.kind==="sticker"&&media.fixture==="menu-image")return {kind:"sticker",fixture:"menu-image"};
+    if(exact(media,["kind","fixture","fileName"])&&media.kind==="audio-document"&&media.fixture==="menu-audio"&&typeof media.fileName==="string"&&/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}\.mp3$/.test(media.fileName))return {kind:"audio-document",fixture:"menu-audio",fileName:media.fileName};
     if(exact(media,["kind","fileName","text"])&&media.kind==="document"&&typeof media.fileName==="string"&&/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}\.txt$/.test(media.fileName)&&clean(media.text,600)&&media.text.trim()&&JSON.stringify(media).length<=1100)return {kind:"document",fileName:media.fileName,text:media.text};
     throw Error("invalid_media");
 }
