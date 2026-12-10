@@ -67,6 +67,23 @@ async function prepareImage(bytes){
         return image;
     }catch(e){if(e.code==="vision_limit")throw e;throw visionError("vision_format");}
 }
+const SAFE_CODES=new Set(["vision_format","vision_limit","vision_timeout","vision_busy","vision_empty","not_configured","unauthorized","rate_limit","timeout","upstream_error","provider_error","empty_response","invalid_request","model_not_found","ECONNRESET","ECONNABORTED","ETIMEDOUT","ENOTFOUND","EAI_AGAIN","ERR_BAD_REQUEST","ERR_BAD_RESPONSE","ERR_CANCELED"]);
+function diagnostic(error,phase){
+    const raw=error?.status??error?.response?.status??error?.output?.statusCode;
+    const status=Number.isInteger(raw)&&raw>=100&&raw<=599?raw:null;
+    const code=SAFE_CODES.has(error?.code)?error.code:"unknown_error";
+    return {phase:["download","prepare","provider","delivery"].includes(phase)?phase:"unknown",code,status};
+}
+async function stage(phase,run){
+    try{return await run();}
+    catch(error){
+        // Never preserve provider messages, request objects, URLs or keys.
+        const info=diagnostic(error,phase);
+        const safe=visionError(info.code);
+        safe.visionDiagnostic=info;
+        throw safe;
+    }
+}
 function createVision({download,prepare=prepareImage,ask=(prompt,image)=>require("./aiProviders").askGeminiImage(prompt,image)}={}){
     let active=0;
     return async ctx=>{
@@ -75,13 +92,20 @@ function createVision({download,prepare=prepareImage,ask=(prompt,image)=>require
         if(active>=2)throw visionError("vision_busy");
         active++;
         try{
-            const image=await prepare(await collectImage(node,{download}));
-            if(!Buffer.isBuffer(image)||!image.length||image.length>MAX_OUTPUT)throw visionError("vision_limit");
-            const result=await ask(ctx.text.trim(),image);
-            if(typeof result?.text!=="string"||!result.text.trim())throw visionError("vision_empty");
+            const bytes=await stage("download",()=>collectImage(node,{download}));
+            const image=await stage("prepare",async()=>{
+                const output=await prepare(bytes);
+                if(!Buffer.isBuffer(output)||!output.length||output.length>MAX_OUTPUT)throw visionError("vision_limit");
+                return output;
+            });
+            const result=await stage("provider",async()=>{
+                const output=await ask(ctx.text.trim(),image);
+                if(typeof output?.text!=="string"||!output.text.trim())throw visionError("vision_empty");
+                return output;
+            });
             return {text:result.text.trim().slice(0,4000),provider:"gemini"};
         }finally{active--;}
     };
 }
 const analyzeImage=createVision();
-module.exports={approvedMediaLocation,selectImage,collectImage,prepareImage,createVision,analyzeImage,MAX_INPUT,MAX_OUTPUT};
+module.exports={diagnostic,approvedMediaLocation,selectImage,collectImage,prepareImage,createVision,analyzeImage,MAX_INPUT,MAX_OUTPUT};
