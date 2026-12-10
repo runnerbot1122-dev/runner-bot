@@ -584,6 +584,7 @@ test("queued click rechecks menu expiry at execution, not just enqueue",async()=
 });
 
 
+const listMediaFixture={imageMessage:{url:"https://example.invalid/test-image",directPath:"/test-image",mimetype:"image/jpeg",width:1,height:1}};
 const listFixture={text:"Selecione uma opção",buttonText:"Abrir lista",rows:[
     {id:"info",label:"Informações",description:"Sobre o comando"},
     {id:"help",label:"Ajuda",description:"Como usar"},
@@ -614,16 +615,21 @@ test("selectable list survives the installed Baileys codec and uses opaque row I
     const lib=require("@whiskeysockets/baileys");
     const {menuContent,verifyMenuWire,parsePreviewAction,sendDraftMenu}=require("../src/utils/aiDraftMenu");
     const previewToken="b".repeat(32);
-    const c=menuContent("buildfixture",listFixture,{previewToken});
+    assert.throws(()=>menuContent("buildfixture",listFixture,{previewToken}),/menu_image_missing/);
+    const c=menuContent("buildfixture",listFixture,{previewToken,media:listMediaFixture});
     const wire=verifyMenuWire(c,lib.proto.Message);
-    const button=wire.viewOnceMessage.message.interactiveMessage.nativeFlowMessage.buttons[0];
+    assert.equal(wire.viewOnceMessage,null);
+    const card=wire.interactiveMessage.carouselMessage.cards[0];
+    assert.equal(card.header.hasMediaAttachment,true);
+    assert.equal(card.header.imageMessage.directPath,listMediaFixture.imageMessage.directPath);
+    const button=card.nativeFlowMessage.buttons[0];
     assert.equal(button.name,"single_select");
     const params=JSON.parse(button.buttonParamsJson);
     assert.equal(params.title,listFixture.buttonText);
     assert.deepEqual(params.sections[0].rows.map(row=>parsePreviewAction(row.id)),listFixture.rows.map(row=>({token:previewToken,action:row.id})));
     assert.deepEqual(params.sections[0].rows.map(row=>row.description),listFixture.rows.map(row=>row.description));
     let relayed=0;
-    await sendDraftMenu({chat,command:"buildfixture",sock:{user:{id:sender},relayMessage:async(to,message)=>{assert.equal(to,chat);verifyMenuWire(message,lib.proto.Message);relayed++;}}},listFixture,{baileys:lib,previewToken});
+    await sendDraftMenu({chat,command:"buildfixture",sock:{user:{id:sender},relayMessage:async(to,message,options)=>{assert.equal(to,chat);verifyMenuWire(message,lib.proto.Message);const biz=options.additionalNodes.find(n=>n.tag==="biz");assert.equal(biz.attrs.actual_actors,"2");assert.equal(biz.content.some(n=>n.tag==="quality_control"),true);relayed++;}}},listFixture,{baileys:lib,previewToken,prepareListMedia:async()=>listMediaFixture});
     assert.equal(relayed,1);
 });
 test("saved list preview routes every selectable row back to isolated draft",async()=>{
@@ -661,8 +667,9 @@ test("native list delivery is visible even if relay acknowledges without renderi
     const message={type:"menu",menu:listFixture,command:"buildfixture",token};
     const sendMenu=async(c,menu,options)=>{
         assert.equal(c.chat,chat);assert.equal(options.previewToken,token);
-        const wire=verifyMenuWire(menuContent(c.command,menu,options),lib.proto.Message);
-        events.push({buttons:wire.viewOnceMessage.message.interactiveMessage.nativeFlowMessage.buttons});
+        const wire=verifyMenuWire(menuContent(c.command,menu,{...options,media:listMediaFixture}),lib.proto.Message);
+        const card=menu.rows?wire.interactiveMessage.carouselMessage.cards[0]:wire.viewOnceMessage.message.interactiveMessage;
+        events.push({buttons:card.nativeFlowMessage.buttons});
     };
     await deliverPreviewMessages(c,[message],{groupAllowed:true,sendMenu});
     assert.equal(events.length,2);
@@ -682,4 +689,20 @@ test("native list delivery is visible even if relay acknowledges without renderi
     events.length=0;
     await deliverPreviewMessages({...c,isOwner:false},[message],{groupAllowed:true,sendMenu});
     assert.equal(events.length,0);
+});
+
+
+test("list uses the same single-card carousel builder as the existing menu, with private and group relay nodes",()=>{
+    const lib=require("@whiskeysockets/baileys");
+    const reference=require("../src/utils/sendMenuReferencia.funcionando");
+    const {menuContent,verifyMenuWire}=require("../src/utils/aiDraftMenu");
+    const c=menuContent("buildfixture",listFixture,{previewToken:"c".repeat(32),media:listMediaFixture});
+    const card=c.interactiveMessage.carouselMessage.cards[0],button=card.nativeFlowMessage.buttons[0];
+    const expected=reference.carouselContent({button,media:listMediaFixture,body:listFixture.text,footer:listFixture.text});
+    assert.deepEqual(c,expected);
+    assert.equal(c.viewOnceMessage,undefined);
+    assert.equal(c.interactiveMessage.nativeFlowMessage,null);
+    assert.equal(reference.menuRelayNodes(sender)[0].tag,"bot");
+    assert.equal(reference.menuRelayNodes(chat)[0].tag,"biz");
+    assert.throws(()=>verifyMenuWire({...c,interactiveMessage:{...c.interactiveMessage,carouselMessage:{cards:[{...card,header:{hasMediaAttachment:true}}]}}},lib.proto.Message),/menu_codec_unavailable/);
 });
