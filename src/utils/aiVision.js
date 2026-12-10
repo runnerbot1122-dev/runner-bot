@@ -67,7 +67,7 @@ async function prepareImage(bytes){
         return image;
     }catch(e){if(e.code==="vision_limit")throw e;throw visionError("vision_format");}
 }
-const SAFE_CODES=new Set(["vision_format","vision_limit","vision_timeout","vision_busy","vision_empty","not_configured","unauthorized","rate_limit","timeout","upstream_error","provider_error","empty_response","invalid_request","model_not_found","ECONNRESET","ECONNABORTED","ETIMEDOUT","ENOTFOUND","EAI_AGAIN","ERR_BAD_REQUEST","ERR_BAD_RESPONSE","ERR_CANCELED"]);
+const SAFE_CODES=new Set(["audio_format","audio_container","audio_decode","audio_limit","audio_timeout","audio_busy","audio_empty","vision_format","vision_limit","vision_timeout","vision_busy","vision_empty","not_configured","unauthorized","rate_limit","timeout","upstream_error","provider_error","empty_response","invalid_request","model_not_found","ECONNRESET","ECONNABORTED","ETIMEDOUT","ENOTFOUND","EAI_AGAIN","ERR_BAD_REQUEST","ERR_BAD_RESPONSE","ERR_CANCELED"]);
 function diagnostic(error,phase){
     const raw=error?.status??error?.response?.status??error?.output?.statusCode;
     const status=Number.isInteger(raw)&&raw>=100&&raw<=599?raw:null;
