@@ -27,7 +27,7 @@ function parsePcm(data){
     const block=blocks[0],mime=String(block.mime_type||"").toLowerCase();
     if(!/^audio\/l16(?:\s*;\s*(?:codec=pcm|rate=24000|channels=1))*$/.test(mime))throw fail("tts_format");
     const encoded=block.data;
-    if(typeof encoded!=="string"||!encoded.length||encoded.length>Math.ceil(MAX_PCM/3)*4||!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded))throw fail("tts_format");
+    if(typeof encoded!=="string"||!encoded.length||encoded.length>Math.ceil(MAX_PCM/3)*4||encoded.length%4||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))throw fail("tts_format");
     const pcm=Buffer.from(encoded,"base64");
     if(pcm.length<4800||pcm.length>MAX_PCM||pcm.length%2||pcm.toString("base64")!==encoded)throw fail("tts_format");
     return pcm;
