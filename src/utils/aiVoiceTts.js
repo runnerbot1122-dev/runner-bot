@@ -10,7 +10,7 @@ async function defaultRequest(config){
     try{return (await require("axios")(config)).data;}
     catch(e){
         const status=e?.response?.status;
-        const code=status===404?"model_not_found":status===401||status===403?"unauthorized":status===429?"rate_limit":status===400?"invalid_request":e?.code==="ECONNABORTED"||e?.code==="ETIMEDOUT"?"timeout":"provider_error";
+        const code=status===404?"model_not_found":status===401||status===403?"unauthorized":status===429?"rate_limit":status===400?"invalid_request":status>=500?"upstream_error":e?.code==="ECONNABORTED"||e?.code==="ETIMEDOUT"?"timeout":"provider_error";
         throw new AIProviderError("Speech generation failed",{provider:"gemini",code,status:Number.isInteger(status)?status:null,retryable:false});
     }
 }
@@ -37,7 +37,7 @@ async function requestSpeech(text,{request=defaultRequest}={}){
     if(!transcript)throw fail("tts_text");
     const key=String(process.env.GEMINI_API_KEY||"").trim();
     if(!key)throw fail("not_configured");
-    const response=await request({
+    const response=await require("./aiProviderRecovery").requestWithRecovery(request,{
         method:"POST",url:"https://generativelanguage.googleapis.com/v1beta/interactions",
         headers:{"x-goog-api-key":key,Accept:"application/json","Content-Type":"application/json"},
         timeout:45000,maxRedirects:0,maxBodyLength:16384,maxContentLength:4*1024*1024,
@@ -46,7 +46,7 @@ async function requestSpeech(text,{request=defaultRequest}={}){
             response_format:{type:"audio",mime_type:"audio/l16",sample_rate:SAMPLE_RATE},
             generation_config:{speech_config:[{voice:"Kore"}]}
         }
-    });
+    },"gemini");
     return parsePcm(response);
 }
 async function encodeVoice(pcm,{timeoutMs=12000}={}){
