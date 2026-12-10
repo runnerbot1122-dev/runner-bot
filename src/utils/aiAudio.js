@@ -46,8 +46,50 @@ function validateOggOpus(bytes){
     if(!ended||last===0n)throw fail("audio_format");
     return bytes;
 }
+
+// Normalize supported mobile voice containers without writing files or allowing
+// external inputs. The decoded duration and normalized byte count remain bounded.
+function inputFormat(bytes){
+    if(bytes.subarray(0,4).toString("ascii")==="OggS")return "ogg";
+    if(bytes.length>=12&&bytes.subarray(4,8).toString("ascii")==="ftyp")return "mov";
+    if(bytes.length>=7&&bytes[0]===0xff&&(bytes[1]&0xf6)===0xf0)return "aac";
+    throw fail("audio_container");
+}
+async function normalizeAudio(bytes,{timeoutMs=12000}={}){
+    if(!Buffer.isBuffer(bytes)||!bytes.length||bytes.length>MAX_AUDIO)throw fail("audio_limit");
+    const format=inputFormat(bytes);
+    return new Promise((resolve,reject)=>{
+        const {spawn}=require("node:child_process");
+        const args=["-hide_banner","-loglevel","error","-nostdin","-max_alloc","33554432","-protocol_whitelist","pipe","-threads","1","-f",format,"-i","pipe:0","-map","0:a:0","-vn","-sn","-dn","-map_metadata","-1","-t","61","-ac","1","-ar","48000","-c:a","libopus","-b:a","32k","-threads","1","-f","ogg","pipe:1"];
+        const child=spawn("ffmpeg",args,{shell:false,stdio:["pipe","pipe","ignore"],env:{PATH:process.env.PATH||"/usr/bin:/bin",LANG:"C"}});
+        const chunks=[];let total=0,settled=false;
+        const finish=(error,value)=>{
+            if(settled)return;
+            settled=true;clearTimeout(timer);
+            if(error){child.kill("SIGKILL");reject(error);}else resolve(value);
+        };
+        const timer=setTimeout(()=>finish(fail("audio_timeout")),timeoutMs);
+        child.on("error",()=>finish(fail("audio_decode")));
+        child.stdin.on("error",()=>{}); // close/error determines whether output is valid
+        child.stdout.on("error",()=>finish(fail("audio_decode")));
+        child.stdout.on("data",chunk=>{
+            if(settled)return;
+            total+=chunk.length;
+            if(total>MAX_AUDIO){finish(fail("audio_limit"));return;}
+            chunks.push(chunk);
+        });
+        child.on("close",code=>{
+            if(settled)return;
+            if(code!==0){finish(fail("audio_decode"));return;}
+            try{finish(null,validateOggOpus(Buffer.concat(chunks,total)));}
+            catch(error){finish(error);}
+        });
+        child.stdin.end(bytes);
+    });
+}
 async function collectAudio(node,{download,timeoutMs=15000}={}){
-    if(!/^audio\/ogg(?:\s*;\s*codecs\s*=\s*"?opus"?)?$/i.test(String(node?.mimetype||"")))throw fail("audio_format");
+    const mime=String(node?.mimetype||"").trim().toLowerCase();
+    if(!/^audio\/(?:ogg|opus|mp4|x-m4a|aac)(?:\s*;\s*codecs\s*=\s*"?[a-z0-9.,_-]+"?)?$/i.test(mime))throw fail("audio_format");
     const declared=node.fileLength==null?null:Number(node.fileLength);
     const seconds=node.seconds==null?null:Number(node.seconds);
     if(declared!==null&&(!Number.isSafeInteger(declared)||declared<1||declared>MAX_AUDIO)||seconds!==null&&(!Number.isSafeInteger(seconds)||seconds<0||seconds>MAX_SECONDS))throw fail("audio_limit");
@@ -65,7 +107,12 @@ async function collectAudio(node,{download,timeoutMs=15000}={}){
             if(total>MAX_AUDIO)throw fail("audio_limit");
             chunks.push(Buffer.from(chunk));
         }
-        return validateOggOpus(Buffer.concat(chunks,total));
+        const bytes=Buffer.concat(chunks,total);
+        try{return validateOggOpus(bytes);}
+        catch(error){
+            if(error.code==="audio_limit")throw error;
+            return normalizeAudio(bytes,{timeoutMs:Math.min(timeoutMs,12000)});
+        }
     })();
     try{return await Promise.race([operation,new Promise((_,reject)=>{timer=setTimeout(()=>{expired=true;abort.abort();stream?.destroy?.();reject(fail("audio_timeout"));},timeoutMs);})]);}
     finally{clearTimeout(timer);abort.abort();stream?.destroy?.();}
@@ -84,4 +131,4 @@ function createAudio({download,ask=(prompt,bytes)=>require("./aiProviders").askG
         }finally{active--;}
     };
 }
-module.exports={selectAudio,collectAudio,validateOggOpus,createAudio,analyzeAudio:createAudio(),MAX_AUDIO,MAX_SECONDS};
+module.exports={inputFormat,normalizeAudio,selectAudio,collectAudio,validateOggOpus,createAudio,analyzeAudio:createAudio(),MAX_AUDIO,MAX_SECONDS};
