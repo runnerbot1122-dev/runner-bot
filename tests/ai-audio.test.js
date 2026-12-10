@@ -68,3 +68,26 @@ test("Gemini audio sends exactly the prompt and Ogg bytes with no tools, history
         assert.equal(result.text,"Teste.");
     }finally{if(prev===undefined)delete process.env.GEMINI_API_KEY;else process.env.GEMINI_API_KEY=prev;}
 });
+
+test("mobile audio compatibility uses real FFmpeg-generated Ogg Opus, MP4 AAC and ADTS AAC",async()=>{
+    const {spawnSync}=require("node:child_process");
+    function generate(args){
+        const result=spawnSync("ffmpeg",["-hide_banner","-loglevel","error","-f","lavfi","-i","sine=frequency=440:duration=0.4",...args,"pipe:1"],{timeout:10000,maxBuffer:1024*1024});
+        assert.equal(result.status,0);
+        return result.stdout;
+    }
+    const fixtures=[
+        ["audio/ogg; codecs=opus",generate(["-c:a","libopus","-f","ogg"])],
+        ["audio/mp4",generate(["-c:a","aac","-movflags","frag_keyframe+empty_moov","-f","mp4"])],
+        ["audio/aac",generate(["-c:a","aac","-f","adts"])]
+    ];
+    for(const [mimetype,bytes] of fixtures){
+        const result=await collectAudio({mimetype,seconds:1,fileLength:bytes.length},{download:async()=>Readable.from([bytes])});
+        assert.equal(validateOggOpus(result),result);
+        const decoded=spawnSync("ffmpeg",["-v","error","-f","ogg","-i","pipe:0","-f","null","-"],{input:result,timeout:10000});
+        assert.equal(decoded.status,0);
+    }
+    await assert.rejects(collectAudio({mimetype:"audio/mp4"},{download:async()=>Readable.from([Buffer.from("invalid media")])}),{code:"audio_container"});
+    const {diagnostic}=require("../src/utils/aiVision");
+    for(const code of ["audio_format","audio_container","audio_decode","audio_limit","audio_timeout"])assert.equal(diagnostic({code},"download").code,code);
+});
