@@ -14,6 +14,7 @@ const {diagnoseDraft,formatDiagnosis}=require("./aiBugDetection");
 const {testCommand,validateCases,menuActions}=require("./aiCommandTest");
 const {previewDraft,validateArgs,isPastedCommand,parsePastedCommand,decodePreviewMessages,formatPreviewMessage}=require("./aiDraftPreview");
 const {parsePreviewAction,sendDraftMenu}=require("./aiDraftMenu");
+const {sendDraftMedia}=require("./aiDraftMedia");
 const {checkSource}=require("./aiExecutionEngine");
 const {createPublicationPlanner,lookupBase,formatPlan}=require("./aiPublicationPlanner");
 const {createBranch}=require("./aiBranchManager");
@@ -136,6 +137,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
         const lines=["Rascunho "+(["new","build"].includes(p.mode)?"criado":"atualizado")+": "+p.name,"Sintaxe: aprovada"];
         if(p.functional)lines.push("Testes funcionais: "+p.functional.afterStatus+" ("+p.functional.caseCount+" casos)",...(p.functional.casesSource==="ai"?["Casos planejados pela IA a partir do pedido; cobertura parcial."]:p.functional.casesSource==="owner"?["Casos informados pelo dono."]:[]),...(p.functional.attempts?["Tentativas: "+p.functional.attempts]:[]),"Testes em contexto simulado.");
         else lines.push("Testes funcionais: não executados.");
+        if(p.functional?.mediaCases)lines.push("Descritores de mídia testados por simulação; entrega real ainda não validada.");
         if(p.functional?.menuCases)lines.push("Menu e ações testados por simulação; entrega e cliques reais ainda não validados.");
         if(p.validationNote==="unsupported_test_suite")lines.push("Cobertura indisponível para esta funcionalidade; rascunho não validado funcionalmente.","Resumo da IA (não verificado): "+p.summary);
         lines.push("Análise estática: "+(p.architecture.status==="no_obvious_findings"&&p.diagnosis.status==="no_obvious_findings"?"sem alertas reconhecidos":"há alertas; consulte o diagnóstico."),"Salvo no ambiente isolado. Nenhuma alteração na produção.");
@@ -144,6 +146,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
     function previewResult(r,s,ctx,entry,name,{compatibility=false}={}){
         const messages=decodePreviewMessages(r).map(m=>{
             if(m.type==="text")return m;
+            if(m.type==="media")return directRuntime(ctx)&&directDelivery(ctx)&&enableBridge&&name&&entry&&s.manager?m:{type:"text",text:formatPreviewMessage(m)};
             if(!(livePreviewMenus&&directRuntime(ctx)&&directDelivery(ctx)&&enableBridge&&name&&entry&&s.manager))return {type:"text",text:formatPreviewMessage(m)};
             const token=randomBytes(16).toString("hex");
             for(const [id,v] of s.previewMenus)if(v.expiresAt<=now())s.previewMenus.delete(id);
@@ -699,10 +702,14 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
     });
 }
 // Only reviewed, validated output objects from the router reach this transport.
-async function deliverPreviewMessages(ctx,messages,{sendMenu=sendDraftMenu,groupAllowed=process.env.BOT_DEV_GROUP_RUNTIME==="true"}={}){
+async function deliverPreviewMessages(ctx,messages,{sendMenu=sendDraftMenu,sendMedia=sendDraftMedia,groupAllowed=process.env.BOT_DEV_GROUP_RUNTIME==="true"}={}){
     if(!allowedOwnerChat(ctx)||!(ctx.isGroup===false&&ctx.sender===ctx.chat||ctx.isGroup===true&&groupAllowed&&ctx.sender===ctx.message.key.participant)||typeof ctx.sock?.sendMessage!=="function")return;
     for(const message of messages){
         if(message.type==="text"){await ctx.sock.sendMessage(ctx.chat,{text:message.text});continue;}
+        if(message.type==="media"){
+            try{await sendMedia(ctx,message.media);}catch{await ctx.sock.sendMessage(ctx.chat,{text:"Não foi possível confirmar o envio da mídia. Não será repetido automaticamente."});break;}
+            continue;
+        }
         if(message.type!=="menu")return;
         const send=menu=>sendMenu({...ctx,command:message.command},menu,{previewToken:message.token});
         if(message.menu.rows){
