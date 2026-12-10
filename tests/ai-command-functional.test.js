@@ -71,3 +71,34 @@ test("actual Docker worker distinguishes incorrect and correct command replies",
     const passed=await runConsoleDraft(encodeTest(after,cases));
     assert.equal(passed.status,"passed",passed.output);
 });
+
+
+test("multi-message cases validate bounded ordered replies and preserve the contract in the worker",async()=>{
+    const {generateCases}=require("../src/utils/aiDraftAgent");
+    const media={kind:"document",fileName:"resultado.txt",text:"Resultado: 42"};
+    const expectedReplies=[{type:"text",text:"Resultado pronto."},{type:"media",media},{type:"text",text:"Concluído."}];
+    const plan=[{args:[],expectedReplies}];
+    const result=await generateCases({task:"Envie três mensagens separadas: texto, documento e confirmação",name},{env:{GEMINI_API_KEY:"fixture"},fetchImpl:async(url,opts)=>{
+        assert.ok(JSON.parse(opts.body).generationConfig.responseSchema.properties.cases.items.properties.expectedReplies);
+        return new Response(JSON.stringify({candidates:[{finishReason:"STOP",content:{parts:[{text:JSON.stringify({supported:true,cases:plan})}]}}]}));
+    }});
+    assert.deepEqual(result,plan);
+    assert.deepEqual(decodeTest(encodeTest(after,plan).source).cases,plan);
+    for(const invalid of [
+        [expectedReplies[0]],
+        [expectedReplies[1],expectedReplies[1]],
+        [expectedReplies[0],{type:"media",media:{...media,fileName:"../private.txt"}}],
+        Array(5).fill(expectedReplies[0]),
+        [expectedReplies[0],{type:"text",text:"x",unexpected:true}]
+    ])assert.throws(()=>validateCases([{args:[],expectedReplies:invalid}]),/invalid_test_cases/);
+});
+test("actual isolated worker distinguishes a correct mixed sequence from reordered responses",{skip:process.env.AI_DEV_CONTAINER_RUNNER!=="1",timeout:80000},async()=>{
+    const media={kind:"document",fileName:"resultado.txt",text:"42"};
+    const plan=[{args:[],expectedReplies:[{type:"text",text:"Pronto"},{type:"media",media}]}];
+    const correct='module.exports={name:"functionalfixture",execute:async ctx=>{await ctx.reply("Pronto");await ctx.replyMedia('+JSON.stringify(media)+');}};';
+    const incorrect='module.exports={name:"functionalfixture",execute:async ctx=>{await ctx.replyMedia('+JSON.stringify(media)+');await ctx.reply("Pronto");}};';
+    const success=await runConsoleDraft(encodeTest(correct,plan));
+    assert.equal(success.status,"passed",success.output);
+    const failure=await runConsoleDraft(encodeTest(incorrect,plan));
+    assert.equal(failure.status,"failed",failure.output);
+});
