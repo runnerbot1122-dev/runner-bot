@@ -52,6 +52,19 @@ async function answerWithPresence(ctx,provider){
             }
             return;
         }
+        // PDF requests are isolated from developer tools and persistent history.
+        const document=require("./aiDocument");
+        if(document.selectDocument(ctx)){
+            try{
+                const result=await document.analyzeDocument(ctx);
+                await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
+            }catch(error){
+                const errors={document_limit:"O PDF excede o limite de 1 MB.",document_format:"Não consegui ler o arquivo. Envie um PDF válido.",vision_format:"Não consegui acessar o arquivo no WhatsApp.",document_timeout:"O download do PDF demorou demais.",document_busy:"Já existem análises de documentos em andamento. Tente novamente.",not_configured:"Gemini não está configurado para análise de documentos."};
+                console.warn("[IA:document]",Object.hasOwn(errors,error?.code)?error.code:"provider_error");
+                await ctx.sock.sendMessage(ctx.chat,{text:errors[error?.code]||"Não consegui analisar o documento agora."},{quoted:ctx.message});
+            }
+            return;
+        }
         if(await naturalDeveloper(ctx))return;
         const result=await askConversation({...ctx,provider,text:String(ctx.text).trim().slice(0,4000),fallback:["openrouter","nvidia"],agentContext:ctx});
         if(result.toolDelivered)return;
