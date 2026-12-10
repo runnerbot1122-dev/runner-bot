@@ -62,3 +62,10 @@ test("vision Gemini request has one text and JPEG part, no tools, history or aut
         assert.equal(result.text,"Imagem branca.");
     }finally{if(previous===undefined)delete process.env.GEMINI_API_KEY;else process.env.GEMINI_API_KEY=previous;}
 });
+
+test("vision download location is restricted to the WhatsApp media CDN",()=>{
+    const {approvedMediaLocation}=require("../src/utils/aiVision");
+    assert.equal(approvedMediaLocation({directPath:"/v/t62.7118-24/test.enc?x=1"}),"https://mmg.whatsapp.net/v/t62.7118-24/test.enc?x=1");
+    assert.equal(approvedMediaLocation({url:"https://mmg.whatsapp.net/test.enc"}),"https://mmg.whatsapp.net/test.enc");
+    for(const node of [{url:"http://mmg.whatsapp.net/test"},{url:"https://mmg.whatsapp.net.example.invalid/test"},{url:"https://mmg.whatsapp.net@localhost/test"},{url:"https://user@mmg.whatsapp.net/test"},{directPath:"//localhost/test"},{directPath:"@localhost/test"}])assert.throws(()=>approvedMediaLocation(node),{code:"vision_format"});
+});
