@@ -65,6 +65,19 @@ async function answerWithPresence(ctx,provider){
             }
             return;
         }
+        // Video analysis is isolated from the developer and memory pipelines.
+        const video=require("./aiVideo");
+        if(video.selectVideo(ctx)){
+            try{
+                const result=await video.analyzeVideo(ctx);
+                await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
+            }catch(error){
+                const errors={video_limit:"O vídeo excede o limite de 4 MB ou 60 segundos.",video_format:"Não consegui ler o vídeo. Envie um MP4 comum.",vision_format:"Não consegui acessar o vídeo no WhatsApp.",video_timeout:"O download do vídeo demorou demais.",video_busy:"Já existe uma análise de vídeo em andamento. Tente novamente.",not_configured:"Gemini não está configurado para análise de vídeos."};
+                console.warn("[IA:video]",Object.hasOwn(errors,error?.code)?error.code:"provider_error");
+                await ctx.sock.sendMessage(ctx.chat,{text:errors[error?.code]||"Não consegui analisar o vídeo agora."},{quoted:ctx.message});
+            }
+            return;
+        }
         if(await naturalDeveloper(ctx))return;
         const result=await askConversation({...ctx,provider,text:String(ctx.text).trim().slice(0,4000),fallback:["openrouter","nvidia"],agentContext:ctx});
         if(result.toolDelivered)return;
