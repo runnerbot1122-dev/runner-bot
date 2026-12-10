@@ -1,7 +1,7 @@
 "use strict";
 const {createHash}=require("node:crypto");
 const {normalizeResult,compactDraftOutput}=require("./aiConsoleResult");
-const {validateMenu,menuActions}=require("./aiCommandTest");
+const {validateMenu,menuActions,validateMedia}=require("./aiCommandTest");
 const hash=s=>createHash("sha256").update(s,"utf8").digest("hex");
 function validateArgs(args){
     if(!Array.isArray(args)||args.length>8||args.some(a=>typeof a!=="string"||Buffer.byteLength(a)>100||a.includes("\0")||Buffer.from(a,"utf8").toString("utf8")!==a))throw Error("preview_invalid_args");
@@ -39,7 +39,8 @@ function makePreview(entry,args){
         'const __replies=[];',
         'const __reply=async value=>{if(typeof value!=="string"||Buffer.byteLength(value)>1000||__replies.length>=8)throw Error("Resposta fora dos limites da simulação");__replies.push(value);};',
         'const __menu=async menu=>{if(__replies.length>=8||Buffer.byteLength(JSON.stringify(menu)||"")>2000)throw Error("Menu fora dos limites da simulação");__replies.push({type:"menu",menu:structuredClone(menu)});};',
-        'await __cmd.execute(Object.freeze({args:Object.freeze('+JSON.stringify(args)+'),command:Array.isArray(__cmd.name)?__cmd.name[0]:__cmd.name,prefix:"7",isGroup:true,isOwner:false,isAdmin:false,reply:__reply,replyNYX:__reply,replyMenu:__menu,react:async()=>{}}));',
+        'const __media=async media=>{if(__replies.length>=8||Buffer.byteLength(JSON.stringify(media)||"")>1200)throw Error("Mídia fora dos limites da simulação");__replies.push({type:"media",media:structuredClone(media)});};',
+        'await __cmd.execute(Object.freeze({args:Object.freeze('+JSON.stringify(args)+'),command:Array.isArray(__cmd.name)?__cmd.name[0]:__cmd.name,prefix:"7",isGroup:true,isOwner:false,isAdmin:false,reply:__reply,replyNYX:__reply,replyMenu:__menu,replyMedia:__media,react:async()=>{}}));',
         'return JSON.stringify(__replies);'
     ].join("\n");
     if(Buffer.byteLength(source)>16384||source.includes("\0"))throw Error("preview_invalid_source");
@@ -64,15 +65,17 @@ function decodePreviewMessages(r){
     try{
         const messages=values.map(v=>{
             if(typeof v==="string"&&Buffer.byteLength(v)<=1000)return {type:"text",text:safeText(v)};
+            if(v&&Object.getPrototypeOf(v)===Object.prototype&&Object.keys(v).length===2&&v.type==="media"&&Object.hasOwn(v,"media"))return {type:"media",media:validateMedia(v.media)};
             if(!v||Object.getPrototypeOf(v)!==Object.prototype||Object.keys(v).length!==2||v.type!=="menu"||!Object.hasOwn(v,"menu"))throw Error("invalid_reply");
             const menu=validateMenu(v.menu);
             return {type:"menu",menu:validateMenu(menu.rows?{text:safeText(menu.text),buttonText:safeText(menu.buttonText),rows:menu.rows.map(b=>({id:b.id,label:safeText(b.label),description:safeText(b.description)}))}:{text:safeText(menu.text),buttons:menu.buttons.map(b=>({id:b.id,label:safeText(b.label)}))})};
         }).filter(m=>m.type!=="text"||m.text.trim());
-        if(messages.filter(m=>m.type==="menu").length>1)return invalid();
+        if(messages.filter(m=>m.type==="media").length>1||messages.filter(m=>m.type==="menu").length>1)return invalid();
         return messages.length?messages:[{type:"text",text:"(sem resposta)"}];
     }catch{return invalid();}
 }
 function formatPreviewMessage(m){
+    if(m.type==="media")return "[Mídia simulada] "+m.media.kind+" — "+(m.media.fileName||m.media.fixture);
     return m.type==="text"?m.text:(m.menu.rows?"[Lista simulada]\n":"[Menu simulado]\n")+m.menu.text+"\n"+menuActions(m.menu).map(b=>b.label+" — "+b.id+(b.description?" ("+b.description+")":"")).join("\n");
 }
 function formatPreviewOutput(r){
