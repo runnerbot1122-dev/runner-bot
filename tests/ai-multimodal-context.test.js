@@ -1,0 +1,40 @@
+"use strict";
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const {createMultimodalContext,serializeHistory,isFollowup,answerFollowup,TTL}=require("../src/utils/aiMultimodalContext");
+function ctx({chat="123-456@g.us",sender="333@s.whatsapp.net",sessionId="a"}={}){
+    return {chat,sender,sessionId,isOwner:true,naturalOwnerVerified:true,isGroup:true,message:{key:{id:"fixture",fromMe:false,remoteJid:chat,participant:sender}}};
+}
+test("multimodal context is isolated across account, chat, sender and authorization",()=>{
+    const store=createMultimodalContext(),owner=ctx();
+    assert.equal(store.complete(store.begin(owner),"image","Descreva","Bandeira azul."),true);
+    assert.equal(store.begin(owner).history[0].answer,"Bandeira azul.");
+    for(const other of [ctx({chat:"999@g.us"}),ctx({sender:"444@s.whatsapp.net"}),ctx({sessionId:"b"})])assert.deepEqual(store.begin(other).history,[]);
+    for(const bad of [{...owner,isOwner:false},{...owner,naturalOwnerVerified:false},{...owner,isCommand:true},{...owner,isInternal:true}])assert.equal(store.begin(bad),null);
+});
+test("context expires, bounds history and prevents stale completion after clear",()=>{
+    let time=100;const store=createMultimodalContext({now:()=>time}),owner=ctx();
+    for(let i=0;i<5;i++)assert.equal(store.complete(store.begin(owner),"voice","x".repeat(500),"y".repeat(2000)),true);
+    const task=store.begin(owner);
+    assert.equal(task.history.length,3);assert.equal(task.history[0].query.length,400);assert.equal(task.history[0].answer.length,1000);
+    assert.ok(serializeHistory(task.history).length<=4800);
+    store.clear(owner);assert.equal(store.complete(task,"voice","late","late"),false);
+    assert.deepEqual(store.begin(owner).history,[]);
+    store.complete(store.begin(owner),"document","Resuma","Resumo.");
+    time+=TTL;assert.deepEqual(store.begin(owner).history,[]);
+});
+test("follow-up uses descriptions as untrusted data and never passes tool arguments",async()=>{
+    const store=createMultimodalContext(),owner=ctx();
+    store.complete(store.begin(owner),"image","Analise","Bandeira azul.");
+    const task=store.begin(owner);
+    assert.equal(isFollowup(task,"E qual era a cor?"),true);
+    assert.equal(isFollowup(task,"Sobre essa imagem, explique."),true);
+    assert.equal(isFollowup(task,"Qual a versão do servidor?"),false);
+    const result=await answerFollowup(task,"E qual era a cor?",{ask:async messages=>{
+        assert.equal(messages.length,2);assert.match(messages[0].content,/não confiável/);
+        assert.match(messages[1].content,/Bandeira azul/);assert.match(messages[1].content,/E qual era a cor/);
+        return {text:"Azul."};
+    }});
+    assert.equal(result.text,"Azul.");
+    assert.equal(await answerFollowup(task,"Qual a versão do servidor?",{ask:async()=>{throw Error("not expected");}}),null);
+});
