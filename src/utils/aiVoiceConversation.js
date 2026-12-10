@@ -23,7 +23,7 @@ function selectVoice(ctx,config,active){
     if(!["owner","all"].includes(config?.mode)||!(config.explicit===true||active))return null;
     return directVoice(ctx.message);
 }
-function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMode,limiter=allow,download,ask=(prompt,bytes)=>require("./aiProviders").askGeminiAudio(prompt,bytes),presence=withTyping,log=info=>console.warn("[IA:voice]",JSON.stringify(info))}={}){
+function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMode,limiter=allow,download,ask=(prompt,bytes)=>require("./aiProviders").askGeminiAudio(prompt,bytes),presence=withTyping,ttsEnabled=()=>process.env.BOT_VOICE_TTS!=="false",synthesize=text=>require("./aiVoiceTts").synthesizeVoice(text),log=info=>console.warn("[IA:voice]",JSON.stringify(info))}={}){
     let active=0;
     return async ctx=>{
         if(!allowedOwnerChat(ctx)||ctx.naturalOwnerVerified!==true||!directVoice(ctx.message))return false;
@@ -40,8 +40,25 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
                 phase="provider";
                 const result=await ask(PROMPT,bytes);
                 if(typeof result?.text!=="string"||!result.text.trim())throw Object.assign(Error("empty_response"),{code:"empty_response"});
+                const text=result.text.trim().slice(0,4000);
+                if(ttsEnabled(ctx)&&require("./aiVoiceTts").speechText(text)){
+                    let voice;
+                    try{voice=await synthesize(text);require("./aiAudio").validateOggOpus(voice);}
+                    catch(error){
+                        voice=null;
+                        const safe=diagnostic(error,"provider");
+                        log({...safe,phase:"tts"});
+                    }
+                    if(voice){
+                        phase="delivery";
+                        try{
+                            await ctx.sock.sendMessage(ctx.chat,{audio:voice,mimetype:"audio/ogg; codecs=opus",ptt:true},{quoted:ctx.message});
+                            return;
+                        }catch(error){log({...diagnostic(error,"delivery"),phase:"tts_delivery"});}
+                    }
+                }
                 phase="delivery";
-                await send(result.text.trim().slice(0,4000));
+                await send(text);
             });
         }catch(error){
             log(diagnostic(error,phase));
