@@ -83,7 +83,7 @@ function createAgent({registry,plan=geminiPlan,botName=getBotName,naturalDiagnos
             let result;
             try{result=await plan(messages,declarations);}
             catch{return fallback();}
-            if(!result.call)return {text:result.text,provider:"gemini"};
+            if(!result.call)return {text:result.text,provider:"gemini",contextSafe:true};
             request=result.call;
         }
         // Never retry or fall back to a model after dispatch, even on uncertain delivery.
