@@ -39,6 +39,19 @@ async function answerWithPresence(ctx,provider){
             }
             return;
         }
+        // Voice notes are data only and never enter the developer or memory pipeline.
+        const audio=require("./aiAudio");
+        if(audio.selectAudio(ctx)){
+            try{
+                const result=await audio.analyzeAudio(ctx);
+                await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
+            }catch(error){
+                const errors={audio_limit:"Áudio acima do limite de 1 MB ou 60 segundos.",audio_format:"Não consegui ler o áudio. Envie uma mensagem de voz normal do WhatsApp.",vision_format:"Não consegui acessar a mídia no WhatsApp.",audio_timeout:"O download do áudio demorou demais.",audio_busy:"Já existem análises de áudio em andamento. Tente novamente.",not_configured:"Gemini não está configurado para análise de áudio."};
+                console.warn("[IA:audio]",Object.hasOwn(errors,error?.code)?error.code:"provider_error");
+                await ctx.sock.sendMessage(ctx.chat,{text:errors[error?.code]||"Não consegui analisar o áudio agora."},{quoted:ctx.message});
+            }
+            return;
+        }
         if(await naturalDeveloper(ctx))return;
         const result=await askConversation({...ctx,provider,text:String(ctx.text).trim().slice(0,4000),fallback:["openrouter","nvidia"],agentContext:ctx});
         if(result.toolDelivered)return;
