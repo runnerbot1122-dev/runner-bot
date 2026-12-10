@@ -19,12 +19,13 @@ function setMode(ctx, provider="gemini") {
     modes.set(key,value);return value;
 }
 function clearMode(ctx){modes.delete(scopeFor(ctx).key);clearHistory(ctx);}
-function clearHistory(ctx){memory.clear(scopeFor(ctx));}
+function clearHistory(ctx){memory.clear(scopeFor(ctx));require("./aiMultimodalContext").context.clear(ctx);}
 function getHistoryInfo(ctx){return memory.info(scopeFor(ctx));}
 function setPersistentMemory(ctx, enabled){
     const scope=scopeFor(ctx);
     if(!scope.privateChat)throw Error("Private chat required");
     if(enabled)memory.enable(scope);else memory.disable(scope);
+    require("./aiMultimodalContext").context.clear(ctx);
 }
 async function askConversation({chat,sender,sessionId,sock,provider,text,fallback=[],agentContext=null}){
     const scope=scopeFor({chat,sender,sessionId,sock});
@@ -35,7 +36,7 @@ async function askConversation({chat,sender,sessionId,sock,provider,text,fallbac
             ...task.history.map(({role,content})=>({role,content})),
             {role:"user",content:text}
         ];
-        const respond=()=>askWithFallback(provider,messages,fallback);
+        const respond=async()=>({...await askWithFallback(provider,messages,fallback),contextSafe:true});
         const result=agentContext ? await require("./aiFunctionCalling").runAgent({ctx:{...agentContext,text},messages,provider,fallback:respond}) : await respond();
         // Keep raw administrative metrics out of provider-bound conversation history.
         memory.complete(task,text,result.diagnostic?"Consulta local de hospedagem respondida; métricas não armazenadas no histórico.":result.text);
