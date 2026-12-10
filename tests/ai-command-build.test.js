@@ -764,7 +764,7 @@ test("media transport only uses approved fixtures or generated UTF-8 buffers and
     await sendDraftMedia(c,audio,{loadFixture});
     assert.deepEqual(fixtureIds,["menu-image","menu-audio"]);
     assert.equal(calls[0].caption,image.caption);
-    assert.equal(calls[1].mimetype,"audio/ogg; codecs=opus");
+    assert.equal(calls[1].mimetype,"audio/mpeg");
     assert.equal(calls[1].ptt,false);
     const message={type:"media",media:mediaFixture};
     await deliverPreviewMessages(c,[message],{groupAllowed:true});
@@ -778,8 +778,50 @@ test("media transport only uses approved fixtures or generated UTF-8 buffers and
     assert.equal(fixtureIds.length,2);
     await deliverPreviewMessages(c,[message],{groupAllowed:true,sendMedia:async()=>{throw Error("delivery failed");}});
     assert.match(calls[3].text,/Não foi possível confirmar/);
-    const jpeg=await readFixture("menu-image"),ogg=await readFixture("menu-audio");
+    const jpeg=await readFixture("menu-image"),mp3=await readFixture("menu-audio");
     assert.equal(jpeg.subarray(0,3).toString("hex"),"ffd8ff");
-    assert.equal(ogg.subarray(0,4).toString(),"OggS");
+    assert.equal(mp3.subarray(0,3).toString(),"ID3");
+    assert.equal(require("../src/utils/aiDraftMedia").isMp3(mp3),true);
     await assert.rejects(readFixture("../private"),/invalid_media/);
+});
+
+
+test("expanded media transport preserves actual binary format for video, generated sticker and audio document",async()=>{
+    const {sendDraftMedia,readFixture,makeSticker,isMp3}=require("../src/utils/aiDraftMedia");
+    const {validateMedia,encodeTest,decodeTest}=require("../src/utils/aiCommandTest");
+    const lib=require("@whiskeysockets/baileys"),sharp=require("sharp");
+    const mp3=await readFixture("menu-audio");
+    assert.equal(isMp3(mp3),true);
+    assert.equal(isMp3(Buffer.from("ID3")),false);
+    assert.equal(isMp3(Buffer.from("OggSxxxx")),false);
+    const video={kind:"video",fixture:"menu-video",caption:"Vídeo de teste"};
+    const sticker={kind:"sticker",fixture:"menu-image"};
+    const audioDoc={kind:"audio-document",fixture:"menu-audio",fileName:"amostra.mp3"};
+    const cases=[video,sticker,audioDoc].map((m,i)=>({args:[String(i)],expectedMedia:m}));
+    assert.deepEqual(decodeTest(encodeTest(good,cases).source).cases,cases);
+    const sent=[],c=ctx("",{sock:{sendMessage:async(to,content)=>{assert.equal(to,chat);sent.push(content);}}});
+    for(const media of [video,sticker,audioDoc])await sendDraftMedia(c,media);
+    assert.equal(sent[0].video.subarray(4,8).toString(),"ftyp");
+    assert.equal(sent[0].mimetype,"video/mp4");
+    const metadata=await sharp(sent[1].sticker).metadata();
+    assert.deepEqual([metadata.format,metadata.width,metadata.height],["webp",512,512]);
+    assert.deepEqual(sent[2].document,mp3);
+    assert.equal(sent[2].mimetype,"audio/mpeg");
+    assert.equal(sent[2].fileName,"amostra.mp3");
+    assert.throws(()=>validateMedia({...audioDoc,fileName:"amostra.ogg"}),/invalid_media/);
+    assert.throws(()=>validateMedia({...video,fixture:"menu-audio"}),/invalid_media/);
+    assert.throws(()=>validateMedia({...sticker,animated:true}),/invalid_media/);
+});
+test("media planner handles accented audio and newer formats",async()=>{
+    const {generateCases}=require("../src/utils/aiDraftAgent");
+    const entries=[["áudio de teste",{kind:"audio",fixture:"menu-audio"}],["vídeo de teste",{kind:"video",fixture:"menu-video",caption:"Teste"}],["figurinha de teste",{kind:"sticker",fixture:"menu-image"}]];
+    for(const [task,expectedMedia] of entries){
+        const cases=[{args:[],expectedMedia}];
+        const result=await generateCases({task,name},{env:{GEMINI_API_KEY:"fixture"},fetchImpl:async(url,opts)=>{
+            const schema=JSON.parse(opts.body).generationConfig.responseSchema;
+            assert.ok(schema.properties.cases.items.properties.expectedMedia.properties.kind.enum.includes(expectedMedia.kind));
+            return new Response(JSON.stringify({candidates:[{finishReason:"STOP",content:{parts:[{text:JSON.stringify({supported:true,cases})}]}}]}));
+        }});
+        assert.deepEqual(result,cases);
+    }
 });
