@@ -26,6 +26,19 @@ async function answer(ctx,provider){
 }
 async function answerWithPresence(ctx,provider){
     try{
+        // Image prompts never reach the command planner or persistent conversation history.
+        const vision=require("./aiVision");
+        if(vision.selectImage(ctx)){
+            try{
+                const result=await vision.analyzeImage(ctx);
+                await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
+            }catch(error){
+                const errors={vision_limit:"Imagem acima do limite de análise (4 MB).",vision_format:"Não consegui ler esta imagem. Envie JPEG, PNG ou WebP estático.",vision_timeout:"O download da imagem demorou demais.",vision_busy:"Já existem análises em andamento. Tente novamente.",not_configured:"Gemini não está configurado para análise de imagens."};
+                console.warn("[IA:vision]",Object.hasOwn(errors,error?.code)?error.code:"provider_error");
+                await ctx.sock.sendMessage(ctx.chat,{text:errors[error?.code]||"Não consegui analisar a imagem agora."},{quoted:ctx.message});
+            }
+            return;
+        }
         if(await naturalDeveloper(ctx))return;
         const result=await askConversation({...ctx,provider,text:String(ctx.text).trim().slice(0,4000),fallback:["openrouter","nvidia"],agentContext:ctx});
         if(result.toolDelivered)return;
