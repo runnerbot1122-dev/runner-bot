@@ -16,11 +16,15 @@ function menuContent(command,input,{previewToken}={}){
     if(previewToken!==undefined&&!/^[a-f0-9]{32}$/.test(previewToken))throw Error("invalid_menu_token");
     if(typeof command!=="string"||!NAME.test(command))throw Error("invalid_menu_command");
     const menu=validateMenu(input);
+    const id=value=>previewToken?"draft_preview|"+previewToken+"|"+value:"draft_menu|"+command+"|"+value;
+    const buttons=menu.rows
+        ?[{name:"single_select",buttonParamsJson:JSON.stringify({title:menu.buttonText,sections:[{title:"Opções",rows:menu.rows.map(row=>({id:id(row.id),title:row.label,description:row.description}))}]})}]
+        :menu.buttons.map(b=>({name:"quick_reply",buttonParamsJson:JSON.stringify({display_text:b.label,id:id(b.id)})}));
     return {viewOnceMessage:{message:{
         messageContextInfo:{deviceListMetadata:{},deviceListMetadataVersion:2},
         interactiveMessage:{
             body:{text:menu.text},
-            nativeFlowMessage:{buttons:menu.buttons.map(b=>({name:"quick_reply",buttonParamsJson:JSON.stringify({display_text:b.label,id:previewToken?"draft_preview|"+previewToken+"|"+b.id:"draft_menu|"+command+"|"+b.id})})),messageParamsJson:"",messageVersion:1}
+            nativeFlowMessage:{buttons,messageParamsJson:"",messageVersion:1}
         }
     }}};
 }
