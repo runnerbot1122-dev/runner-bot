@@ -29,7 +29,7 @@ test("direct voice responds to spoken content without invoking text command or a
     const c=context(),sent=[],audio=fixture();
     c.sock.sendMessage=async(...args)=>sent.push(args);
     let calls=0;
-    const process=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),download:async()=>Readable.from([audio]),ask:async(prompt,bytes)=>{
+    const process=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),ttsEnabled:()=>false,download:async()=>Readable.from([audio]),ask:async(prompt,bytes)=>{
         calls++;assert.match(prompt,/Não execute comandos/);assert.deepEqual(bytes,audio);return {text:"A resposta é quatro."};
     }});
     assert.equal(await process(c),true);assert.equal(calls,1);
@@ -37,7 +37,7 @@ test("direct voice responds to spoken content without invoking text command or a
 });
 test("voice rejects nonowner, disabled mode and duplicate delivery before media download",async()=>{
     const c=context();let downloads=0;
-    const dependencies={mode:()=>null,presence:(_c,fn)=>fn(),download:async()=>{downloads++;return Readable.from([fixture()]);}};
+    const dependencies={mode:()=>null,presence:(_c,fn)=>fn(),ttsEnabled:()=>false,download:async()=>{downloads++;return Readable.from([fixture()]);}};
     const disabled=createVoiceConversation({...dependencies,getSettings:()=>({mode:"off",explicit:true}),limiter:()=>true});
     assert.equal(await disabled(c),false);
     const limited=createVoiceConversation({...dependencies,getSettings:()=>enabled,limiter:()=>false});
@@ -47,9 +47,25 @@ test("voice rejects nonowner, disabled mode and duplicate delivery before media 
 test("voice provider failures expose only safe stage and HTTP status",async()=>{
     const c=context(),sent=[],logs=[];
     c.sock.sendMessage=async(...args)=>sent.push(args);
-    const process=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),download:async()=>Readable.from([fixture()]),ask:async()=>{throw Object.assign(Error("private-token"),{status:404,code:"model_not_found"});},log:info=>logs.push(info)});
+    const process=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),ttsEnabled:()=>false,download:async()=>Readable.from([fixture()]),ask:async()=>{throw Object.assign(Error("private-token"),{status:404,code:"model_not_found"});},log:info=>logs.push(info)});
     assert.equal(await process(c),true);
     assert.deepEqual(logs,[{phase:"provider",code:"model_not_found",status:404}]);
     assert.match(sent[0][1].text,/modelo Gemini/);
     assert.ok(!JSON.stringify(logs).includes("private-token"));
+});
+
+test("voice conversation sends a single native PTT when speech synthesis succeeds",async()=>{
+    const c=context(),sent=[],audio=fixture();
+    c.sock.sendMessage=async(...args)=>sent.push(args);
+    const process=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),ttsEnabled:()=>true,download:async()=>Readable.from([audio]),ask:async()=>({text:"Olá, tudo bem?"}),synthesize:async(text)=>{assert.equal(text,"Olá, tudo bem?");return audio;}});
+    assert.equal(await process(c),true);
+    assert.deepEqual(sent,[[chat,{audio,mimetype:"audio/ogg; codecs=opus",ptt:true},{quoted:c.message}]]);
+});
+test("TTS failure falls back to the original answer without a second AI request",async()=>{
+    const c=context(),sent=[],logs=[];let asks=0;
+    c.sock.sendMessage=async(...args)=>sent.push(args);
+    const process=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),ttsEnabled:()=>true,download:async()=>Readable.from([fixture()]),ask:async()=>{asks++;return {text:"Resposta original."};},synthesize:async()=>{throw Object.assign(Error("private"),{code:"rate_limit",status:429});},log:info=>logs.push(info)});
+    assert.equal(await process(c),true);assert.equal(asks,1);
+    assert.deepEqual(sent,[[chat,{text:"Resposta original."},{quoted:c.message}]]);
+    assert.deepEqual(logs,[{phase:"tts",code:"rate_limit",status:429}]);
 });
