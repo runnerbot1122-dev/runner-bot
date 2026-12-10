@@ -661,6 +661,7 @@ async function handler(sock, m, opcoes = {}) {
             isAdmin: permissoes.admin, isGroup: chat.endsWith("@g.us"),
             reply(conteudo) { return sendNYX.sendCommandReply(this, conteudo); },
             replyMenu(menu) { return require("../utils/aiDraftMenu").sendDraftMenu(this, menu); },
+            replyMedia(media) { return require("../utils/aiDraftMedia").sendDraftMedia(this, media); },
             replyNYX(texto, modo = "user") { return replyNYX(this, texto, modo); },
             react(emoji) {
                 const valor = String(emoji || "").trim();
