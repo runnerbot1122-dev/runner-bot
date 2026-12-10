@@ -95,3 +95,26 @@ test("vision diagnostics distinguish download, decoding and provider failures wi
     assert.deepEqual(diagnostic({code:privateValue,status:privateValue},"provider"),{phase:"provider",code:"unknown_error",status:null});
     assert.deepEqual(diagnostic({output:{statusCode:410}},"download"),{phase:"download",code:"unknown_error",status:410});
 });
+
+test("Gemini vision uses supported default model and preserves an explicit model override",async()=>{
+    const savedKey=process.env.GEMINI_API_KEY,savedModel=process.env.GEMINI_MODEL;
+    process.env.GEMINI_API_KEY="test-key";
+    try{
+        const jpeg=await sharp({create:{width:2,height:2,channels:3,background:"white"}}).jpeg().toBuffer();
+        delete process.env.GEMINI_MODEL;
+        const requestFor=expected=>async(config,provider)=>{
+            assert.equal(provider,"gemini");
+            assert.equal(config.url,"https://generativelanguage.googleapis.com/v1beta/models/"+expected+":generateContent");
+            assert.equal(config.maxRedirects,0);
+            return {candidates:[{content:{parts:[{text:"Imagem branca."}]}}]};
+        };
+        const result=await askGeminiImage("Analise esta imagem",jpeg,{requestImage:requestFor("gemini-3.5-flash-lite")});
+        assert.equal(result.model,"gemini-3.5-flash-lite");
+        process.env.GEMINI_MODEL="gemini-3.8-flash";
+        const overridden=await askGeminiImage("Analise esta imagem",jpeg,{requestImage:requestFor("gemini-3.8-flash")});
+        assert.equal(overridden.model,"gemini-3.8-flash");
+    }finally{
+        if(savedKey===undefined)delete process.env.GEMINI_API_KEY;else process.env.GEMINI_API_KEY=savedKey;
+        if(savedModel===undefined)delete process.env.GEMINI_MODEL;else process.env.GEMINI_MODEL=savedModel;
+    }
+});
