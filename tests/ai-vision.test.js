@@ -69,3 +69,29 @@ test("vision download location is restricted to the WhatsApp media CDN",()=>{
     assert.equal(approvedMediaLocation({url:"https://mmg.whatsapp.net/test.enc"}),"https://mmg.whatsapp.net/test.enc");
     for(const node of [{url:"http://mmg.whatsapp.net/test"},{url:"https://mmg.whatsapp.net.example.invalid/test"},{url:"https://mmg.whatsapp.net@localhost/test"},{url:"https://user@mmg.whatsapp.net/test"},{directPath:"//localhost/test"},{directPath:"@localhost/test"}])assert.throws(()=>approvedMediaLocation(node),{code:"vision_format"});
 });
+
+test("vision diagnostics distinguish download, decoding and provider failures without secrets",async()=>{
+    const download=async()=>Readable.from([Buffer.from("fixture")]);
+    const prepare=async()=>Buffer.from("normalized");
+    const ask=async()=>({text:"Imagem."});
+    const privateValue="secret-url-or-token";
+    const failure=()=>Object.assign(Error(privateValue),{code:"ERR_BAD_REQUEST",response:{status:403,data:{error:{message:privateValue}}}});
+    const cases=[
+        ["download",{download:async()=>{throw failure();},prepare,ask}],
+        ["prepare",{download,prepare:async()=>{throw failure();},ask}],
+        ["provider",{download,prepare,ask:async()=>{throw failure();}}]
+    ];
+    for(const [phase,options] of cases){
+        await assert.rejects(createVision(options)(base),error=>{
+            assert.deepEqual(error.visionDiagnostic,{phase,code:"ERR_BAD_REQUEST",status:403});
+            assert.equal(error.message,"ERR_BAD_REQUEST");
+            assert.equal(error.response,undefined);
+            assert.equal(error.cause,undefined);
+            assert.ok(!JSON.stringify(error).includes(privateValue));
+            return true;
+        });
+    }
+    const {diagnostic}=require("../src/utils/aiVision");
+    assert.deepEqual(diagnostic({code:privateValue,status:privateValue},"provider"),{phase:"provider",code:"unknown_error",status:null});
+    assert.deepEqual(diagnostic({output:{statusCode:410}},"download"),{phase:"download",code:"unknown_error",status:410});
+});
