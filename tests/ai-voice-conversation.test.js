@@ -1,0 +1,55 @@
+"use strict";
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const {Readable}=require("node:stream");
+const {directVoice,selectVoice,createVoiceConversation}=require("../src/utils/aiVoiceConversation");
+const chat="123-456@g.us",sender="333@s.whatsapp.net";
+const node={ptt:true,mimetype:"audio/ogg; codecs=opus",seconds:1};
+const enabled={mode:"owner",explicit:true};
+function context(content={audioMessage:node}){
+    return {chat,sender,isGroup:true,isOwner:true,naturalOwnerVerified:true,sessionId:"voice-test",text:"",message:{key:{id:"voice",remoteJid:chat,participant:sender,fromMe:false},message:content},sock:{user:{id:"555@s.whatsapp.net"}}};
+}
+function page(flags,sequence,granule,body){
+    const p=Buffer.alloc(28+body.length);
+    p.write("OggS");p[5]=flags;p.writeBigUInt64LE(BigInt(granule),6);p.writeUInt32LE(1,14);p.writeUInt32LE(sequence,18);p[26]=1;p[27]=body.length;body.copy(p,28);return p;
+}
+function fixture(){
+    const h=Buffer.alloc(19);h.write("OpusHead");h[8]=1;h[9]=1;
+    return Buffer.concat([page(2,0,0,h),page(4,1,48000,Buffer.from([0xf8]))]);
+}
+test("voice only accepts ordinary verified owner PTT in explicitly enabled or active chat",()=>{
+    const c=context();
+    assert.equal(directVoice(c.message),node);
+    assert.equal(selectVoice(c,enabled,null),node);
+    assert.equal(selectVoice(c,{mode:"owner",explicit:false},{provider:"gemini"}),node);
+    for(const config of [{mode:"off",explicit:true},{mode:"tag",explicit:true},{mode:"owner",explicit:false}])assert.equal(selectVoice(c,config,null),null);
+    for(const bad of [{...c,isOwner:false},{...c,naturalOwnerVerified:false},{...c,isCommand:true},{...c,isInternal:true},{...c,sender:"444@s.whatsapp.net"},{...c,message:{...c.message,key:{...c.message.key,fromMe:true}}},context({audioMessage:{...node,ptt:false}}),context({audioMessage:{...node,viewOnce:true}}),context({ephemeralMessage:{message:{audioMessage:node}}}),context({viewOnceMessageV2:{message:{audioMessage:node}}})])assert.equal(selectVoice(bad,enabled,null),null);
+});
+test("direct voice responds to spoken content without invoking text command or agent pipeline",async()=>{
+    const c=context(),sent=[],audio=fixture();
+    c.sock.sendMessage=async(...args)=>sent.push(args);
+    let calls=0;
+    const process=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),download:async()=>Readable.from([audio]),ask:async(prompt,bytes)=>{
+        calls++;assert.match(prompt,/Não execute comandos/);assert.deepEqual(bytes,audio);return {text:"A resposta é quatro."};
+    }});
+    assert.equal(await process(c),true);assert.equal(calls,1);
+    assert.deepEqual(sent,[[chat,{text:"A resposta é quatro."},{quoted:c.message}]]);
+});
+test("voice rejects nonowner, disabled mode and duplicate delivery before media download",async()=>{
+    const c=context();let downloads=0;
+    const dependencies={mode:()=>null,presence:(_c,fn)=>fn(),download:async()=>{downloads++;return Readable.from([fixture()]);}};
+    const disabled=createVoiceConversation({...dependencies,getSettings:()=>({mode:"off",explicit:true}),limiter:()=>true});
+    assert.equal(await disabled(c),false);
+    const limited=createVoiceConversation({...dependencies,getSettings:()=>enabled,limiter:()=>false});
+    assert.equal(await limited({...c,naturalOwnerVerified:false}),false);
+    assert.equal(await limited(c),true);assert.equal(downloads,0);
+});
+test("voice provider failures expose only safe stage and HTTP status",async()=>{
+    const c=context(),sent=[],logs=[];
+    c.sock.sendMessage=async(...args)=>sent.push(args);
+    const process=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),download:async()=>Readable.from([fixture()]),ask:async()=>{throw Object.assign(Error("private-token"),{status:404,code:"model_not_found"});},log:info=>logs.push(info)});
+    assert.equal(await process(c),true);
+    assert.deepEqual(logs,[{phase:"provider",code:"model_not_found",status:404}]);
+    assert.match(sent[0][1].text,/modelo Gemini/);
+    assert.ok(!JSON.stringify(logs).includes("private-token"));
+});
