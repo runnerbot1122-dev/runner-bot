@@ -137,6 +137,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
         const lines=["Rascunho "+(["new","build"].includes(p.mode)?"criado":"atualizado")+": "+p.name,"Sintaxe: aprovada"];
         if(p.functional)lines.push("Testes funcionais: "+p.functional.afterStatus+" ("+p.functional.caseCount+" casos)",...(p.functional.casesSource==="ai"?["Casos planejados pela IA a partir do pedido; cobertura parcial."]:p.functional.casesSource==="owner"?["Casos informados pelo dono."]:[]),...(p.functional.attempts?["Tentativas: "+p.functional.attempts]:[]),"Testes em contexto simulado.");
         else lines.push("Testes funcionais: não executados.");
+        if(p.functional?.sequenceCases)lines.push("Sequência de respostas testada em ordem; entrega real ainda não validada.");
         if(p.functional?.mediaCases)lines.push("Descritores de mídia testados por simulação; entrega real ainda não validada.");
         if(p.functional?.menuCases)lines.push("Menu e ações testados por simulação; entrega e cliques reais ainda não validados.");
         if(p.validationNote==="unsupported_test_suite")lines.push("Cobertura indisponível para esta funcionalidade; rascunho não validado funcionalmente.","Resumo da IA (não verificado): "+p.summary);
