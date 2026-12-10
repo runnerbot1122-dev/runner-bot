@@ -7,6 +7,7 @@ const {getMode}=require("./aiConversation");
 const {collectAudio}=require("./aiAudio");
 const {diagnostic}=require("./aiVision");
 const {withTyping}=require("./aiTypingPresence");
+const {context:multimodal,serializeHistory}=require("./aiMultimodalContext");
 const PROMPT="Responda em português à pergunta ou mensagem falada pelo usuário como em uma conversa normal. Não apenas transcreva. Se não entender a fala, peça esclarecimento. Não execute comandos, ferramentas ou ações externas e não afirme ter realizado ações. Não identifique pessoas pela voz.";
 function directVoice(message){
     const m=message?.message;
@@ -23,7 +24,7 @@ function selectVoice(ctx,config,active){
     if(!["owner","all"].includes(config?.mode)||!(config.explicit===true||active))return null;
     return directVoice(ctx.message);
 }
-function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMode,limiter=allow,download,ask=(prompt,bytes)=>require("./aiProviders").askGeminiAudio(prompt,bytes),presence=withTyping,ttsEnabled=()=>process.env.BOT_VOICE_TTS!=="false",synthesize=text=>require("./aiVoiceTts").synthesizeVoice(text),log=info=>console.warn("[IA:voice]",JSON.stringify(info))}={}){
+function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMode,limiter=allow,download,ask=(prompt,bytes,options)=>require("./aiProviders").askGeminiAudio(prompt,bytes,options),contextStore=multimodal,presence=withTyping,ttsEnabled=()=>process.env.BOT_VOICE_TTS!=="false",synthesize=text=>require("./aiVoiceTts").synthesizeVoice(text),log=info=>console.warn("[IA:voice]",JSON.stringify(info))}={}){
     let active=0;
     return async ctx=>{
         if(!allowedOwnerChat(ctx)||ctx.naturalOwnerVerified!==true||!directVoice(ctx.message))return false;
@@ -36,11 +37,12 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
         let phase="download";
         try{
             const voiceEnabled=ttsEnabled(ctx);
+            const task=contextStore.begin(ctx);
             await presence(ctx,async()=>{
                 const bytes=await collectAudio(node,{download});
                 phase="provider";
                 const prompt=voiceEnabled?PROMPT+" Prefira respostas faladas concisas, com até 800 caracteres, quando suficiente para responder com precisão.":PROMPT;
-                const result=await ask(prompt,bytes);
+                const result=await ask(prompt,bytes,{history:serializeHistory(task?.history)});
                 if(typeof result?.text!=="string"||!result.text.trim())throw Object.assign(Error("empty_response"),{code:"empty_response"});
                 const text=result.text.trim().slice(0,4000);
                 if(voiceEnabled&&require("./aiVoiceTts").speechText(text)){
@@ -55,6 +57,7 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
                         phase="delivery";
                         try{
                             await ctx.sock.sendMessage(ctx.chat,{audio:voice,mimetype:"audio/ogg; codecs=opus",ptt:true},{quoted:ctx.message});
+                            contextStore.complete(task,"voice","Mensagem de voz do usuário (sem transcrição armazenada)",text);
                             return;
                         }catch(error){log({...diagnostic(error,"delivery"),phase:"tts_delivery"});}
                     }
@@ -62,6 +65,7 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
                 if(voiceEnabled&&!require("./aiVoiceTts").speechText(text))log({phase:"tts",code:"tts_text",status:null});
                 phase="delivery";
                 await send(text);
+                contextStore.complete(task,"voice","Mensagem de voz do usuário (sem transcrição armazenada)",text);
             },{type:voiceEnabled?"recording":"composing",maxMs:120000});
         }catch(error){
             log(diagnostic(error,phase));
