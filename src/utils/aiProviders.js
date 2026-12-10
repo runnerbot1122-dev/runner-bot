@@ -198,7 +198,7 @@ async function askGeminiAudio(prompt,audio,{requestAudio=request}={}){
     if(typeof prompt!=="string"||!prompt.trim()||prompt.length>1200)throw new AIProviderError("Invalid audio prompt",{provider:"gemini",code:"audio_format",retryable:false});
     require("./aiAudio").validateOggOpus(audio);
     const selectedModel=model("GEMINI_MODEL",GEMINI_DEFAULT_MODEL);
-    const data=await requestAudio({
+    const data=await require("./aiProviderRecovery").requestWithRecovery(requestAudio,{
         method:"POST",url:"https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(selectedModel)+":generateContent",
         headers:{"x-goog-api-key":apiKey,Accept:"application/json"},
         timeout:45000,maxRedirects:0,maxBodyLength:2*1024*1024,maxContentLength:128*1024,
