@@ -582,3 +582,68 @@ test("queued click rechecks menu expiry at execution, not just enqueue",async()=
         assert.equal(calls,2);
     }finally{releaseFirst();await router.handle(ctx("7console close"));}
 });
+
+
+const listFixture={text:"Selecione uma opção",buttonText:"Abrir lista",rows:[
+    {id:"info",label:"Informações",description:"Sobre o comando"},
+    {id:"help",label:"Ajuda",description:"Como usar"},
+    {id:"status",label:"Status",description:"Estado de teste"},
+    {id:"about",label:"Sobre",description:"Detalhes"},
+    {id:"exit",label:"Sair",description:"Encerrar a seleção"}
+]};
+const listPlan=[{args:[],expectedMenu:listFixture},...listFixture.rows.map(r=>({args:[r.id],expected:r.label}))];
+const listSource='module.exports={name:"buildfixture",description:"Lista",execute:async ctx=>{const menu='+JSON.stringify(listFixture)+';const row=menu.rows.find(r=>r.id===ctx.args[0]);if(row)return await ctx.reply(row.label);await ctx.replyMenu(menu);}};';
+test("list planner covers every row with an independent action case",async()=>{
+    const {generateCases}=require("../src/utils/aiDraftAgent");
+    const {validateMenu,validateCases,encodeTest,decodeTest}=require("../src/utils/aiCommandTest");
+    const invoke=cases=>generateCases({task:"Crie uma lista interativa com cinco opções",name},{env:{GEMINI_API_KEY:"fixture"},fetchImpl:async(url,opts)=>{
+        const body=JSON.parse(opts.body);
+        assert.equal(body.generationConfig.responseSchema.properties.cases.maxItems,6);
+        assert.ok(body.generationConfig.responseSchema.properties.cases.items.properties.expectedMenu.properties.rows);
+        return new Response(JSON.stringify({candidates:[{finishReason:"STOP",content:{parts:[{text:JSON.stringify({supported:true,cases})}]}}]}));
+    }});
+    assert.deepEqual(await invoke(listPlan),listPlan);
+    assert.deepEqual(decodeTest(encodeTest(listSource,listPlan).source),{source:listSource,cases:listPlan});
+    await assert.rejects(invoke(listPlan.slice(0,-1)),/test_plan_invalid/);
+    assert.throws(()=>validateMenu({...listFixture,buttons:[]}),/invalid_menu/);
+    assert.throws(()=>validateMenu({...listFixture,rows:[listFixture.rows[0],listFixture.rows[0]]}),/invalid_menu/);
+    assert.throws(()=>validateMenu({...listFixture,rows:[...listFixture.rows,{id:"another",label:"Another",description:""}]}),/invalid_menu/);
+    assert.throws(()=>validateCases([{args:[],expectedMenu:{...listFixture,rows:[{id:"../admin",label:"A",description:""},{id:"b",label:"B",description:""}]}}]),/invalid_test_cases/);
+});
+test("selectable list survives the installed Baileys codec and uses opaque row IDs",async()=>{
+    const lib=require("@whiskeysockets/baileys");
+    const {menuContent,verifyMenuWire,parsePreviewAction,sendDraftMenu}=require("../src/utils/aiDraftMenu");
+    const previewToken="b".repeat(32);
+    const c=menuContent("buildfixture",listFixture,{previewToken});
+    const wire=verifyMenuWire(c,lib.proto.Message);
+    const button=wire.viewOnceMessage.message.interactiveMessage.nativeFlowMessage.buttons[0];
+    assert.equal(button.name,"single_select");
+    const params=JSON.parse(button.buttonParamsJson);
+    assert.equal(params.title,listFixture.buttonText);
+    assert.deepEqual(params.sections[0].rows.map(row=>parsePreviewAction(row.id)),listFixture.rows.map(row=>({token:previewToken,action:row.id})));
+    assert.deepEqual(params.sections[0].rows.map(row=>row.description),listFixture.rows.map(row=>row.description));
+    let relayed=0;
+    await sendDraftMenu({chat,command:"buildfixture",sock:{user:{id:sender},relayMessage:async(to,message)=>{assert.equal(to,chat);verifyMenuWire(message,lib.proto.Message);relayed++;}}},listFixture,{baileys:lib,previewToken});
+    assert.equal(relayed,1);
+});
+test("saved list preview routes every selectable row back to isolated draft",async()=>{
+    const router=createConsoleRouter({enabled:true,autoActivate:true,autoApplyDrafts:true,livePreviewMenus:true,enableBridge:true,directGroupRuntime:true,directGroupDelivery:true,planCases:async()=>listPlan,generateCode:async()=>({source:listSource,summary:"Lista"}),runDraft:async d=>{
+        if(d.language==="command_test"){
+            assert.deepEqual(decodeTest(d.source).cases,listPlan);
+            return {hash:d.hash,status:"passed",exitCode:0,output:"fixture"};
+        }
+        const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
+        return {hash:d.hash,status:"passed",exitCode:0,output:await new AsyncFunction(d.source)()};
+    }});
+    try{
+        const p=await router.handle(ctx("\\ ai build "+name+"\n"+JSON.stringify({task:"Lista interativa",autoCases:true})));
+        assert.match(p.text,/passed \(6 casos\)/);
+        const m=(await router.handle(ctx("$buildfixture"))).messages[0];
+        assert.deepEqual(m.menu,listFixture);
+        const action=id=>ctx("",{previewMenuId:"draft_preview|"+m.token+"|"+id});
+        for(const row of listFixture.rows)assert.equal((await router.handle(action(row.id))).text,row.label);
+        assert.match((await router.handle(action("unregistered"))).text,/inválida/);
+        const {formatPreviewOutput}=require("../src/utils/aiDraftPreview");
+        assert.match(formatPreviewOutput({status:"passed",truncated:false,output:JSON.stringify([{type:"menu",menu:listFixture}])}),/^\[Lista simulada\]/);
+    }finally{await router.handle(ctx("7console close"));}
+});
