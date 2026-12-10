@@ -588,7 +588,11 @@ async function handler(sock, m, opcoes = {}) {
         const isStatusMentionForReturn = Boolean(m.message.groupStatusMentionMessage || m.message.messageContextInfo?.groupStatusMentionMessage);
         const isCallLogForReturn = Boolean(m.message.call || m.message.callLogMesssage || m.message.callMessage);
 
-        if (!texto && !buttonId && !previewMenuId && !isStatusMentionForReturn && !isCallLogForReturn) return;
+        // Ordinary owner voice notes may reach the isolated conversational route.
+        const naturalVoiceCandidate = !texto && !buttonId && !interactiveId && !previewMenuId &&
+            process.env.BOT_DEV_ORCHESTRATOR==="true" && permissoes.owner===true &&
+            Boolean(require("../utils/aiVoiceConversation").directVoice(m));
+        if (!texto && !buttonId && !previewMenuId && !isStatusMentionForReturn && !isCallLogForReturn && !naturalVoiceCandidate) return;
 
         const { logMensagem } = require("../utils/logs");
         const mensagemConteudo = desembrulharConteudo(m.message);
@@ -672,6 +676,15 @@ async function handler(sock, m, opcoes = {}) {
             },
             delete() { return sock.sendMessage(chat, { delete: { remoteJid: chat, fromMe: m.key.fromMe, id: m.key.id, participant: m.key.participant } }); }
         };
+
+        if(naturalVoiceCandidate){
+            if(!botOff){
+                const {authorizeConsole}=require("../utils/aiConsoleAuthorization");
+                const authorized=await authorizeConsole({...ctx,isCommand:false,isInternal:false},getPermissions);
+                if(authorized)await require("../utils/aiVoiceConversation").processVoiceConversation({...authorized,naturalOwnerVerified:true});
+            }
+            return;
+        }
 
         if(previewMenuId){
             if(process.env.BOT_DEV_CONSOLE==="true"&&!botOff&&ctx.isOwner){
