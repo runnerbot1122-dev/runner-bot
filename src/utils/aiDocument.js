@@ -1,0 +1,73 @@
+"use strict";
+// PDFs are opaque data, sent only on an explicit verified-owner request.
+const {normalizeJid}=require("./aiChatbot");
+const {allowedOwnerChat}=require("./aiOwnerChatAccess");
+const {approvedMediaLocation}=require("./aiVision");
+const MAX_PDF=1024*1024;
+const PROMPT=/(?<![\p{L}\p{N}_])(?:analis[ea]r?|an[aá]lise|resum[aei]r?|descrev[ea]r?|explique|interprete|leia|extraia|transcreva|traduza|o que (?:tem|h[aá]|diz)|quais? (?:s[aã]o|[eé])|qual (?:o|a))(?![\p{L}\p{N}_])/iu;
+const blocked=m=>!m||m.ephemeralMessage||m.viewOnceMessage||m.viewOnceMessageV2||m.viewOnceMessageV2Extension;
+function fail(code){const e=Error(code);e.code=code;return e;}
+function ordinaryDocument(content){
+    if(blocked(content))return null;
+    const inner=content.documentWithCaptionMessage?.message;
+    if(inner&&blocked(inner))return null;
+    const doc=content.documentMessage||inner?.documentMessage;
+    return doc?.viewOnce===true?null:doc||null;
+}
+function selectDocument(ctx){
+    if(!allowedOwnerChat(ctx)||ctx.naturalOwnerVerified!==true||ctx.isCommand||ctx.isInternal||ctx.isGroup!==ctx.chat.endsWith("@g.us"))return null;
+    if(ctx.isGroup?ctx.message.key.participant!==ctx.sender:ctx.sender!==ctx.chat)return null;
+    if(typeof ctx.text!=="string"||ctx.text.length>1200||!PROMPT.test(ctx.text))return null;
+    const current=ctx.message.message;
+    if(blocked(current))return null;
+    // Require a reply, because the main handler does not currently route document captions.
+    const info=current.extendedTextMessage?.contextInfo;
+    if(!info?.stanzaId||!normalizeJid(info.participant)||normalizeJid(info.participant)!==normalizeJid(ctx.sender)||info.remoteJid&&info.remoteJid!==ctx.chat)return null;
+    return ordinaryDocument(info.quotedMessage);
+}
+function validatePdf(bytes){
+    if(!Buffer.isBuffer(bytes)||bytes.length<20)throw fail("document_format");
+    if(bytes.length>MAX_PDF)throw fail("document_limit");
+    // Envelope check, not a complete PDF parser. Never execute embedded content locally.
+    if(!/^%PDF-(?:1\.[0-7]|2\.0)[\r\n]/.test(bytes.subarray(0,12).toString("ascii")))throw fail("document_format");
+    if(!/%%EOF[\x00\t\n\f\r ]*$/.test(bytes.subarray(-1024).toString("latin1")))throw fail("document_format");
+    return bytes;
+}
+async function collectDocument(node,{download,timeoutMs=15000}={}){
+    if(node?.mimetype!=="application/pdf")throw fail("document_format");
+    const declared=node.fileLength==null?null:Number(node.fileLength);
+    if(declared!==null&&(!Number.isSafeInteger(declared)||declared<1||declared>MAX_PDF))throw fail("document_limit");
+    const abort=new AbortController();
+    const read=download||((n)=>require("@whiskeysockets/baileys").downloadContentFromMessage({mediaKey:n.mediaKey,url:approvedMediaLocation(n)},"document",{options:{signal:abort.signal,timeout:timeoutMs,maxRedirects:0}}));
+    let stream,timer,expired=false;
+    const operation=(async()=>{
+        stream=await read(node);
+        if(expired){stream?.destroy?.();throw fail("document_timeout");}
+        const parts=[];let total=0;
+        for await(const chunk of stream){
+            if(expired)throw fail("document_timeout");
+            if(!(chunk instanceof Uint8Array))throw fail("document_format");
+            total+=chunk.byteLength;
+            if(total>MAX_PDF)throw fail("document_limit");
+            parts.push(Buffer.from(chunk));
+        }
+        return validatePdf(Buffer.concat(parts,total));
+    })();
+    try{return await Promise.race([operation,new Promise((_,reject)=>{timer=setTimeout(()=>{expired=true;abort.abort();stream?.destroy?.();reject(fail("document_timeout"));},timeoutMs);})]);}
+    finally{clearTimeout(timer);abort.abort();stream?.destroy?.();}
+}
+function createDocument({download,ask=(prompt,bytes)=>require("./aiProviders").askGeminiDocument(prompt,bytes)}={}){
+    let active=0;
+    return async ctx=>{
+        const node=selectDocument(ctx);
+        if(!node)return null;
+        if(active>=2)throw fail("document_busy");
+        active++;
+        try{
+            const result=await ask(ctx.text.trim(),await collectDocument(node,{download}));
+            if(typeof result?.text!=="string"||!result.text.trim())throw fail("document_empty");
+            return {text:result.text.trim().slice(0,4000),provider:"gemini"};
+        }finally{active--;}
+    };
+}
+module.exports={selectDocument,validatePdf,collectDocument,createDocument,analyzeDocument:createDocument(),MAX_PDF};
