@@ -91,3 +91,16 @@ test("mobile audio compatibility uses real FFmpeg-generated Ogg Opus, MP4 AAC an
     const {diagnostic}=require("../src/utils/aiVision");
     for(const code of ["audio_format","audio_container","audio_decode","audio_limit","audio_timeout"])assert.equal(diagnostic({code},"download").code,code);
 });
+
+test("audio understanding recovers from a transient Gemini 503 without changing media",async()=>{
+    const prev=process.env.GEMINI_API_KEY;process.env.GEMINI_API_KEY="test-key";
+    try{
+        let calls=0;const audio=fixture();
+        const result=await askGeminiAudio("Explique",audio,{requestAudio:async(config)=>{
+            assert.deepEqual(Buffer.from(config.data.contents[0].parts[1].inlineData.data,"base64"),audio);
+            if(++calls===1)throw Object.assign(Error("fixture"),{status:503});
+            return {candidates:[{content:{parts:[{text:"Recuperado."}]}}]};
+        }});
+        assert.equal(calls,2);assert.equal(result.text,"Recuperado.");
+    }finally{if(prev===undefined)delete process.env.GEMINI_API_KEY;else process.env.GEMINI_API_KEY=prev;}
+});
