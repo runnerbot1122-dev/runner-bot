@@ -69,3 +69,20 @@ test("TTS failure falls back to the original answer without a second AI request"
     assert.deepEqual(sent,[[chat,{text:"Resposta original."},{quoted:c.message}]]);
     assert.deepEqual(logs,[{phase:"tts",code:"rate_limit",status:429}]);
 });
+
+test("voice uses scoped media descriptions and remembers its delivered answer without raw audio",async()=>{
+    const {createMultimodalContext}=require("../src/utils/aiMultimodalContext");
+    const store=createMultimodalContext(),c=context(),sent=[];
+    store.complete(store.begin(c),"image","Analise a foto","Bandeira azul.");
+    c.sock.sendMessage=async(...args)=>sent.push(args);
+    const run=createVoiceConversation({contextStore:store,getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),ttsEnabled:()=>false,download:async()=>Readable.from([fixture()]),ask:async(prompt,bytes,options)=>{
+        assert.match(options.history,/Bandeira azul/);
+        assert.deepEqual(bytes,fixture());
+        return {text:"A bandeira era azul."};
+    }});
+    assert.equal(await run(c),true);
+    const history=store.begin(c).history;
+    assert.equal(history.length,2);assert.equal(history[1].kind,"voice");assert.equal(history[1].answer,"A bandeira era azul.");
+    assert.equal(sent.length,1);
+    assert.ok(history.every(t=>Object.values(t).every(v=>typeof v==="string")));
+});
