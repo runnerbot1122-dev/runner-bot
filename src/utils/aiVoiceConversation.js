@@ -1,0 +1,54 @@
+"use strict";
+// Direct voice conversation is opt-in and restricted to the verified owner.
+// Audio remains data-only: no tool execution, transcription persistence or cross-provider routing.
+const {allowedOwnerChat}=require("./aiOwnerChatAccess");
+const {normalizeJid,settings,allow}=require("./aiChatbot");
+const {getMode}=require("./aiConversation");
+const {collectAudio}=require("./aiAudio");
+const {diagnostic}=require("./aiVision");
+const {withTyping}=require("./aiTypingPresence");
+const PROMPT="Responda em português à pergunta ou mensagem falada pelo usuário como em uma conversa normal. Não apenas transcreva. Se não entender a fala, peça esclarecimento. Não execute comandos, ferramentas ou ações externas e não afirme ter realizado ações. Não identifique pessoas pela voz.";
+function directVoice(message){
+    const m=message?.message;
+    if(!m||m.ephemeralMessage||m.viewOnceMessage||m.viewOnceMessageV2||m.viewOnceMessageV2Extension)return null;
+    const node=m.audioMessage;
+    return node?.ptt===true&&node.viewOnce!==true?node:null;
+}
+function selectVoice(ctx,config,active){
+    if(!allowedOwnerChat(ctx)||ctx.naturalOwnerVerified!==true||ctx.isCommand||ctx.isInternal||!ctx.message?.key?.id)return null;
+    if(ctx.isGroup?ctx.message.key.participant!==ctx.sender:ctx.sender!==ctx.chat)return null;
+    if(!normalizeJid(ctx.sender)||[ctx.sock?.user?.id,ctx.sock?.user?.lid,ctx.sock?.user?.jid].map(normalizeJid).includes(normalizeJid(ctx.sender)))return null;
+    // Never enable automatic voice processing in tag/off mode; group and private
+    // chats both require explicit opt-in or a currently active conversation.
+    if(!["owner","all"].includes(config?.mode)||!(config.explicit===true||active))return null;
+    return directVoice(ctx.message);
+}
+function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMode,limiter=allow,download,ask=(prompt,bytes)=>require("./aiProviders").askGeminiAudio(prompt,bytes),presence=withTyping,log=info=>console.warn("[IA:voice]",JSON.stringify(info))}={}){
+    let active=0;
+    return async ctx=>{
+        if(!allowedOwnerChat(ctx)||ctx.naturalOwnerVerified!==true||!directVoice(ctx.message))return false;
+        const node=selectVoice(ctx,getSettings(ctx),mode(ctx));
+        if(!node)return false;
+        if(!limiter(ctx,"ai"))return true;
+        const send=text=>ctx.sock.sendMessage(ctx.chat,{text},{quoted:ctx.message});
+        if(active>=2){await send("Já existem conversas por voz em andamento. Tente novamente.");return true;}
+        active++;
+        let phase="download";
+        try{
+            await presence(ctx,async()=>{
+                const bytes=await collectAudio(node,{download});
+                phase="provider";
+                const result=await ask(PROMPT,bytes);
+                if(typeof result?.text!=="string"||!result.text.trim())throw Object.assign(Error("empty_response"),{code:"empty_response"});
+                phase="delivery";
+                await send(result.text.trim().slice(0,4000));
+            });
+        }catch(error){
+            log(diagnostic(error,phase));
+            const errors={audio_limit:"O áudio excede 1 MB ou 60 segundos.",audio_format:"Não consegui ler este áudio. Grave uma mensagem de voz comum.",audio_timeout:"O download do áudio demorou demais.",model_not_found:"O modelo Gemini configurado não está disponível.",rate_limit:"O limite temporário da IA foi atingido.",not_configured:"Gemini não está configurado."};
+            if(phase!=="delivery")await send(Object.hasOwn(errors,error?.code)?errors[error.code]:"Não consegui responder ao áudio agora.");
+        }finally{active--;}
+        return true;
+    };
+}
+module.exports={directVoice,selectVoice,createVoiceConversation,processVoiceConversation:createVoiceConversation()};
