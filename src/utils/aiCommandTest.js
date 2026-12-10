@@ -25,13 +25,22 @@ function validateMenu(menu){
     if(new Set(buttons.map(b=>b.id)).size!==buttons.length)throw Error("invalid_menu");
     return {text:menu.text,buttons};
 }
+// A compact declarative reply, never a URL, filesystem path, MIME supplied by the model or arbitrary binary.
+function validateMedia(media){
+    const clean=(s,max)=>str(s,max)&&!/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/u.test(s);
+    if(exact(media,["kind","fixture","caption"])&&media.kind==="image"&&media.fixture==="menu-image"&&clean(media.caption,300))return {kind:"image",fixture:"menu-image",caption:media.caption};
+    if(exact(media,["kind","fixture"])&&media.kind==="audio"&&media.fixture==="menu-audio")return {kind:"audio",fixture:"menu-audio"};
+    if(exact(media,["kind","fileName","text"])&&media.kind==="document"&&typeof media.fileName==="string"&&/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}\.txt$/.test(media.fileName)&&clean(media.text,600)&&media.text.trim()&&JSON.stringify(media).length<=1100)return {kind:"document",fileName:media.fileName,text:media.text};
+    throw Error("invalid_media");
+}
 function validateCases(cases){
     if(!Array.isArray(cases)||cases.length<1||cases.length>6||cases.length>3&&!cases.some(c=>exact(c,["args","expectedMenu"]))||cases.length>4&&!cases.some(c=>exact(c,["args","expectedMenu"])&&exact(c.expectedMenu,["text","buttonText","rows"])))throw Error("invalid_test_cases");
     return Array.from(cases,c=>{
-        const isText=exact(c,["args","expected"]),isMenu=exact(c,["args","expectedMenu"]);
-        if(!(isText||isMenu)||!Array.isArray(c.args)||c.args.length>8)throw Error("invalid_test_cases");
+        const isText=exact(c,["args","expected"]),isMenu=exact(c,["args","expectedMenu"]),isMedia=exact(c,["args","expectedMedia"]);
+        if(!(isText||isMenu||isMedia)||!Array.isArray(c.args)||c.args.length>8)throw Error("invalid_test_cases");
         const args=Array.from(c.args,a=>{if(!str(a,100))throw Error("invalid_test_cases");return a;});
         if(isMenu){try{return {args,expectedMenu:validateMenu(c.expectedMenu)};}catch{throw Error("invalid_test_cases");}}
+        if(isMedia){try{return {args,expectedMedia:validateMedia(c.expectedMedia)};}catch{throw Error("invalid_test_cases");}}
         if(!str(c.expected,500)||!c.expected.trim())throw Error("invalid_test_cases");
         return {args,expected:c.expected};
     });
@@ -55,4 +64,4 @@ async function testCommand(source,cases,runDraft){
     const r=normalizeResult(raw);
     return {...r,suite:SUITE,sourceHash:hash(source),requestHash:request.hash,caseCount:cases.length,complete:false};
 }
-module.exports={encodeTest,decodeTest,validateCases,validateMenu,menuActions,testCommand};
+module.exports={encodeTest,decodeTest,validateCases,validateMenu,menuActions,validateMedia,testCommand};
