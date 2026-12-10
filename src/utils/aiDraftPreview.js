@@ -1,7 +1,7 @@
 "use strict";
 const {createHash}=require("node:crypto");
 const {normalizeResult,compactDraftOutput}=require("./aiConsoleResult");
-const {validateMenu}=require("./aiCommandTest");
+const {validateMenu,menuActions}=require("./aiCommandTest");
 const hash=s=>createHash("sha256").update(s,"utf8").digest("hex");
 function validateArgs(args){
     if(!Array.isArray(args)||args.length>8||args.some(a=>typeof a!=="string"||Buffer.byteLength(a)>100||a.includes("\0")||Buffer.from(a,"utf8").toString("utf8")!==a))throw Error("preview_invalid_args");
@@ -66,14 +66,14 @@ function decodePreviewMessages(r){
             if(typeof v==="string"&&Buffer.byteLength(v)<=1000)return {type:"text",text:safeText(v)};
             if(!v||Object.getPrototypeOf(v)!==Object.prototype||Object.keys(v).length!==2||v.type!=="menu"||!Object.hasOwn(v,"menu"))throw Error("invalid_reply");
             const menu=validateMenu(v.menu);
-            return {type:"menu",menu:validateMenu({text:safeText(menu.text),buttons:menu.buttons.map(b=>({id:b.id,label:safeText(b.label)}))})};
+            return {type:"menu",menu:validateMenu(menu.rows?{text:safeText(menu.text),buttonText:safeText(menu.buttonText),rows:menu.rows.map(b=>({id:b.id,label:safeText(b.label),description:safeText(b.description)}))}:{text:safeText(menu.text),buttons:menu.buttons.map(b=>({id:b.id,label:safeText(b.label)}))})};
         }).filter(m=>m.type!=="text"||m.text.trim());
         if(messages.filter(m=>m.type==="menu").length>1)return invalid();
         return messages.length?messages:[{type:"text",text:"(sem resposta)"}];
     }catch{return invalid();}
 }
 function formatPreviewMessage(m){
-    return m.type==="text"?m.text:"[Menu simulado]\n"+m.menu.text+"\n"+m.menu.buttons.map(b=>b.label+" — "+b.id).join("\n");
+    return m.type==="text"?m.text:(m.menu.rows?"[Lista simulada]\n":"[Menu simulado]\n")+m.menu.text+"\n"+menuActions(m.menu).map(b=>b.label+" — "+b.id+(b.description?" ("+b.description+")":"")).join("\n");
 }
 function formatPreviewOutput(r){
     return decodePreviewMessages(r).map(formatPreviewMessage).join("\n");
