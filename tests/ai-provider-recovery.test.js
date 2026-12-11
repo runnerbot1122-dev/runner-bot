@@ -35,3 +35,18 @@ test("persistent outage stops after three requests; near deadline does not retry
     await assert.rejects(requestWithRecovery(async()=>{calls++;d.advance(43000);throw err;},config,"gemini",d.options),e=>e===err);
     assert.equal(calls,1);assert.deepEqual(d.waits,[]);
 });
+
+test("rate-limit retry is opt-in, bounded, honors explicit Retry-After and only repeats once",async()=>{
+    const c=clock();let calls=0;
+    const error=Object.assign(Error("fixture"),{status:429,retryAfterSeconds:2});
+    const result=await requestWithRecovery(async()=>{if(++calls===1)throw error;return "ok";},config,"gemini",{...c.options,allowRateLimitRetry:true});
+    assert.equal(result,"ok");assert.equal(calls,2);assert.deepEqual(c.waits,[2000]);
+    for(const seconds of [undefined,0,11,60,1.5]){
+        const d=clock();calls=0;
+        await assert.rejects(requestWithRecovery(async()=>{calls++;throw Object.assign(Error("fixture"),{status:429,retryAfterSeconds:seconds});},config,"gemini",{...d.options,allowRateLimitRetry:true}));
+        assert.equal(calls,1);assert.deepEqual(d.waits,[]);
+    }
+    const d=clock();calls=0;
+    await assert.rejects(requestWithRecovery(async()=>{calls++;throw error;},config,"gemini",{...d.options,allowRateLimitRetry:true}));
+    assert.equal(calls,2);assert.deepEqual(d.waits,[2000]);
+});
