@@ -104,6 +104,11 @@ jobs:
           git archive HEAD | tar -x -C "$work/project" --exclude=src/sessions --exclude=src/database/storage --exclude=.env
           cd "$work/project"
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund --save-exact @whiskeysockets/baileys@7.2.1
+          # Snapshot-based tests require a real commit containing the candidate lockfile.
+          # No remote, real history, credentials or session state are copied.
+          git init -q -b offline-sdk-candidate
+          git add -A
+          git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm "Disposable SDK compatibility snapshot"
           npm ci --no-audit --no-fund
           mkdir -p src/sessions src/database/storage
           for file in groups.json scheduledTasks.json users.json; do
