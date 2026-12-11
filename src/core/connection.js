@@ -210,10 +210,9 @@ async function iniciarConexao(id, cicloVida = {}){
         }
     }
 
-    const receiveDiagnostics=require("../utils/aiReceiveDiagnostics").createReceiveDiagnostics();
     const sock = makeWASocket({
         auth: state,
-        logger: Pino({ level: "debug", hooks: {logMethod(args){receiveDiagnostics.sdk(args);}} }),
+        logger: Pino({ level: "silent" }),
         browser: ["Ubuntu", "Chrome", "20.0.04"],
         version,
         ...(pollCanary ? {getMessage:pollCanary.getMessage} : {}),
@@ -331,7 +330,6 @@ async function iniciarConexao(id, cicloVida = {}){
 
     sock.ev.on("messages.upsert", async (update) => {
         try {
-            receiveDiagnostics.upsert(update);
             const messages = update?.messages;
             const type = update?.type;
 
