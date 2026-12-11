@@ -11,7 +11,10 @@ async function defaultRequest(config){
     catch(e){
         const status=e?.response?.status;
         const code=status===404?"model_not_found":status===401||status===403?"unauthorized":status===429?"rate_limit":status===400?"invalid_request":status>=500?"upstream_error":e?.code==="ECONNABORTED"||e?.code==="ETIMEDOUT"?"timeout":"provider_error";
-        throw new AIProviderError("Speech generation failed",{provider:"gemini",code,status:Number.isInteger(status)?status:null,retryable:false});
+        const error=new AIProviderError("Speech generation failed",{provider:"gemini",code,status:Number.isInteger(status)?status:null,retryable:false});
+        const retryAfter=e?.response?.headers?.["retry-after"];
+        if(status===429&&typeof retryAfter==="string"&&/^\d{1,2}$/.test(retryAfter))error.retryAfterSeconds=Number(retryAfter);
+        throw error;
     }
 }
 function speechText(text){
@@ -46,7 +49,7 @@ async function requestSpeech(text,{request=defaultRequest}={}){
             response_format:{type:"audio",mime_type:"audio/l16",sample_rate:SAMPLE_RATE},
             generation_config:{speech_config:[{voice:"Kore"}]}
         }
-    },"gemini");
+    },"gemini",{allowRateLimitRetry:true});
     return parsePcm(response);
 }
 async function encodeVoice(pcm,{timeoutMs=12000}={}){
