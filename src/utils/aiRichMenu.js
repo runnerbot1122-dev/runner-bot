@@ -23,19 +23,19 @@ function recognizes(text){return typeof text==="string"&&/^(?:menu (?:da|de) ia|
 function parseAction(id){
     if(typeof id!=="string"||id.length>90)return null;
     const m=/^rich_menu\|([a-f0-9]{32})\|([a-z]+)$/.exec(id);
-    return m&&(Object.hasOwn(OPTIONS,m[2])||m[2]==="back"||m[2]==="close")?{token:m[1],action:m[2]}:null;
+    return m&&(Object.hasOwn(OPTIONS,m[2])||m[2]==="back"||m[2]==="close"||/^option[a-e]$/.test(m[2]))?{token:m[1],action:m[2]}:null;
 }
 function createRichMenu({now=Date.now,sendMenu=sendDraftMenu,sendCarousel=require("./aiRichCarousel").sendRichCarousel,getSettings=ctx=>settings.get(ctx)}={}){
     const pending=new Map();
     function eligible(ctx){return ctx?.naturalOwnerVerified===true&&allowedOwnerChat(ctx)&&getSettings(ctx)?.mode!=="off";}
     function prune(){for(const [key,value] of pending)if(value.expires<=now())pending.delete(key);}
-    async function present(ctx,input,kind,fallback){
+    async function present(ctx,input,kind,fallback,answers=null){
         prune();
         const scope=scopeFor(ctx).key;
         for(const [key,value] of pending)if(value.scope===scope)pending.delete(key);
         if(pending.size>=MAX_PENDING)pending.delete(pending.keys().next().value);
         const token=randomBytes(16).toString("hex");
-        const record={scope,kind,expires:now()+TTL,actions:new Set((input.rows||input.buttons||input.cards.map(c=>c.button)).map(item=>item.id))};
+        const record={scope,kind,answers,expires:now()+TTL,actions:new Set((input.rows||input.buttons||input.cards.map(c=>c.button)).map(item=>item.id))};
         pending.set(token,record);
         try{await (kind==="carousel"?sendCarousel:sendMenu)({...ctx,command:"richhelp"},input,{richToken:token});}
         catch{
@@ -52,6 +52,22 @@ function createRichMenu({now=Date.now,sendMenu=sendDraftMenu,sendCarousel=requir
         if(!recognizes(ctx.text))return false;
         return present(ctx,MENU,"list",helpText());
     }
+    async function presentPlan(ctx,input){
+        if(!eligible(ctx)||ctx.isCommand||ctx.isInternal)return false;
+        const {parsePlan,fallbackText}=require("./aiRichResponse");
+        const plan=parsePlan(JSON.stringify(input));
+        if(!plan||plan.format==="text")return false;
+        if(plan.format==="carousel"){
+            const cards=plan.assets.map(asset=>CAROUSEL.cards.find(c=>c.asset===asset));
+            const fallback=plan.text+"\n\n"+plan.assets.map(asset=>OPTIONS[asset].label+": "+OPTIONS[asset].answer).join("\n\n");
+            return present(ctx,{text:plan.text,cards},"carousel",fallback);
+        }
+        const choices=plan.options.map((o,i)=>({id:"option"+"abcde"[i],label:o.label,description:o.description}));
+        const answers=new Map(choices.map((o,i)=>[o.id,plan.options[i].answer]));
+        const menu=plan.format==="quick"?{text:plan.text,buttons:choices.map(({id,label})=>({id,label}))}:{text:plan.text,buttonText:"Ver opções",rows:choices};
+        // Native adapter text limits are enforced independently of the planner.
+        return present(ctx,menu,"generated",fallbackText(plan),answers);
+    }
     async function select(ctx,id){
         if(!eligible(ctx))return false;
         prune();
@@ -65,11 +81,17 @@ function createRichMenu({now=Date.now,sendMenu=sendDraftMenu,sendCarousel=requir
             await ctx.sock.sendMessage(ctx.chat,{text:"Interação encerrada. Você pode continuar conversando normalmente."},{quoted:ctx.message});
             return true;
         }
+        if(record.kind==="generated"){
+            const answer=record.answers?.get(parsed.action);
+            if(typeof answer!=="string")return false;
+            await ctx.sock.sendMessage(ctx.chat,{text:answer},{quoted:ctx.message});
+            return true;
+        }
         const answer=OPTIONS[parsed.action].answer;
         if(record.kind==="quick"||record.kind==="carousel")return present(ctx,{text:answer,buttons:NAV},"navigation",answer);
         await ctx.sock.sendMessage(ctx.chat,{text:answer},{quoted:ctx.message});
         return true;
     }
-    return {open,select};
+    return {open,select,presentPlan};
 }
 module.exports={recognizes,recognizesQuick,recognizesCarousel,parseAction,createRichMenu,richMenu:createRichMenu(),MENU,QUICK,CAROUSEL,TTL};
