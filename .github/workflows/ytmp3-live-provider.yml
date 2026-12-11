@@ -80,6 +80,46 @@ jobs:
                 if(p.status===0||!labels.includes("NETWORK_UNAVAILABLE"))process.exitCode=1;
               }finally{rmSync(dir,{recursive:true,force:true});}
             '
+      - name: Classify one connected provider request for the reviewed recording
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Single diagnostic request; no alternate source or retry if rejected.
+          # Report only fixed failure categories, never raw response content.
+          docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges=true \
+            --pids-limit 64 --memory 512m --cpus 1 --tmpfs /tmp:rw,nosuid,nodev,noexec,size=100m \
+            ytmp3-live-probe node -e '
+              const {spawnSync}=require("node:child_process");
+              const {mkdtempSync,rmSync}=require("node:fs");
+              const {tmpdir}=require("node:os");
+              const {dirname,join}=require("node:path");
+              const worker=require.resolve("./scripts/play-ytmp3.mjs");
+              const dir=mkdtempSync(join(tmpdir(),"runner-diagnostic-"));
+              try {
+                let entry;
+                try {entry=require.resolve("social-dl/ytmp3");}
+                catch {console.log("CONNECTED_DIAGNOSTIC MODULE_RESOLUTION_FAILED");process.exit(1);}
+                const root=dirname(dirname(dirname(entry)));
+                const p=spawnSync(process.execPath,["--permission","--allow-fs-read="+worker,"--allow-fs-read="+root,"--allow-fs-read="+dir,"--allow-fs-write="+dir,worker,"c9YaxlSHnPw"],{cwd:dir,env:{PATH:process.env.PATH,HOME:dir,TMPDIR:dir},timeout:30000,killSignal:"SIGKILL",encoding:"utf8",maxBuffer:128*1024});
+                const stderr=String(p.stderr||"");
+                if(p.status===0){console.log("CONNECTED_DIAGNOSTIC SOURCE_FILE_RECEIVED");process.exit(0);}
+                const labels=[];
+                if(/ERR_ACCESS_DENIED/.test(stderr))labels.push("NODE_PERMISSION_DENIED");
+                if(/ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND|ERR_PACKAGE_PATH_NOT_EXPORTED/.test(stderr))labels.push("MODULE_RESOLUTION_FAILED");
+                if(/SyntaxError/.test(stderr))labels.push("SYNTAX_ERROR");
+                if(/fetch failed|ENETUNREACH|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|EHOSTUNREACH|ETIMEDOUT/i.test(stderr))labels.push("NETWORK_UNAVAILABLE");
+                if(p.error?.code==="ETIMEDOUT")labels.push("PROCESS_TIMEOUT");
+                if(/\b(?:403|401)\b|forbidden|unauthorized|access denied/i.test(stderr))labels.push("UPSTREAM_ACCESS_REJECTED");
+                if(/\b429\b|rate limit|too many requests/i.test(stderr))labels.push("UPSTREAM_RATE_LIMIT");
+                if(/\b(?:500|502|503|504)\b|bad gateway|service unavailable/i.test(stderr))labels.push("UPSTREAM_SERVICE_ERROR");
+                if(/\b404\b|not found|unavailable video/i.test(stderr))labels.push("SOURCE_UNAVAILABLE");
+                if(/invalid source size|invalid response|unexpected token|invalid json/i.test(stderr))labels.push("INVALID_PROVIDER_RESPONSE");
+                if(!labels.length)labels.push("UNCLASSIFIED_FAILURE");
+                console.log("CONNECTED_DIAGNOSTIC "+labels.join(","));
+                console.log("CONNECTED_EXIT_STATUS "+String(p.status));
+                process.exitCode=1;
+              }finally{rmSync(dir,{recursive:true,force:true});}
+            '
       - name: Remove isolated image
         if: always()
         run: docker image rm ytmp3-live-probe || true
