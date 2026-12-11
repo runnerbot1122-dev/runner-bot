@@ -68,8 +68,8 @@ const uptime =
 // Opt-in pilot: keep the established botinfo card untouched.
 const nativeVariant = ctx.args?.length === 2 && String(ctx.args[0]).toLowerCase() === "tabela" ? ({nativa:"classic",unificada:"unified"})[String(ctx.args[1]).toLowerCase()] : undefined;
 if (nativeVariant === "classic" || nativeVariant === "unified" || (ctx.args?.length === 1 && String(ctx.args[0]).toLowerCase() === "tabela")) {
-    const {allowed}=require("../../utils/aiDeveloperInspector");
-    if (!allowed(ctx) || ctx.sender !== ctx.chat) {
+    const {authorizeNativeTable}=require("../../utils/aiNativeTableAuthorization");
+    if (!await authorizeNativeTable(ctx)) {
         await ctx.reply("O modo tabela está disponível no privado do dono.");
         return;
     }
