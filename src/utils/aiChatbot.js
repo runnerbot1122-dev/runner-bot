@@ -62,7 +62,7 @@ function addressed(ctx,botName){
         if(!nested)break;
         content=nested;
     }
-    const info=content?.extendedTextMessage?.contextInfo||content?.imageMessage?.contextInfo||content?.videoMessage?.contextInfo||{};
+    const info=content?.extendedTextMessage?.contextInfo||content?.imageMessage?.contextInfo||content?.videoMessage?.contextInfo||content?.documentMessage?.contextInfo||{};
     const tagged=Array.isArray(info.mentionedJid)&&info.mentionedJid.some(j=>own.has(normalizeJid(j)));
     const quoted=Boolean(info.stanzaId&&info.quotedMessage&&own.has(normalizeJid(info.participant)));
     const name=normalizeName(botName);
