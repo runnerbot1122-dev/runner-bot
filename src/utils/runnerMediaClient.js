@@ -44,6 +44,11 @@ function createClient({url=process.env.RUNNER_MEDIA_URL,key=process.env.RUNNER_M
    const data=await request("/v1/library?"+new URLSearchParams({q:q.trim()}));
    return parseTracks(data,5);
  }
+ async function resolveQuery(q){
+   if(typeof q!=="string"||!q.trim()||q.length>200||/[\x00-\x1f\x7f]/.test(q))throw new MediaError("QUERY");
+   const data=await request("/v1/library/resolve",{method:"POST",body:{q:q.trim()},timeoutMs:205000});
+   return parseTracks(data,1);
+ }
  async function resolveExternal(link){
    const match=typeof link==='string' && /^https:\/\/www\.youtube\.com\/watch\?v=([A-Za-z0-9_-]{11})$/.exec(link);
    if(!match)throw new MediaError("QUERY");
@@ -103,6 +108,6 @@ function createClient({url=process.env.RUNNER_MEDIA_URL,key=process.env.RUNNER_M
      return {buffer:bytes,mimetype:type,format};
    }catch(e){await response.body?.cancel().catch(()=>{});throw e instanceof MediaError?e:new MediaError("DOWNLOAD_FAILED");}
  }
- return {search,metadata,youtubeMetadata,resolveExternal,convert};
+ return {search,metadata,youtubeMetadata,resolveExternal,resolveQuery,convert};
 }
 module.exports={createClient,MediaError};
