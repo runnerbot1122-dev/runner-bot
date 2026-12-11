@@ -12,7 +12,7 @@ test("Portuguese semantic intents accept polite natural requests with dynamic bo
     const cases=[
         ["Ei Bot Alpha, você pode testar seu tempo de resposta?","bot_ping",{}],
         ["Qual é o seu ping?","bot_ping",{}],
-        ["Gostaria que você exibisse o menu principal","",{}],
+        ["Gostaria que você exibisse o menu principal","show_menu",{}],
         ["Quero que você mostre a lista dos comandos do bot.","show_menu",{}],
         ["Pode exibir as informações do bot?","show_bot_info",{}],
         ["Mostre o menu de inteligência artificial","show_ai_menu",{}],
