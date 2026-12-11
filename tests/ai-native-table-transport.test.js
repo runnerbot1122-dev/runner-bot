@@ -23,31 +23,30 @@ test("unified native table preserves layout and literal values through actual SD
     assert.equal(model.sections[1].view_model.primitive.__typename,"GenATableUXPrimitive");
     assert.ok(!rich.contextInfo?.forwardedAiBotMessageInfo);
 });
-test("only authenticated private owner can submit one native relay, no edit or fallback",async(t)=>{
-    const config=require("../src/config/config");
-    const saved=config.owners;config.owners=[chat];t.after(()=>{config.owners=saved;});
-    const calls=[];
+test("handler-authorized owner can submit in private PN, LID or group; ordinary members cannot",async()=>{
+    const calls=[],group="123456789-987654321@g.us",lid="20000000000@lid";
     const ctx={isOwner:true,isGroup:false,chat,sender:chat,message:{key:{remoteJid:chat,fromMe:false,id:"fixture"}},sock:{user:{id:userJid},relayMessage:async(...args)=>calls.push(args)}};
-    for(const bad of [{...ctx,isOwner:false},{...ctx,isGroup:true},{...ctx,sender:userJid},{...ctx,message:{key:{remoteJid:chat,fromMe:true}}}]){
-        await assert.rejects(submitNativeTable(bad,input,{variant:"classic",baileys:sdk}),/forbidden/);
-    }
+    const mapped={...ctx,chat:lid,message:{key:{remoteJid:lid,fromMe:false,id:"fixture-lid"}}};
+    const grouped={...ctx,chat:group,isGroup:true,message:{key:{remoteJid:group,participant:lid,fromMe:false,id:"fixture-group"}}};
+    for(const bad of [
+        {...ctx,isOwner:false},{...ctx,isGroup:true},{...ctx,sender:"invalid"},
+        {...ctx,message:{key:{remoteJid:chat,fromMe:true,id:"fixture"}}},
+        {...mapped,isOwner:false},{...grouped,isOwner:false},{...grouped,isGroup:false},
+        {...grouped,message:{key:{remoteJid:group,fromMe:false,id:"fixture"}}},
+        {...grouped,message:{key:{remoteJid:chat,participant:lid,fromMe:false,id:"fixture"}}}
+    ])await assert.rejects(submitNativeTable(bad,input,{variant:"classic",baileys:sdk}),/forbidden/);
     assert.equal(calls.length,0);
-    assert.deepEqual(await submitNativeTable(ctx,input,{variant:"unified",baileys:sdk}),{status:"submitted_unverified",variant:"unified"});
-    assert.equal(calls.length,1);
-    assert.equal(calls[0][0],chat);
-    assert.deepEqual(Object.keys(calls[0][2]),["messageId"]);
-    assert.ok(calls[0][1].botForwardedMessage);
-    const lid="20000000000@lid";
-    const mapped={...ctx,chat:lid,message:{key:{remoteJid:lid,fromMe:false,id:"fixture-lid"}},sock:{...ctx.sock,signalRepository:{lidMapping:{getPNForLID:async()=>chat,getLIDForPN:async(pn,options)=>{assert.equal(pn,chat);assert.equal(options.useUSync,false);return lid;}}}}};
-    await submitNativeTable(mapped,input,{variant:"classic",baileys:sdk});
-    assert.equal(calls.length,2);assert.equal(calls[1][0],lid);
-    for(const mapping of [undefined,{getPNForLID:async()=>userJid,getLIDForPN:async()=>lid},{getPNForLID:async()=>chat,getLIDForPN:async()=>"20000000001@lid"}]){
-        await assert.rejects(submitNativeTable({...mapped,sock:{...mapped.sock,signalRepository:{lidMapping:mapping}}},input,{variant:"unified",baileys:sdk}),/forbidden/);
+    for(const candidate of [ctx,mapped,grouped])for(const variant of ["classic","unified"]){
+        assert.deepEqual(await submitNativeTable(candidate,input,{variant,baileys:sdk}),{status:"submitted_unverified",variant});
+        const call=calls.at(-1);
+        assert.equal(call[0],candidate.chat);
+        assert.deepEqual(Object.keys(call[2]),["messageId"]);
+        assert.ok(call[1].botForwardedMessage);
     }
-    assert.equal(calls.length,2);
+    assert.equal(calls.length,6);
 });
 test("invalid inputs and unsupported context fail closed before relay",()=>{
     for(const variant of ["other","image"])assert.throws(()=>prepareNativeTable(input,{baileys:sdk,chat,userJid,variant}),/invalid_native_table_context/);
-    assert.throws(()=>prepareNativeTable(input,{baileys:sdk,chat:"123@g.us",userJid}),/invalid_native_table_context/);
+    assert.throws(()=>prepareNativeTable(input,{baileys:sdk,chat:"123@newsletter",userJid}),/invalid_native_table_context/);
     assert.throws(()=>prepareNativeTable({...input,rows:[["X",{}]]},{baileys:sdk,chat,userJid}),/invalid_table_cell/);
 });
