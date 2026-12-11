@@ -101,3 +101,35 @@ test("PDF to voice preserves facts from the end of a long delivered summary",asy
     assert.equal(await run(c),true);
     assert.deepEqual(sent,[[chat,{audio,mimetype:"audio/ogg; codecs=opus",ptt:true},{quoted:c.message}]]);
 });
+
+test("numbered AI list selection reaches the actual voice conversation pipeline with selected context",async()=>{
+    const {createMultimodalContext}=require("../src/utils/aiMultimodalContext");
+    const {createRichMenu}=require("../src/utils/aiRichMenu");
+    const {createRichResponse}=require("../src/utils/aiRichResponse");
+    const store=createMultimodalContext(),c=context(),sent=[],menus=[];
+    c.sock.sendMessage=async(...args)=>sent.push(args);
+    const menu=createRichMenu({contextStore:store,getSettings:()=>enabled,sendMenu:async(_ctx,input,opts)=>menus.push({input,token:opts.richToken})});
+    const question="Me dê cinco opções de projetos em Node.js em formato de lista interativa.";
+    const plan={format:"list",text:"Escolha um projeto.",options:["API de tarefas","Agenda","Calculadora","Catálogo","Notas"].map(label=>({label,description:"Projeto de estudo",answer:"Comece o projeto "+label+" definindo as funcionalidades."}))};
+    const planner=createRichResponse({ask:async()=>({text:JSON.stringify(plan)}),deliver:(ctx,p)=>menu.presentPlan(ctx,p)});
+    const request={...c,text:question,message:{key:{...c.message.key,id:"list-request"},message:{conversation:question}}};
+    assert.equal(await planner(request),true);
+    assert.equal(menus[0].input.rows.length,5);
+    const action="rich_menu|"+menus[0].token+"|optiona";
+    const reply={...c,isInternal:true,message:{key:{...c.message.key,id:"list-selection"},message:{interactiveResponseMessage:{nativeFlowResponseMessage:{paramsJson:JSON.stringify({id:action})}}}}};
+    assert.equal(await menu.select(reply,action),true);
+    assert.equal(sent[0][1].text,plan.options[0].answer);
+    const audio=fixture();
+    const run=createVoiceConversation({contextStore:store,getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),ttsEnabled:()=>true,download:async()=>Readable.from([audio]),ask:async(_prompt,bytes,options)=>{
+        assert.deepEqual(bytes,audio);
+        const selection=options.history.split("\n").map(JSON.parse).findLast(t=>t.tipo==="selection");
+        assert.match(selection.pergunta,/Node\.js.*API de tarefas/);
+        assert.equal(selection.resposta,plan.options[0].answer);
+        assert.ok(!options.history.includes(menus[0].token));
+        return {text:"Para a API de tarefas, comece definindo as rotas."};
+    },synthesize:async text=>{assert.match(text,/API de tarefas/);return audio;}});
+    assert.equal(await run(c),true);
+    assert.equal(sent.length,2);
+    assert.deepEqual(sent[1],[chat,{audio,mimetype:"audio/ogg; codecs=opus",ptt:true},{quoted:c.message}]);
+    assert.equal(store.begin(c).history.at(-1).kind,"voice");
+});
