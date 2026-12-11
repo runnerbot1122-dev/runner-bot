@@ -66,7 +66,8 @@ const uptime =
 
 
 // Opt-in pilot: keep the established botinfo card untouched.
-if (ctx.args?.length === 1 && String(ctx.args[0]).toLowerCase() === "tabela") {
+const tableImage = ctx.args?.length === 2 && String(ctx.args[0]).toLowerCase() === "tabela" && String(ctx.args[1]).toLowerCase() === "imagem";
+if (tableImage || (ctx.args?.length === 1 && String(ctx.args[0]).toLowerCase() === "tabela")) {
     const {allowed}=require("../../utils/aiDeveloperInspector");
     if (!allowed(ctx) || ctx.sender !== ctx.chat) {
         await ctx.reply("O modo tabela está disponível no privado do dono.");
@@ -76,7 +77,8 @@ if (ctx.args?.length === 1 && String(ctx.args[0]).toLowerCase() === "tabela") {
     const mode=settings.get(ctx).mode;
     const labels={owner:"Dono",all:"Todos",tag:"Menção",off:"Desativado"};
     const safe=(v,max=100)=>String(v??"Não informado").replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu," ").trim().slice(0,max)||"Não informado";
-    await require("../../utils/aiRichTable").sendRichTable(ctx,{
+    const sendTable = tableImage ? require("../../utils/aiTableImage").sendTableImage : require("../../utils/aiRichTable").sendRichTable;
+    await sendTable(ctx,{
         title:"Informações do bot",
         headers:["Configuração","Valor"],
         rows:[
