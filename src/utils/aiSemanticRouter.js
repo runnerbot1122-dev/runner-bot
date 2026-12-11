@@ -18,7 +18,7 @@ function cleanRequest(text,botName=""){
 const INTENTS=Object.freeze([
     {pattern:/^(?:test(?:e|a|ar)|verifi(?:que|ca|car)|chec(?:a|ar|que)) (?:o |seu )?(?:tempo de resposta|ping|latencia)(?: do bot)?$/,name:"bot_ping"},
     {pattern:/^(?:qual (?:e|o) |quanto (?:e|esta) )(?:o )?(?:seu ping|tempo de resposta do bot|ping do bot)$/,name:"bot_ping"},
-    {pattern:/^(?:mostr(?:e|a|ar)|exib(?:a|ir)|abr(?:a|e|ir)|envi(?:e|a|ar)) (?:o |seu |teu )?(?:menu principal|menu completo|catalogo de comandos|lista (?:de|dos) comandos(?: do bot)?)$/,name:"show_menu"},
+    {pattern:/^(?:mostr(?:e|a|ar|asse)|exib(?:a|ir|isse)|abr(?:a|e|ir|isse)|envi(?:e|a|ar|asse)) (?:o |a |seu |teu )?(?:menu principal|menu completo|catalogo de comandos|lista (?:de|dos) comandos(?: do bot)?)$/,name:"show_menu"},
     {pattern:/^(?:mostr(?:e|a|ar)|exib(?:a|ir)|envi(?:e|a|ar)) (?:as |suas )?(?:informacoes|detalhes) (?:do bot|sobre o bot)$/,name:"show_bot_info"},
     {pattern:/^(?:mostr(?:e|a|ar)|abr(?:a|e|ir)|exib(?:a|ir)) (?:o |seu )?menu (?:de inteligencia artificial|das funcoes de ia)$/,name:"show_ai_menu"},
     {pattern:/^(?:mostr(?:e|a|ar)|consult(?:e|a|ar)|verifi(?:que|ca|car)|chec(?:a|ar|que)) (?:o |a )?(?:uso de memoria|uso de cpu|consumo de ram|memoria ram)(?: do bot| do processo| do servidor)?$/,name:"query_hosting",args:{view:"resources"}},
