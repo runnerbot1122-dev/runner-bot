@@ -1,0 +1,72 @@
+name: Baileys Auth Compatibility
+on:
+  push:
+    branches: [feat/baileys-v7-migration]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  auth-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Test bidirectional file-store compatibility using synthetic state only
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          mkdir -p "$work/legacy" "$work/modern" "$work/home"
+          for pair in legacy:6.7.24 modern:7.2.1; do
+            dir="${pair%:*}"
+            version="${pair#*:}"
+            (cd "$work/$dir" && printf '{"name":"auth-compat-fixture","version":"1.0.0","private":true}\n' > package.json && npm install --registry=https://registry.npmjs.org --ignore-scripts --no-audit --no-fund --save-exact "@whiskeysockets/baileys@$version")
+          done
+          cd "$work"
+          cat > check.cjs <<'JS'
+          const assert=require("node:assert/strict");
+          const fs=require("node:fs/promises");
+          const path=require("node:path");
+          const {createRequire}=require("node:module");
+          const old=createRequire(path.resolve("legacy/package.json"))("@whiskeysockets/baileys");
+          const modern=createRequire(path.resolve("modern/package.json"))("@whiskeysockets/baileys");
+          const dir=path.resolve("synthetic-session");
+          (async()=>{
+            const initial=await old.useMultiFileAuthState(dir);
+            // SDK-generated throwaway state, never a linked account or socket.
+            assert.equal(initial.state.creds.registered,false);
+            const expected=Buffer.from(initial.state.creds.noiseKey.public);
+            initial.state.creds.accountSyncCounter=3;
+            await initial.saveCreds();
+            await initial.state.keys.set({"lid-mapping":{"fixture":"synthetic"},"device-list":{"fixture":["1","2"]},"session":{"fixture":Buffer.from([1,2,3])}});
+            const candidate=await modern.useMultiFileAuthState(dir);
+            assert.deepEqual(Buffer.from(candidate.state.creds.noiseKey.public),expected);
+            assert.equal(candidate.state.creds.accountSyncCounter,3);
+            assert.deepEqual((await candidate.state.keys.get("device-list",["fixture"])).fixture,["1","2"]);
+            assert.equal((await candidate.state.keys.get("lid-mapping",["fixture"])).fixture,"synthetic");
+            assert.deepEqual(Buffer.from((await candidate.state.keys.get("session",["fixture"])).fixture),Buffer.from([1,2,3]));
+            candidate.state.creds.accountSyncCounter=4;
+            await candidate.saveCreds();
+            await candidate.state.keys.set({"session":{"fixture":Buffer.from([4,5,6])},"message-secret":{"fixture":{secret:Buffer.alloc(32,7)}}});
+            const rollback=await old.useMultiFileAuthState(dir);
+            assert.equal(rollback.state.creds.accountSyncCounter,4);
+            assert.deepEqual(Buffer.from(rollback.state.creds.noiseKey.public),expected);
+            assert.deepEqual(Buffer.from((await rollback.state.keys.get("session",["fixture"])).fixture),Buffer.from([4,5,6]));
+            const reopened=await modern.useMultiFileAuthState(dir);
+            assert.equal(reopened.state.creds.accountSyncCounter,4);
+            assert.deepEqual(Buffer.from((await reopened.state.keys.get("message-secret",["fixture"])).fixture.secret),Buffer.alloc(32,7));
+            await reopened.state.keys.set({"session":{"fixture":null},"message-secret":{"fixture":null}});
+            assert.equal((await reopened.state.keys.get("session",["fixture"])).fixture,null);
+            assert.equal((await reopened.state.keys.get("message-secret",["fixture"])).fixture,null);
+            const files=await fs.readdir(dir);
+            assert.ok(!files.some(f=>f.startsWith("session-fixture.json")||f.startsWith("message-secret-fixture.json")));
+            console.log("AUTH_FIXTURE_COMPATIBILITY_OK: synthetic file store only; real linked session and Signal state migration not tested");
+          })().catch(e=>{console.error("AUTH_FIXTURE_FAILED",e.name,e.code||"assertion");process.exitCode=1});
+          JS
+          env -i PATH="$PATH" HOME="$work/home" node check.cjs
