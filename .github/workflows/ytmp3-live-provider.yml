@@ -1,0 +1,77 @@
+name: YTMP3 live provider acceptance
+on:
+  push:
+    branches: [test/ytmp3-live-provider]
+    paths: ['.github/workflows/ytmp3-live-provider.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-domain-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Prepare minimal isolated adapter image
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          mkdir -p "$work/src/utils" "$work/scripts"
+          cp src/utils/playYoutubeAudio.js "$work/src/utils/"
+          cp scripts/play-ytmp3.mjs "$work/scripts/"
+          python3 - "$work" <<'PY'
+          import json, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          original = json.loads(pathlib.Path('package-lock.json').read_text())
+          dep = original['packages']['node_modules/social-dl']
+          assert dep['version'] == '2.4.5'
+          assert dep['integrity'] == 'sha512-Wn0GLc91qQhrCMIFIKaX1lit31tqrX5FrmBKE3qGWvq55MkE3Jc27YQcQsBYoqY/RahGdqf80SIJYpt3yQA7+A=='
+          manifest = {'name':'ytmp3-probe','version':'1.0.0','private':True,'dependencies':{'social-dl':'2.4.5'}}
+          (root/'package.json').write_text(json.dumps(manifest))
+          (root/'package-lock.json').write_text(json.dumps({'name':'ytmp3-probe','version':'1.0.0','lockfileVersion':3,'requires':True,'packages':{'':{'name':'ytmp3-probe','version':'1.0.0','dependencies':manifest['dependencies']},'node_modules/social-dl':dep}}))
+          PY
+          cat > "$work/Dockerfile" <<'DOCKER'
+          FROM public.ecr.aws/docker/library/node:24-slim
+          WORKDIR /probe
+          RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+          COPY package*.json ./
+          RUN npm ci --ignore-scripts --no-audit --no-fund
+          COPY src/ ./src/
+          COPY scripts/ ./scripts/
+          USER 1000:1000
+          DOCKER
+          docker build --tag ytmp3-live-probe "$work"
+      - name: Execute the production adapter on one documented public-domain recording
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Public-domain U.S. Marine Band recording, already reviewed in the engine.
+          # https://commons.wikimedia.org/wiki/File:Marines_Hymn_(3_Verses).opus
+          # No secrets, credentials, cookies, alternate providers or retry on rejection.
+          # The container sees only the adapter and the exact npm package.
+          docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges=true \
+            --pids-limit 64 --memory 512m --cpus 1 --tmpfs /tmp:rw,nosuid,nodev,noexec,size=100m \
+            --env RUNNER_MEDIA_EXTERNAL_AUDIO_ENABLED=true \
+            --env RUNNER_MEDIA_AUTHORIZED_VIDEO_IDS=c9YaxlSHnPw \
+            ytmp3-live-probe node -e '
+              const assert=require("node:assert/strict");
+              const {downloadExternalAudio}=require("./src/utils/playYoutubeAudio");
+              const start=Date.now();
+              (async()=>{
+                const file=await downloadExternalAudio("https://www.youtube.com/watch?v=c9YaxlSHnPw");
+                assert.equal(file.format,"mp3");
+                assert.equal(file.mimetype,"audio/mpeg");
+                assert.ok(file.buffer.length>0&&file.buffer.length<=32*1024*1024);
+                console.log("LIVE_PROVIDER_OK bytes="+file.buffer.length+" elapsed_ms="+(Date.now()-start));
+              })().catch(e=>{
+                const code=["YTMP3_DOWNLOAD_FAILED","YTMP3_INVALID_AUDIO","EXTERNAL_NOT_AUTHORIZED"].includes(e.code)?e.code:"UNCLASSIFIED";
+                console.log("LIVE_PROVIDER_FAILED "+code+" elapsed_ms="+(Date.now()-start));
+                process.exitCode=1;
+              });'
+      - name: Remove isolated image
+        if: always()
+        run: docker image rm ytmp3-live-probe || true
