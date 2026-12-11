@@ -39,10 +39,10 @@ function prepareNativeTable(input,{baileys,variant="classic",chat,userJid}={}){
 // Deliberate private test only; authorization is checked by the command before
 // entering this adapter. Relay success is submission, not rendering proof.
 async function submitNativeTable(ctx,input,{variant,baileys=require("@whiskeysockets/baileys")}={}){
-    const {allowed}=require("./aiDeveloperInspector");
-    if(!allowed(ctx)||ctx.sender!==ctx.chat||typeof ctx.sock?.relayMessage!=="function")throw Error("forbidden");
+    const {authorizeNativeTable}=require("./aiNativeTableAuthorization");
+    if(!await authorizeNativeTable(ctx)||typeof ctx.sock?.relayMessage!=="function")throw Error("forbidden");
     const message=prepareNativeTable(input,{baileys,variant,chat:ctx.chat,userJid:ctx.sock.user?.id});
-    if(!allowed(ctx)||ctx.sender!==ctx.chat)throw Error("forbidden");
+    if(!await authorizeNativeTable(ctx))throw Error("forbidden");
     await ctx.sock.relayMessage(ctx.chat,message.message,{messageId:message.key.id});
     return {status:"submitted_unverified",variant};
 }
