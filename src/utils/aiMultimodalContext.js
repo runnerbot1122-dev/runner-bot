@@ -3,7 +3,7 @@
 // The trusted handler supplies the verified identity; the model cannot select a scope.
 const {scopeFor}=require("./aiMemory");
 const {allowedOwnerChat}=require("./aiOwnerChatAccess");
-const TTL=10*60*1000,MAX_SCOPES=250,MAX_TURNS=3,MAX_CONTEXT=4800;
+const TTL=10*60*1000,MAX_SCOPES=250,MAX_TURNS=3,MAX_CONTEXT=12000;
 const KINDS=new Set(["text","voice","image","audio","document","video"]);
 function eligible(ctx){
     return ctx?.naturalOwnerVerified===true&&!ctx.isCommand&&!ctx.isInternal&&allowedOwnerChat(ctx);
@@ -31,7 +31,7 @@ function createMultimodalContext({now=Date.now}={}){
     }
     function complete(task,kind,prompt,answer){
         if(!task||!KINDS.has(kind)||records.get(task.key)!==task.record||task.record.expires<=now())return false;
-        const text=bounded(answer,1000);
+        const text=bounded(answer,kind==="document"?4000:1000);
         if(!text)return false;
         const query=bounded(prompt,400);
         task.record.turns=[...task.record.turns,{kind,query,answer:text}].slice(-MAX_TURNS);
@@ -45,7 +45,16 @@ function createMultimodalContext({now=Date.now}={}){
 }
 function serializeHistory(history){
     if(!Array.isArray(history))return "";
-    return history.slice(-MAX_TURNS).map(t=>JSON.stringify({tipo:t.kind,pergunta:bounded(t.query,400),resposta:bounded(t.answer,1000)})).join("\n").slice(0,MAX_CONTEXT);
+    const lines=[];
+    let length=0;
+    for(const t of history.slice(-MAX_TURNS).reverse()){
+        if(!KINDS.has(t.kind))continue;
+        const line=JSON.stringify({tipo:t.kind,pergunta:bounded(t.query,400),resposta:bounded(t.answer,t.kind==="document"?4000:1000)});
+        if(length+line.length+(lines.length?1:0)>MAX_CONTEXT)continue;
+        length+=line.length+(lines.length?1:0);
+        lines.unshift(line);
+    }
+    return lines.join("\n");
 }
 const FOLLOWUP=/^(?:e\b|mas\b|ent[aã]o\b|continue\b|explique (?:mais|melhor)\b|detalhe\b)|\b(?:n[eo]ss[ae] (?:imagem|foto|v[ií]deo|[aá]udio|documento)|(?:nessa|nesta|naquela|nesse|neste|naquele) (?:imagem|foto|v[ií]deo|[aá]udio|documento|pdf)|sobre (?:isso|aquilo|a imagem|o v[ií]deo|o [aá]udio|o documento|o pdf)|(?:o|a) que (?:voc[eê]|vc) (?:disse|falou|respondeu)|(?:essa|esta|aquela) (?:imagem|foto|resposta)|(?:esse|este|aquele) (?:v[ií]deo|[aá]udio|documento|pdf))\b/iu;
 function isFollowup(task,text){
