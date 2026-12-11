@@ -4,6 +4,7 @@ const {getBotName}=require("./botNameStore");
 const {createOrchestrator}=require("./aiAgentOrchestrator");
 const {createNaturalDiagnostics}=require("./aiNaturalDiagnostics");
 const {selectWithGemini}=require("./aiToolSelection");
+const {resolveVerifiedIntent}=require("./aiSemanticRouter");
 function directCall(text,botName){
     let value=String(text||"").trim();
     const name=String(botName||"").trim();
@@ -76,7 +77,7 @@ function createAgent({registry,plan=geminiPlan,botName=getBotName,naturalDiagnos
         if(!declarations.length)return fallback();
         const sequence=await orchestrate(ctx,declarations);
         if(sequence)return sequence;
-        const direct=directCall(ctx.text,botName());
+        const direct=directCall(ctx.text,botName())||resolveVerifiedIntent(ctx,botName());
         let request=direct;
         if(!request){
             if(provider!=="gemini")return fallback();
