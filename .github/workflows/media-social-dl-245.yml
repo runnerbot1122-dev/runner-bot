@@ -88,7 +88,7 @@ jobs:
           docker run --rm --network none --read-only --cap-drop ALL \
             --security-opt no-new-privileges=true --pids-limit 64 --memory 512m --cpus 1 \
             --user 1000:1000 -v "$PWD/node_modules/social-dl:/review/node_modules/social-dl:ro" \
-            -w /review node:24-bookworm-slim \
+            -w /review public.ecr.aws/docker/library/node:24-bookworm-slim \
             node --input-type=module -e 'import assert from "node:assert/strict"; import { youtubeMp3Dl, youtubeMp3Save } from "social-dl/ytmp3"; assert.equal(typeof youtubeMp3Dl,"function"); assert.equal(typeof youtubeMp3Save,"function"); console.log("SOCIAL_DL_API_OK")'
       - name: Syntax and local media integration tests
         run: |
