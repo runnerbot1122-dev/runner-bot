@@ -1,15 +1,16 @@
 "use strict";
 const {randomUUID}=require("node:crypto");
 const {createClient}=require("./runnerMediaClient");
-const {downloadExternalAudio,isSaveTubeConfigured}=require("./playSaveTube");
+const {downloadExternalAudio,isSaveTubeConfigured,isAuthorizedExternal}=require("./playSaveTube");
 const TYPES={audio:"mp3",document:"mp3",video:"mp4"};
 const TOKEN=/^[a-f0-9]{32}$/;
-function createFlow({clientFactory=createClient,saveTubeEnabled=isSaveTubeConfigured(),downloadExternal=downloadExternalAudio,now=Date.now,ttlMs=300000,maxMenus=500,maxActive=1}={}){
+function createFlow({clientFactory=createClient,saveTubeEnabled=isSaveTubeConfigured(),downloadExternal=downloadExternalAudio,authorizeExternal=isAuthorizedExternal,now=Date.now,ttlMs=300000,maxMenus=500,maxActive=1}={}){
  const menus=new Map();let active=0;
  function same(ctx,m){return Boolean(ctx.chat&&ctx.sender&&ctx.sock&&ctx.chat===m.chat&&ctx.sender===m.sender&&ctx.sock===m.sock&&ctx.sessionId===m.sessionId);}
  function sweep(){for(const [k,m] of menus)if(m.expires<=now())menus.delete(k);}
  function reply(ctx,s){return ctx.replyNYX(s,"bot");}
  function message(e){
+   if(e?.code==="EXTERNAL_NOT_AUTHORIZED")return "❌ Mídia sem autorização atual de envio.";
    if(e?.code==="SAVETUBE_DOWNLOAD_FAILED")return "❌ O SaveTube não conseguiu entregar o áudio dessa faixa.";
    if(e?.code==="SAVETUBE_INVALID_AUDIO")return "❌ Não consegui validar o MP3 recebido do SaveTube.";
    if(e?.status===403||e?.status===404)return "❌ Mídia indisponível ou sem autorização atual.";
@@ -35,8 +36,8 @@ function createFlow({clientFactory=createClient,saveTubeEnabled=isSaveTubeConfig
            try{results=await client.resolveExternal(first.link);}
            catch(error){
              if(error.code==="UNMAPPED_VIDEO"){
-               if(saveTubeEnabled)results=[{title:first.title,artist:first.artist,externalLink:first.link,formats:["mp3"]}];
-               else unavailableMessage="O download externo pelo SaveTube está desativado neste bot.";
+               if(saveTubeEnabled&&authorizeExternal(first.link))results=[{title:first.title,artist:first.artist,externalLink:first.link,formats:["mp3"]}];
+               else unavailableMessage=saveTubeEnabled?"O arquivo não possui autorização de envio neste bot.":"O download externo pelo SaveTube está desativado neste bot.";
              }else if(error.status!==404)throw error;
            }
          }
@@ -65,6 +66,7 @@ function createFlow({clientFactory=createClient,saveTubeEnabled=isSaveTubeConfig
    menus.delete(token);active++;
    try{
      await reply(ctx,"⏳ Preparando a mídia...");
+     if(m.track.externalLink&&!authorizeExternal(m.track.externalLink))throw Object.assign(Error("External source not authorized"),{code:"EXTERNAL_NOT_AUTHORIZED"});
      const file=m.track.externalLink ? await downloadExternal(m.track.externalLink) : await clientFactory().convert(m.track.id,TYPES[type]);
      const name=m.track.title.replace(/[\\/:*?"<>|\r\n\x00-\x1f]/g,"_").slice(0,100)||"runner-media";
      const fileName=name+"."+file.format;
