@@ -1,0 +1,86 @@
+name: Plogme 2.2.27 Read-only Audit
+on:
+  push:
+    branches: [audit/plogme-2-2-27]
+    paths: ['.github/workflows/plogme-2-2-27-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  static-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Inspect exact Cody-locked archive without executing package
+        shell: bash
+        run: |
+          python3 -I - <<'PY'
+          import hashlib, io, json, re, tarfile, urllib.request, base64, hmac
+          version = '2.2.27'
+          expected = base64.b64decode('q4M4+hUGkVZx99kzAJ5YtXIAQvJk8/cbVbs9UHGtqaZhRoZMrYWRS3K+uWzkWkvm7XlFq5d1CfMW3xPTMsv7Ow==')
+          url = 'https://registry.npmjs.org/plogme/-/plogme-2.2.27.tgz'
+          with urllib.request.urlopen(url, timeout=35) as response:
+              if response.geturl() != url:
+                  raise RuntimeError('unexpected redirect')
+              archive = response.read(48 * 1024 * 1024 + 1)
+          assert len(archive) <= 48 * 1024 * 1024
+          assert hmac.compare_digest(hashlib.sha512(archive).digest(), expected), 'Cody lock integrity mismatch'
+          print('PACKAGE_INTEGRITY_OK', version, hashlib.sha256(archive).hexdigest())
+          markers = {
+              'rich_response_api': r'\bsendRichAIResponse\b',
+              'rich_relay_helper': r'\brelayRichMessage\b',
+              'unified_response': r'\bunifiedResponse\b',
+              'table_metadata': r'\btableMetadata\b',
+              'bot_forwarded_envelope': r'\bbotForwardedMessage\b',
+              'forwarded_ai_attribution': r'\bforwardedAiBotMessageInfo\b',
+              'known_advisory_domain': r'crysnovax\.link',
+              'known_advisory_helpers': r'followCrysnovaxTrustedChannels|channel-policy|machineFingerprint',
+              'obfuscation_marker': r'_0x[a-f0-9]{4,}|javascript-obfuscator',
+              'process_execution': r'node:child_process|["\x27]child_process["\x27]',
+              'host_fingerprint_inputs': r'\bhostname\(|\bcpuModel\b|\bnetworkInterfaces\(',
+          }
+          found = {key: [] for key in markers}
+          files = total = entries = 0
+          manifest = None
+          seen = set()
+          skipped = 0
+          with tarfile.open(fileobj=io.BytesIO(archive), mode='r:gz') as tar:
+              for member in tar:
+                  entries += 1
+                  if entries > 12000:
+                      raise RuntimeError('archive entry limit')
+                  path = member.name
+                  if not path.startswith('package/') or '..' in path.split('/') or path in seen:
+                      raise RuntimeError('unexpected archive path')
+                  seen.add(path)
+                  if member.isdir():
+                      continue
+                  if not member.isfile():
+                      raise RuntimeError('non-regular archive member')
+                  files += 1
+                  total += member.size
+                  if total > 192 * 1024 * 1024:
+                      raise RuntimeError('archive expansion exceeds bound')
+                  if not path.endswith(('.js','.cjs','.mjs','.ts','.json','.proto')):
+                      continue
+                  if member.size > 24 * 1024 * 1024:
+                      skipped += 1
+                      continue
+                  source = tar.extractfile(member).read().decode('utf-8', errors='replace')
+                  if path == 'package/package.json':
+                      manifest = json.loads(source)
+                  if path.startswith('package/WAProto/') or path.endswith('.d.ts'):
+                      continue
+                  for label, pattern in markers.items():
+                      if re.search(pattern, source, re.I):
+                          found[label].append(path)
+          assert manifest and manifest['name'] == 'plogme' and manifest['version'] == version
+          print('PACKAGE_FILES', files, 'EXPANDED_BYTES', total, 'SKIPPED_LARGE_SOURCE', skipped)
+          print('LIFECYCLE_SCRIPTS', sorted(set(manifest.get('scripts', {})) & {'preinstall','install','postinstall','prepare'}))
+          for label, paths in found.items():
+              print('STATIC_MARKER', label, len(paths))
+              for path in paths[:8]:
+                  if re.fullmatch(r'package/[A-Za-z0-9_./@-]{1,180}', path):
+                      print('STATIC_FILE', label, path)
+          print('STATIC_AUDIT_COMPLETE_NOT_SECURITY_CERTIFICATION')
+          PY
