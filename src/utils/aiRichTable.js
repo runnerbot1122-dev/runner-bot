@@ -1,6 +1,5 @@
 "use strict";
-// Native WhatsApp table pilot. The original message is readable text; only
-// that newly sent, bot-authored message can receive the rich edit.
+// Native table schema pilot, with safe readable delivery until transport is validated.
 const MAX_ROWS=36,MAX_COLS=5,MAX_BYTES=12000;
 function clean(value,max){
     if(typeof value==="number"&&Number.isFinite(value))value=String(value);
@@ -42,39 +41,14 @@ function textFallback(input){
     const t=validateTable(input);
     return t.title+"\n\n"+t.headers.join(" | ")+"\n"+t.rows.map(row=>row.join(" | ")).join("\n");
 }
-function ownKey(key,chat){
-    return key?.fromMe===true&&key.remoteJid===chat&&typeof key.id==="string"&&key.id.length>0&&key.id.length<=128;
-}
-async function sendRichTable(ctx,input,{baileys,log=code=>console.warn("[rich:table]",code)}={}){
-    const spec=validateTable(input),fallback=textFallback(spec);
+// A successful protobuf round trip is not proof of client support.
+// Until a reviewed transport is available, never replace readable text with
+// an unverified rich edit. Keep the schema builder for future transport tests.
+async function sendRichTable(ctx,input,{log=code=>console.warn("[rich:table]",code)}={}){
+    const spec=validateTable(input);
     if(typeof ctx?.chat!=="string"||typeof ctx.sock?.sendMessage!=="function")throw Error("table_runtime_unavailable");
-    const lib=baileys||require("@whiskeysockets/baileys");
-    const codec=lib.proto?.Message;
-    let content;
-    try{
-        content=verifyTable(buildTable(spec),spec,codec);
-        if(typeof lib.generateWAMessageFromContent!=="function"||typeof ctx.sock.relayMessage!=="function"||typeof ctx.sock.user?.id!=="string"||lib.proto.Message.ProtocolMessage.Type.MESSAGE_EDIT!==14)throw Error("table_runtime_unavailable");
-    }catch{
-        await ctx.sock.sendMessage(ctx.chat,{text:fallback},{quoted:ctx.message});
-        log("preflight_fallback");
-        return {format:"text"};
-    }
-    const initial=await ctx.sock.sendMessage(ctx.chat,{text:fallback},{quoted:ctx.message});
-    if(!ownKey(initial?.key,ctx.chat)){log("missing_own_message_key");return {format:"text"};}
-    try{
-        const key={remoteJid:ctx.chat,fromMe:true,id:initial.key.id,...(typeof initial.key.participant==="string"?{participant:initial.key.participant}:{})};
-        const edit={protocolMessage:{key,type:14,editedMessage:content,timestampMs:Date.now()}};
-        const generated=lib.generateWAMessageFromContent(ctx.chat,edit,{userJid:ctx.sock.user.id});
-        const decoded=codec.decode(codec.encode(codec.fromObject(generated.message)).finish());
-        const p=decoded.protocolMessage;
-        if(p?.type!==14||!ownKey(p.key,ctx.chat)||p.key.id!==key.id||!p.editedMessage||!ownKey(generated.key,ctx.chat)||generated.key.id===key.id)throw Error("table_edit_invalid");
-        verifyTable(p.editedMessage,spec,codec);
-        await ctx.sock.relayMessage(ctx.chat,generated.message,{messageId:generated.key.id,additionalAttributes:{edit:"1"}});
-        return {format:"native_edit_sent"};
-    }catch{
-        // Original readable text remains available, so do not send a duplicate.
-        log("rich_edit_unconfirmed");
-        return {format:"text"};
-    }
+    await ctx.sock.sendMessage(ctx.chat,{text:textFallback(spec)},{quoted:ctx.message});
+    log("native_transport_not_validated");
+    return {format:"text"};
 }
 module.exports={validateTable,buildTable,verifyTable,textFallback,sendRichTable};
