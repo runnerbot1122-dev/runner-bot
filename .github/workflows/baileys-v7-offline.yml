@@ -5,6 +5,8 @@ on:
     paths:
       - scripts/probe-baileys-v7-offline.mjs
       - scripts/audit-baileys-v7-imports.cjs
+      - src/utils/aiRichTable.js
+      - tests/ai-native-table-candidate.test.js
       - .github/workflows/baileys-v7-offline.yml
   workflow_dispatch:
 permissions:
@@ -73,5 +75,39 @@ jobs:
           # The inventory and fixture tests are independent gates; collect both outcomes.
           status=0
           env -i PATH="$PATH" HOME="$work/home" NODE_ENV=test node scripts/audit-baileys-v7-imports.cjs || status=1
-          env -i PATH="$PATH" HOME="$work/home" NODE_ENV=test node --test tests/ai-rich-menu.test.js tests/ai-rich-carousel.test.js tests/ai-rich-response.test.js tests/ai-interactive-context.test.js tests/ai-rich-table.test.js tests/ai-multimodal-context.test.js || status=1
+          env -i PATH="$PATH" HOME="$work/home" NODE_ENV=test node --test tests/ai-rich-menu.test.js tests/ai-rich-carousel.test.js tests/ai-rich-response.test.js tests/ai-interactive-context.test.js tests/ai-rich-table.test.js tests/ai-native-table-candidate.test.js tests/ai-multimodal-context.test.js || status=1
           exit "$status"
+  full-candidate-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Prepare media test tools
+        shell: bash
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+      - name: Resolve actual candidate dependency graph and run full offline suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          mkdir -p "$work/project" "$work/home"
+          git archive HEAD | tar -x -C "$work/project" --exclude=src/sessions --exclude=src/database/storage --exclude=.env
+          cd "$work/project"
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund --save-exact @whiskeysockets/baileys@7.2.1
+          npm ci --no-audit --no-fund
+          mkdir -p src/sessions src/database/storage
+          for file in groups.json scheduledTasks.json users.json; do
+            printf '{}\n' > "src/database/storage/$file"
+          done
+          env -i PATH="$PATH" HOME="$work/home" NODE_ENV=test node -e 'const fs=require("node:fs");const assert=require("node:assert/strict");assert.equal(JSON.parse(fs.readFileSync("package.json","utf8")).dependencies["@whiskeysockets/baileys"],"7.2.1");assert.equal(JSON.parse(fs.readFileSync("node_modules/@whiskeysockets/baileys/package.json","utf8")).version,"7.2.1");console.log("Candidate dependency graph installed")'
+          env -i PATH="$PATH" HOME="$work/home" NODE_ENV=test npm test
