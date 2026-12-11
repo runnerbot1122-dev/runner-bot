@@ -60,16 +60,30 @@ async function encodeOfflinePoll(args,{baileys,now=Date.now,timestampUnit}={}){
     if(matches.length!==1||matches[0].wire!==2)throw Error("invalid_wire");
     const nested=matches[0].data;
     if(fields(nested).some(f=>[9,10,11].includes(f.tag)))throw Error("extension_collision");
-    const extension=[];
-    if(Object.hasOwn(p,"endDate"))extension.push(scalar(9,timestampUnit==="seconds"?Math.floor(Date.parse(p.endDate)/1000):Date.parse(p.endDate)));
-    if(Object.hasOwn(p,"hideVoter"))extension.push(scalar(10,p.hideVoter?1:0));
-    if(Object.hasOwn(p,"canAddOption"))extension.push(scalar(11,p.canAddOption?1:0));
-    const extended=Buffer.concat([nested,...extension]);
-    const bytes=Buffer.concat(outer.map(f=>f===matches[0]?lengthField(tag,extended):f.raw));
+    const ext={};
+    if(Object.hasOwn(p,"endDate"))ext.endTime=timestampUnit==="seconds"?Math.floor(Date.parse(p.endDate)/1000):Date.parse(p.endDate);
+    if(Object.hasOwn(p,"hideVoter"))ext.hideParticipantName=p.hideVoter;
+    if(Object.hasOwn(p,"canAddOption"))ext.allowAddOption=p.canAddOption;
+    const version=require("./aiPollSdkVersion").sdkVersion(lib);
+    let bytes;
+    if(version==="7.2.1"){
+        // Modern official codec recognizes these fields; do not append them manually.
+        bytes=Buffer.from(codec.encode(codec.fromObject({...decoded,[key]:{...poll,...ext}})).finish());
+        const observed=inspectOfflineExtensions(bytes,tag);
+        const expected={...ext,...(Object.hasOwn(ext,"endTime")?{endTime:String(ext.endTime)}:{})};
+        if(JSON.stringify(observed)!==JSON.stringify(expected))throw Error("extension_not_preserved");
+    }else{
+        const extension=[];
+        if(Object.hasOwn(ext,"endTime"))extension.push(scalar(9,ext.endTime));
+        if(Object.hasOwn(ext,"hideParticipantName"))extension.push(scalar(10,ext.hideParticipantName?1:0));
+        if(Object.hasOwn(ext,"allowAddOption"))extension.push(scalar(11,ext.allowAddOption?1:0));
+        bytes=Buffer.concat(outer.map(f=>f===matches[0]?lengthField(tag,Buffer.concat([nested,...extension])):f.raw));
+    }
     if(bytes.length>MAX)throw Error("invalid_wire");
-    // Ensure the legacy decoder sees exactly the same known data.
-    const roundtrip=Buffer.from(codec.encode(codec.decode(bytes)).finish());
-    if(!roundtrip.equals(original))throw Error("base_poll_changed");
+    // Known fields must remain byte-identical in both SDKs after removing the extensions.
+    const reconstructed=codec.decode(bytes);
+    for(const k of ["endTime","hideParticipantName","allowAddOption"])delete reconstructed[key][k];
+    if(!Buffer.from(codec.encode(reconstructed).finish()).equals(original))throw Error("base_poll_changed");
     return {bytes,envelope:key,envelopeTag:tag,delivery:"disabled",timestampUnit:Object.hasOwn(p,"endDate")?timestampUnit:null};
 }
 function inspectOfflineExtensions(bytes,envelopeTag){
