@@ -24,7 +24,7 @@ function buildUnifiedTable(input,codec,{responseId=randomUUID()}={}){
 }
 function prepareNativeTable(input,{baileys,variant="classic",chat,userJid}={}){
     if(sdkVersion(baileys)!=="7.2.1")throw Error("native_table_codec_unavailable");
-    if(!["classic","unified"].includes(variant)||typeof chat!=="string"||!/^\d+@(?:s\.whatsapp\.net|lid)$/.test(chat)||typeof userJid!=="string"||!/^\d+(?::\d+)?@(?:s\.whatsapp\.net|lid)$/.test(userJid))throw Error("invalid_native_table_context");
+    if(!["classic","unified"].includes(variant)||typeof chat!=="string"||!(/^[0-9]+@(?:s\.whatsapp\.net|lid)$/.test(chat)||/^[0-9]+(?:-[0-9]+)?@g\.us$/.test(chat))||typeof userJid!=="string"||!/^\d+(?::\d+)?@(?:s\.whatsapp\.net|lid)$/.test(userJid))throw Error("invalid_native_table_context");
     const codec=baileys.proto.Message;
     const body=variant==="classic"?buildNativeTableCandidate(input,codec):buildUnifiedTable(input,codec);
     const msg=baileys.generateWAMessageFromContent(chat,body,{userJid});
@@ -36,13 +36,13 @@ function prepareNativeTable(input,{baileys,variant="classic",chat,userJid}={}){
     if(!after||JSON.stringify(codec.toObject({richResponseMessage:before}))!==JSON.stringify(codec.toObject({richResponseMessage:after})))throw Error("native_table_serialization_failed");
     return msg;
 }
-// Deliberate private test only; authorization is checked by the command before
+// Deliberate owner-triggered test; authorization is checked by the command before
 // entering this adapter. Relay success is submission, not rendering proof.
 async function submitNativeTable(ctx,input,{variant,baileys=require("@whiskeysockets/baileys")}={}){
     const {authorizeNativeTable}=require("./aiNativeTableAuthorization");
-    if(!await authorizeNativeTable(ctx)||typeof ctx.sock?.relayMessage!=="function")throw Error("forbidden");
+    if(!authorizeNativeTable(ctx)||typeof ctx.sock?.relayMessage!=="function")throw Error("forbidden");
     const message=prepareNativeTable(input,{baileys,variant,chat:ctx.chat,userJid:ctx.sock.user?.id});
-    if(!await authorizeNativeTable(ctx))throw Error("forbidden");
+    if(!authorizeNativeTable(ctx))throw Error("forbidden");
     await ctx.sock.relayMessage(ctx.chat,message.message,{messageId:message.key.id});
     return {status:"submitted_unverified",variant};
 }
