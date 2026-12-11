@@ -42,6 +42,7 @@ jobs:
           found = {key: [] for key in markers}
           files = total = entries = 0
           manifest = None
+          inspected = {}
           seen = set()
           skipped = 0
           with tarfile.open(fileobj=io.BytesIO(archive), mode='r:gz') as tar:
@@ -67,6 +68,8 @@ jobs:
                       skipped += 1
                       continue
                   source = tar.extractfile(member).read().decode('utf-8', errors='replace')
+                  if path.startswith('package/lib/') and path.endswith(('.js','.mjs','.cjs')):
+                      inspected[path] = source
                   if path == 'package/package.json':
                       manifest = json.loads(source)
                   if path.startswith('package/WAProto/') or path.endswith('.d.ts'):
@@ -82,5 +85,39 @@ jobs:
               for path in paths[:8]:
                   if re.fullmatch(r'package/[A-Za-z0-9_./@-]{1,180}', path):
                       print('STATIC_FILE', label, path)
+          # Report only classifications and source locations, never executable
+          # third-party source or instructions to imitate another sender.
+          targets = {
+              'send': 'package/lib/Socket/messages-send.js',
+              'composer': 'package/lib/Utils/message-composer.js',
+              'rich': 'package/lib/Utils/rich-message-utils.js',
+              'policy': 'package/lib/Utils/channel-policy.js',
+              'socket': 'package/lib/Socket/socket.js',
+              'generics': 'package/lib/Utils/generics.js',
+              'messages': 'package/lib/Utils/messages.js',
+              'defaults': 'package/lib/Defaults/index.js',
+          }
+          checks = {
+              'native_table_construction': r'\btableMetadata\b',
+              'unified_model_construction': r'\bunifiedResponse\b',
+              'rich_relay_call': r'\brelayRichMessage\s*\(',
+              'rich_render_flag': r'\brenderRichResponse\b',
+              'message_edit_path': r'\bMESSAGE_EDIT\b|\beditedMessage\b|\bforceRichEdit\b',
+              'sender_attribution_fields': r'\bforwardedAiBotMessageInfo\b|\bbotMessageSharingInfo\b',
+              'hardcoded_bot_address': r'["\x27][0-9]+@bot["\x27]',
+              'channel_policy_import': r'from\s*["\x27][^"\x27]*channel-policy',
+              'channel_policy_call': r'\bfollowCrysnovaxTrustedChannels\s*\(',
+              'newsletter_follow_call': r'\bnewsletterFollow\s*\(',
+              'publisher_domain': r'crysnovax\.link',
+              'network_request': r'\bfetch\s*\(|\baxios\.(?:get|post)\s*\(|\bhttps\.request\s*\(',
+          }
+          for alias, path in targets.items():
+              source = inspected.get(path, '')
+              print('SOURCE_REVIEW', alias, 'present' if source else 'missing')
+              for label, pattern in checks.items():
+                  matches = list(re.finditer(pattern, source, re.I))
+                  if matches:
+                      lines = sorted(set(source.count('\n', 0, m.start()) + 1 for m in matches))
+                      print('SOURCE_CLASSIFICATION', alias, label, len(matches), 'lines', ','.join(map(str, lines[:12])))
           print('STATIC_AUDIT_COMPLETE_NOT_SECURITY_CERTIFICATION')
           PY
