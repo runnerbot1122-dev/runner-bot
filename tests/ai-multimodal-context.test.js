@@ -38,3 +38,17 @@ test("follow-up uses descriptions as untrusted data and never passes tool argume
     assert.equal(result.text,"Azul.");
     assert.equal(await answerFollowup(task,"Qual a versão do servidor?",{ask:async()=>{throw Error("not expected");}}),null);
 });
+
+test("PDF summary retains facts beyond previous truncation and serializes whole records",()=>{
+    const store=createMultimodalContext(),owner=ctx();
+    for(let i=0;i<2;i++)store.complete(store.begin(owner),"document","Resuma",'"'.repeat(4000));
+    const summary="Contexto. "+ "x".repeat(2800)+" O prazo final é 23 de dezembro.";
+    store.complete(store.begin(owner),"document","Resuma",summary);
+    const history=store.begin(owner).history;
+    assert.equal(history[2].answer,summary);
+    const serialized=serializeHistory(history);
+    assert.ok(serialized.length<=12000);
+    const records=serialized.split("\n").map(JSON.parse);
+    assert.equal(records.at(-1).resposta,summary);
+    assert.equal(records.at(-1).tipo,"document");
+});
