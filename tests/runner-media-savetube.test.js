@@ -6,7 +6,7 @@ const {promisify} = require("node:util");
 const {mkdtemp, readFile, rm} = require("node:fs/promises");
 const {tmpdir} = require("node:os");
 const {join} = require("node:path");
-const {isSaveTubeConfigured, readExternalMp3} = require("../src/utils/playSaveTube");
+const {isSaveTubeConfigured, isAuthorizedExternal, readExternalMp3} = require("../src/utils/playSaveTube");
 const run = promisify(execFile);
 
 test("SaveTube needs a configured 16-byte key", () => {
@@ -29,4 +29,14 @@ test("an MP3 is delivered intact and the same audio inside MP4 is rejected", asy
   assert.deepEqual(result.buffer, await readFile(audio));
   await run("ffmpeg", ["-nostdin","-v","error","-i",audio,"-c:a","copy","-f","mp4",mislabeled]);
   await assert.rejects(readExternalMp3(mislabeled), {code:"SAVETUBE_INVALID_AUDIO"});
+});
+
+
+test("external source authorization requires exact configured video ID and canonical URL",()=>{
+  const id="abcdefghijk",link="https://www.youtube.com/watch?v="+id;
+  assert.equal(isAuthorizedExternal(link,id),true);
+  assert.equal(isAuthorizedExternal(link,""),false);
+  assert.equal(isAuthorizedExternal(link,"abcdefghijkl"),false);
+  assert.equal(isAuthorizedExternal(link+"&extra=1",id),false);
+  assert.equal(isAuthorizedExternal("https://example.org/watch?v="+id,id),false);
 });
