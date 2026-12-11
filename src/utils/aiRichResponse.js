@@ -50,7 +50,8 @@ function createRichResponse({ask=messages=>require("./aiProviders").ask("gemini"
                 await ctx.sock.sendMessage(ctx.chat,{text:"Não consegui estruturar essa resposta agora. Você pode pedir uma explicação em texto ou tentar novamente."},{quoted:ctx.message});return true;
             }
             if(plan.format==="text"){await ctx.sock.sendMessage(ctx.chat,{text:plan.text},{quoted:ctx.message});return true;}
-            return await deliver(ctx,plan);
+            await deliver(ctx,plan);
+            return true;
         }finally{active--;}
     };
 }
