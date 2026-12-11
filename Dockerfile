@@ -1,5 +1,6 @@
 # Usa uma imagem do Node.js
-FROM node:24-slim
+# Docker Official Image via verified public ECR distribution.
+FROM public.ecr.aws/docker/library/node:24-slim
 
 # Instala o FFmpeg, Python e o yt-dlp
 # O yt-dlp precisa do Python, e o FFmpeg é essencial para converter áudio e vídeo
