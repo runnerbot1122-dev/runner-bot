@@ -4,6 +4,7 @@ on:
     branches: [feat/ai-terminal-v2]
     paths:
       - scripts/probe-baileys-v7-offline.mjs
+      - scripts/audit-baileys-v7-imports.cjs
       - .github/workflows/baileys-v7-offline.yml
   workflow_dispatch:
 permissions:
@@ -34,3 +35,43 @@ jobs:
           printf '{"name":"offline-sdk-probe","version":"1.0.0","private":true,"type":"module"}\n' > package.json
           npm install --registry=https://registry.npmjs.org --ignore-scripts --no-audit --no-fund --save-exact @whiskeysockets/baileys@7.2.1
           env -i PATH="$PATH" HOME="$work" node probe.mjs
+  adapter-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['20', '24']
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Test existing adapters with candidate in disposable project copy
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          mkdir -p "$work/project" "$work/sdk" "$work/home"
+          git archive HEAD | tar -x -C "$work/project" --exclude=src/sessions --exclude=src/database/storage --exclude=.env
+          cd "$work/project"
+          npm ci --no-audit --no-fund
+          mkdir -p src/sessions src/database/storage
+          for file in groups.json scheduledTasks.json users.json; do
+            printf '{}\n' > "src/database/storage/$file"
+          done
+          cd "$work/sdk"
+          printf '{"name":"offline-sdk-regression","version":"1.0.0","private":true}\n' > package.json
+          npm install --registry=https://registry.npmjs.org --ignore-scripts --no-audit --no-fund --save-exact @whiskeysockets/baileys@7.2.1
+          cd "$work/project"
+          mv node_modules/@whiskeysockets/baileys "$work/legacy-sdk"
+          ln -s "$work/sdk/node_modules/@whiskeysockets/baileys" node_modules/@whiskeysockets/baileys
+          env -i PATH="$PATH" HOME="$work/home" NODE_ENV=test node -e 'const fs=require("node:fs"); const p=JSON.parse(fs.readFileSync("node_modules/@whiskeysockets/baileys/package.json","utf8")); if(p.version!=="7.2.1")process.exit(1); console.log("Candidate CommonJS import:",typeof require("@whiskeysockets/baileys").makeWASocket)'
+          # The inventory and fixture tests are independent gates; collect both outcomes.
+          status=0
+          env -i PATH="$PATH" HOME="$work/home" NODE_ENV=test node scripts/audit-baileys-v7-imports.cjs || status=1
+          env -i PATH="$PATH" HOME="$work/home" NODE_ENV=test node --test tests/ai-rich-menu.test.js tests/ai-rich-carousel.test.js tests/ai-rich-response.test.js tests/ai-interactive-context.test.js tests/ai-rich-table.test.js tests/ai-multimodal-context.test.js || status=1
+          exit "$status"
