@@ -1,7 +1,7 @@
 name: AI Terminal V2
 on:
   push:
-    branches: [feat/ai-terminal-v2]
+    branches: [feat/ai-terminal-v2, feat/baileys-v7-migration]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -46,7 +46,13 @@ jobs:
           curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 50331648 \
             https://registry.npmjs.org/plogme/-/plogme-2.2.21.tgz --output "$work/plogme.tgz"
           python3 scripts/export-plogme-schema.py "$work/plogme.tgz" "$work/schema.proto"
-          AI_PLOGME_SCHEMA="$work/schema.proto" node --test tests/ai-poll-plogme-schema.test.js
+          # Legacy monkey-patch experiments remain on the 6.7.24 branch.
+          # Native v7 uses the same independently decoded 81 wire combinations.
+          if [ "$(node -p 'require("./node_modules/@whiskeysockets/baileys/package.json").version')" = "7.2.1" ]; then
+            AI_PLOGME_SCHEMA="$work/schema.proto" node --test --test-name-pattern='independent decoder using exact pinned Plogme schema recognizes all extension combinations' tests/ai-poll-plogme-schema.test.js
+          else
+            AI_PLOGME_SCHEMA="$work/schema.proto" node --test tests/ai-poll-plogme-schema.test.js
+          fi
       - name: Compare native table schemas offline
         shell: bash
         run: |
@@ -73,7 +79,7 @@ jobs:
           AI_DEV_CONTAINER_RUNNER: '1'
         run: node --test --test-concurrency=1 tests/ai-test-runner.test.js tests/ai-developer-console.test.js tests/ai-python-runtime.test.js tests/ai-project-test-runner.test.js tests/ai-project-terminal.test.js tests/ai-worker-transport.test.js tests/ai-command-functional.test.js tests/ai-developer-integration.test.js
   dependency-provisioning:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feat/ai-terminal-v2'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/feat/ai-terminal-v2' || github.ref == 'refs/heads/feat/baileys-v7-migration')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
