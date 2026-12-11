@@ -22,6 +22,9 @@ function createDevelopmentPollStore({offline=false,baileys,sessionId,chat,allowL
     function prune(){const t=now();for(const [id,r] of records)if(r.expiresAt<=t)records.delete(id);}
     function validateBytes(bytes){
         if(!Buffer.isBuffer(bytes)||!bytes.length||bytes.length>65536)throw Error("invalid_message");
+        // A native codec retains these fields even after the scoped adapter is restored.
+        // Do not let that bypass the lifetime of an explicitly authorized test store.
+        if(!require("./aiPollCodecCandidate").isCandidateCodecActive(baileys))throw Error("extension_lost");
         const m=codec.decode(bytes);
         const keys=Object.keys(m).filter(k=>/^pollCreationMessage(?:V\d+)?$/.test(k)&&m[k]);
         if(keys.length!==1||!["pollCreationMessage","pollCreationMessageV3"].includes(keys[0]))throw Error("invalid_message");
