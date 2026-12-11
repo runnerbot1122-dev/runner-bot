@@ -89,15 +89,17 @@ jobs:
             --security-opt no-new-privileges=true --pids-limit 64 --memory 512m --cpus 1 \
             --user 1000:1000 -v "$PWD/node_modules/social-dl:/review/node_modules/social-dl:ro" \
             -w /review node:24-bookworm-slim \
-            node --input-type=module -e 'import assert from "node:assert/strict"; import { savetubeSave } from "social-dl/savetube"; assert.equal(typeof savetubeSave,"function"); console.log("SOCIAL_DL_API_OK")'
+            node --input-type=module -e 'import assert from "node:assert/strict"; import { youtubeMp3Dl, youtubeMp3Save } from "social-dl/ytmp3"; assert.equal(typeof youtubeMp3Dl,"function"); assert.equal(typeof youtubeMp3Save,"function"); console.log("SOCIAL_DL_API_OK")'
       - name: Syntax and local media integration tests
         run: |
           node --check src/commands/member/play.js
           node --check src/utils/runnerMediaFlow.js
           node --check src/utils/playSaveTube.js
           node --check scripts/play-savetube.mjs
+          node --check scripts/play-ytmp3.mjs
+          node --check src/utils/playYoutubeAudio.js
           if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends ffmpeg
           fi
-          node --test tests/runner-media.test.js tests/runner-media-savetube.test.js tests/runner-media-cover.test.js
+          node --test tests/runner-media.test.js tests/runner-media-savetube.test.js tests/runner-media-cover.test.js tests/runner-media-ytmp3.test.js
