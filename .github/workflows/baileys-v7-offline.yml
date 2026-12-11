@@ -1,0 +1,36 @@
+name: Baileys V7 Offline Compatibility
+on:
+  push:
+    branches: [feat/ai-terminal-v2]
+    paths:
+      - scripts/probe-baileys-v7-offline.mjs
+      - .github/workflows/baileys-v7-offline.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-sdk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['20', '24']
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Install exact official SDK in disposable directory and test without session
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          cp scripts/probe-baileys-v7-offline.mjs "$work/probe.mjs"
+          cd "$work"
+          printf '{"name":"offline-sdk-probe","version":"1.0.0","private":true,"type":"module"}\n' > package.json
+          npm install --registry=https://registry.npmjs.org --ignore-scripts --no-audit --no-fund --save-exact @whiskeysockets/baileys@7.2.1
+          env -i PATH="$PATH" HOME="$work" node probe.mjs
