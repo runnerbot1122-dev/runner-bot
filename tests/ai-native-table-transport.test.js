@@ -23,9 +23,11 @@ test("unified native table preserves layout and literal values through actual SD
     assert.equal(model.sections[1].view_model.primitive.__typename,"GenATableUXPrimitive");
     assert.ok(!rich.contextInfo?.forwardedAiBotMessageInfo);
 });
-test("only authenticated private owner can submit one native relay, no edit or fallback",async()=>{
+test("only authenticated private owner can submit one native relay, no edit or fallback",async(t)=>{
+    const config=require("../src/config/config");
+    const saved=config.owners;config.owners=[chat];t.after(()=>{config.owners=saved;});
     const calls=[];
-    const ctx={isOwner:true,isGroup:false,chat,sender:chat,message:{key:{remoteJid:chat,fromMe:false}},sock:{user:{id:userJid},relayMessage:async(...args)=>calls.push(args)}};
+    const ctx={isOwner:true,isGroup:false,chat,sender:chat,message:{key:{remoteJid:chat,fromMe:false,id:"fixture"}},sock:{user:{id:userJid},relayMessage:async(...args)=>calls.push(args)}};
     for(const bad of [{...ctx,isOwner:false},{...ctx,isGroup:true},{...ctx,sender:userJid},{...ctx,message:{key:{remoteJid:chat,fromMe:true}}}]){
         await assert.rejects(submitNativeTable(bad,input,{variant:"classic",baileys:sdk}),/forbidden/);
     }
@@ -35,6 +37,14 @@ test("only authenticated private owner can submit one native relay, no edit or f
     assert.equal(calls[0][0],chat);
     assert.deepEqual(Object.keys(calls[0][2]),["messageId"]);
     assert.ok(calls[0][1].botForwardedMessage);
+    const lid="20000000000@lid";
+    const mapped={...ctx,chat:lid,message:{key:{remoteJid:lid,fromMe:false,id:"fixture-lid"}},sock:{...ctx.sock,signalRepository:{lidMapping:{getPNForLID:async()=>chat,getLIDForPN:async(pn,options)=>{assert.equal(pn,chat);assert.equal(options.useUSync,false);return lid;}}}}};
+    await submitNativeTable(mapped,input,{variant:"classic",baileys:sdk});
+    assert.equal(calls.length,2);assert.equal(calls[1][0],lid);
+    for(const mapping of [undefined,{getPNForLID:async()=>userJid,getLIDForPN:async()=>lid},{getPNForLID:async()=>chat,getLIDForPN:async()=>"20000000001@lid"}]){
+        await assert.rejects(submitNativeTable({...mapped,sock:{...mapped.sock,signalRepository:{lidMapping:mapping}}},input,{variant:"unified",baileys:sdk}),/forbidden/);
+    }
+    assert.equal(calls.length,2);
 });
 test("invalid inputs and unsupported context fail closed before relay",()=>{
     for(const variant of ["other","image"])assert.throws(()=>prepareNativeTable(input,{baileys:sdk,chat,userJid,variant}),/invalid_native_table_context/);
