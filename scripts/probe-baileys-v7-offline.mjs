@@ -36,3 +36,39 @@ const required=["makeWASocket","useMultiFileAuthState","generateWAMessageFromCon
 const exports=Object.fromEntries(required.map(name=>[name,typeof sdk[name]]));
 console.log(JSON.stringify({version:manifest.version,tableRoundTrip:true,messageGeneration:true,preEncryptionSerialization:true,exports,liveConnection:false},null,2));
 assert.ok(required.every(name=>typeof sdk[name]==="function"),"SDK export compatibility requires review");
+
+// Characterize the official poll codec without the legacy extension patch.
+// The timestamp is a synthetic wire value; client-side expiry semantics are not inferred.
+let pollCases=0;
+for(const selectableCount of [0,1,2]){
+    const generated=await sdk.generateWAMessageContent({poll:{name:"Offline poll",values:["A","B"],selectableCount}},{});
+    const keys=Object.keys(generated).filter(k=>/^pollCreationMessage(?:V\d+)?$/.test(k)&&generated[k]);
+    assert.equal(keys.length,1);
+    const key=keys[0],base=roundTrip(generated),poll=base[key];
+    assert.equal(poll.name,"Offline poll");
+    assert.equal(poll.selectableOptionsCount,selectableCount);
+    assert.deepEqual(poll.options.map(o=>o.optionName),["A","B"]);
+    const before=Buffer.from(codec.encode(base).finish());
+    for(const endTime of [undefined,1893456000000]){
+        for(const hideParticipantName of [undefined,true,false]){
+            for(const allowAddOption of [undefined,true,false]){
+                const ext={...(endTime===undefined?{}:{endTime}),...(hideParticipantName===undefined?{}:{hideParticipantName}),...(allowAddOption===undefined?{}:{allowAddOption})};
+                const result=roundTrip({...base,[key]:{...poll,...ext}});
+                const p=result[key];
+                for(const field of ["endTime","hideParticipantName","allowAddOption"]){
+                    assert.equal(Object.hasOwn(p,field),Object.hasOwn(ext,field),field);
+                    if(Object.hasOwn(ext,field))assert.equal(field==="endTime"?String(p[field]):p[field],field==="endTime"?String(ext[field]):ext[field]);
+                }
+                assert.equal(p.name,poll.name);
+                assert.equal(p.selectableOptionsCount,selectableCount);
+                assert.deepEqual(p.options.map(o=>o.optionName),["A","B"]);
+                const ordinary=codec.toObject(result);
+                for(const field of Object.keys(ext))delete ordinary[key][field];
+                assert.ok(Buffer.from(codec.encode(codec.fromObject(ordinary)).finish()).equals(before));
+                pollCases++;
+            }
+        }
+    }
+}
+assert.equal(pollCases,54);
+console.log(JSON.stringify({officialPollCodecCases:pollCases,legacyPatchApplied:false,liveConnection:false}));
