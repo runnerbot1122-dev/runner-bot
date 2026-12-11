@@ -68,8 +68,11 @@ jobs:
         run: node --test tests/ai-project-workspace.test.js
       - name: Provision development container image
         run: |
-          docker pull node:20-bookworm-slim
-          docker pull python:3.12-slim-bookworm
+          # Preserve the local names used by the isolated test fixtures.
+          docker pull public.ecr.aws/docker/library/node:20-bookworm-slim
+          docker tag public.ecr.aws/docker/library/node:20-bookworm-slim node:20-bookworm-slim
+          docker pull public.ecr.aws/docker/library/python:3.12-slim-bookworm
+          docker tag public.ecr.aws/docker/library/python:3.12-slim-bookworm python:3.12-slim-bookworm
       - name: Worker infrastructure preflight
         env:
           AI_DEV_CONTAINER_RUNNER: '1'
