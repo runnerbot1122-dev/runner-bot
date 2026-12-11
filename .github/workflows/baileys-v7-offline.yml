@@ -81,7 +81,7 @@ jobs:
           exit "$status"
   full-candidate-regression:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
         with:
@@ -118,3 +118,25 @@ jobs:
           done
           env -i PATH="$PATH" HOME="$work/home" NODE_ENV=test node -e 'const fs=require("node:fs");const assert=require("node:assert/strict");assert.equal(JSON.parse(fs.readFileSync("package.json","utf8")).dependencies["@whiskeysockets/baileys"],"7.2.1");assert.equal(JSON.parse(fs.readFileSync("node_modules/@whiskeysockets/baileys/package.json","utf8")).version,"7.2.1");console.log("Candidate dependency graph installed")'
           env -i PATH="$PATH" HOME="$work/home" NODE_ENV=test npm test
+          # Save only the two reviewed manifests, never the project or session.
+          output="$RUNNER_TEMP/baileys-v7-migration"
+          mkdir -p "$output"
+          cp package.json package-lock.json "$output/"
+          (cd "$output" && sha256sum package.json package-lock.json > SHA256SUMS)
+          # Build from a clean archive with the exact tested dependency lock.
+          mkdir "$work/image"
+          git archive HEAD | tar -x -C "$work/image" --exclude=src/sessions --exclude=src/database/storage --exclude=.env
+          docker build --tag "runner-v7-candidate:$GITHUB_SHA" "$work/image"
+          args=(--rm --network none --cap-drop ALL --security-opt no-new-privileges=true --pids-limit 128 --memory 768m --cpus 2)
+          docker run "${args[@]}" "runner-v7-candidate:$GITHUB_SHA" node -e 'const assert=require("node:assert/strict");assert.equal(require("./node_modules/@whiskeysockets/baileys/package.json").version,"7.2.1");require("canvas").createCanvas(2,2);require("sharp");assert.equal(typeof require("@whiskeysockets/baileys").makeWASocket,"function");console.log("CANDIDATE_IMAGE_IMPORTS_OK")'
+          docker run "${args[@]}" "runner-v7-candidate:$GITHUB_SHA" node --test tests/ai-native-table-candidate.test.js tests/ai-rich-table.test.js
+      - name: Export tested dependency manifests
+        uses: actions/upload-artifact@v4
+        with:
+          name: baileys-v7-tested-lock
+          path: ${{ runner.temp }}/baileys-v7-migration/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Remove candidate test image
+        if: always()
+        run: docker image rm "runner-v7-candidate:$GITHUB_SHA" || true
