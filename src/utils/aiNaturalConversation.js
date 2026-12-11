@@ -96,6 +96,8 @@ async function answerWithPresence(ctx,provider){
             return;
         }
         if(await naturalDeveloper(ctx))return;
+        // Informational choices use a single isolated model call, never the developer agent.
+        if(await require("./aiRichResponse").richResponse(ctx))return;
         const result=await askConversation({...ctx,provider,text:String(ctx.text).trim().slice(0,4000),fallback:["openrouter","nvidia"],agentContext:ctx});
         if(result.toolDelivered)return;
         // Natural messages retain ordinary typography and quote the actual user.
