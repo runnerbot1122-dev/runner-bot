@@ -86,3 +86,18 @@ test("voice uses scoped media descriptions and remembers its delivered answer wi
     assert.equal(sent.length,1);
     assert.ok(history.every(t=>Object.values(t).every(v=>typeof v==="string")));
 });
+
+test("PDF to voice preserves facts from the end of a long delivered summary",async()=>{
+    const {createMultimodalContext}=require("../src/utils/aiMultimodalContext");
+    const store=createMultimodalContext(),c=context(),sent=[];
+    store.complete(store.begin(c),"document","Resuma o PDF","x".repeat(3000)+" Prazo: 23 de dezembro.");
+    c.sock.sendMessage=async(...args)=>sent.push(args);
+    const audio=fixture();
+    const run=createVoiceConversation({contextStore:store,getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),ttsEnabled:()=>true,download:async()=>Readable.from([audio]),ask:async(prompt,bytes,options)=>{
+        assert.match(options.history,/Prazo: 23 de dezembro/);
+        assert.match(options.history,/"tipo":"document"/);
+        return {text:"O prazo é 23 de dezembro."};
+    },synthesize:async text=>{assert.equal(text,"O prazo é 23 de dezembro.");return audio;}});
+    assert.equal(await run(c),true);
+    assert.deepEqual(sent,[[chat,{audio,mimetype:"audio/ogg; codecs=opus",ptt:true},{quoted:c.message}]]);
+});
