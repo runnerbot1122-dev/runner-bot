@@ -25,7 +25,7 @@ function parseAction(id){
     const m=/^rich_menu\|([a-f0-9]{32})\|([a-z]+)$/.exec(id);
     return m&&(Object.hasOwn(OPTIONS,m[2])||m[2]==="back"||m[2]==="close"||/^option[a-e]$/.test(m[2]))?{token:m[1],action:m[2]}:null;
 }
-function createRichMenu({now=Date.now,sendMenu=sendDraftMenu,sendCarousel=require("./aiRichCarousel").sendRichCarousel,getSettings=ctx=>settings.get(ctx)}={}){
+function createRichMenu({now=Date.now,sendMenu=sendDraftMenu,sendCarousel=require("./aiRichCarousel").sendRichCarousel,getSettings=ctx=>settings.get(ctx),contextStore=require("./aiMultimodalContext").context}={}){
     const pending=new Map();
     function eligible(ctx){return ctx?.naturalOwnerVerified===true&&allowedOwnerChat(ctx)&&getSettings(ctx)?.mode!=="off";}
     function prune(){for(const [key,value] of pending)if(value.expires<=now())pending.delete(key);}
@@ -35,7 +35,10 @@ function createRichMenu({now=Date.now,sendMenu=sendDraftMenu,sendCarousel=requir
         for(const [key,value] of pending)if(value.scope===scope)pending.delete(key);
         if(pending.size>=MAX_PENDING)pending.delete(pending.keys().next().value);
         const token=randomBytes(16).toString("hex");
-        const record={scope,kind,answers,expires:now()+TTL,actions:new Set((input.rows||input.buttons||input.cards.map(c=>c.button)).map(item=>item.id))};
+        const offered=input.rows||input.buttons||input.cards.map(c=>c.button);
+        const labels=new Map(offered.map(item=>[item.id,kind==="carousel"?OPTIONS[item.id]?.label:item.label]));
+        const topic=typeof ctx.text==="string"?ctx.text.trim().slice(0,240):"";
+        const record={scope,kind,answers,labels,topic,expires:now()+TTL,actions:new Set(offered.map(item=>item.id))};
         pending.set(token,record);
         try{await (kind==="carousel"?sendCarousel:sendMenu)({...ctx,command:"richhelp"},input,{richToken:token});}
         catch{
@@ -68,6 +71,10 @@ function createRichMenu({now=Date.now,sendMenu=sendDraftMenu,sendCarousel=requir
         // Native adapter text limits are enforced independently of the planner.
         return present(ctx,menu,"generated",fallbackText(plan),answers);
     }
+    function clear(ctx){
+        const scope=scopeFor(ctx).key;
+        for(const [token,record] of pending)if(record.scope===scope)pending.delete(token);
+    }
     async function select(ctx,id){
         if(!eligible(ctx))return false;
         prune();
@@ -81,17 +88,21 @@ function createRichMenu({now=Date.now,sendMenu=sendDraftMenu,sendCarousel=requir
             await ctx.sock.sendMessage(ctx.chat,{text:"Interação encerrada. Você pode continuar conversando normalmente."},{quoted:ctx.message});
             return true;
         }
-        if(record.kind==="generated"){
-            const answer=record.answers?.get(parsed.action);
-            if(typeof answer!=="string")return false;
+        const answer=record.kind==="generated"?record.answers?.get(parsed.action):OPTIONS[parsed.action]?.answer;
+        const label=record.labels.get(parsed.action);
+        if(typeof answer!=="string"||typeof label!=="string")return false;
+        // Only an authenticated, offered, unexpired and consumed callback can
+        // create this read-only history entry. Never store the action token.
+        const task=contextStore.begin({...ctx,isInternal:false,isCommand:false});
+        const prompt="Assunto: "+(record.topic||"Recursos da IA")+" | Opção selecionada: "+label;
+        if(record.kind==="quick"||record.kind==="carousel"){
+            await present(ctx,{text:answer,buttons:NAV},"navigation",answer);
+        }else{
             await ctx.sock.sendMessage(ctx.chat,{text:answer},{quoted:ctx.message});
-            return true;
         }
-        const answer=OPTIONS[parsed.action].answer;
-        if(record.kind==="quick"||record.kind==="carousel")return present(ctx,{text:answer,buttons:NAV},"navigation",answer);
-        await ctx.sock.sendMessage(ctx.chat,{text:answer},{quoted:ctx.message});
+        contextStore.complete(task,"selection",prompt,answer);
         return true;
     }
-    return {open,select,presentPlan};
+    return {open,select,presentPlan,clear};
 }
 module.exports={recognizes,recognizesQuick,recognizesCarousel,parseAction,createRichMenu,richMenu:createRichMenu(),MENU,QUICK,CAROUSEL,TTL};
