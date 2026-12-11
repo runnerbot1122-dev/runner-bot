@@ -69,8 +69,8 @@ const uptime =
 const nativeVariant = ctx.args?.length === 2 && String(ctx.args[0]).toLowerCase() === "tabela" ? ({nativa:"classic",unificada:"unified"})[String(ctx.args[1]).toLowerCase()] : undefined;
 if (nativeVariant === "classic" || nativeVariant === "unified" || (ctx.args?.length === 1 && String(ctx.args[0]).toLowerCase() === "tabela")) {
     const {authorizeNativeTable}=require("../../utils/aiNativeTableAuthorization");
-    if (!await authorizeNativeTable(ctx)) {
-        await ctx.reply("O modo tabela está disponível no privado do dono.");
+    if (!authorizeNativeTable(ctx)) {
+        await ctx.reply("O modo tabela é exclusivo do dono.");
         return;
     }
     const {settings}=require("../../utils/aiChatbot");
