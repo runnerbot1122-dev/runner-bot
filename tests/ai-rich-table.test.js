@@ -36,29 +36,14 @@ test("table validation rejects unsupported data, excess rows, dimensions and pay
     ])assert.throws(()=>validateTable(input));
     assert.match(textFallback(table),/Usuários \| 0/);
 });
-test("native edit targets only the freshly sent own message and survives the real codec",async()=>{
+test("unvalidated native transport preserves readable table and never sends rich edits",async()=>{
     const f=fixture();
-    assert.deepEqual(await sendRichTable(f.ctx,table,f.options),{format:"native_edit_sent"});
+    assert.deepEqual(await sendRichTable(f.ctx,table,f.options),{format:"text"});
     assert.equal(f.sent.length,1);
-    assert.equal(f.relayed.length,1);
-    const [destination,message,options]=f.relayed[0];
-    assert.equal(destination,chat);
-    assert.equal(options.additionalAttributes.edit,"1");
-    assert.notEqual(options.messageId,"own-initial");
-    const p=message.protocolMessage;
-    assert.equal(p.type,14);assert.equal(p.key.id,"own-initial");assert.equal(p.key.fromMe,true);assert.equal(p.key.remoteJid,chat);
-    assert.ok(p.editedMessage.richResponseMessage);
-    verifyTable(p.editedMessage,table,proto.Message);
-});
-test("missing own key, invalid codec and uncertain relay retain readable fallback without duplicate send",async()=>{
-    for(const scenario of ["foreign","codec","relay"]){
-        const f=fixture();
-        if(scenario==="foreign")f.ctx.sock.sendMessage=async(...args)=>{f.sent.push(args);return {key:{id:"foreign",remoteJid:chat,fromMe:false}};};
-        if(scenario==="codec")f.options.baileys={proto:{Message:{}},generateWAMessageFromContent};
-        if(scenario==="relay")f.ctx.sock.relayMessage=async(...args)=>{f.relayed.push(args);throw Error("fixture secret");};
-        assert.deepEqual(await sendRichTable(f.ctx,table,f.options),{format:"text"});
-        assert.equal(f.sent.length,1);assert.match(f.sent[0][1].text,/Configuração \| Valor/);
-        assert.equal(f.relayed.length,scenario==="relay"?1:0);
-        assert.ok(!JSON.stringify(f.logs).includes("fixture secret"));
-    }
+    assert.equal(f.sent[0][0],chat);
+    assert.match(f.sent[0][1].text,/Configuração \\| Valor/);
+    assert.match(f.sent[0][1].text,/Usuários \\| 0/);
+    assert.deepEqual(f.sent[0][2],{quoted:f.ctx.message});
+    assert.equal(f.relayed.length,0);
+    assert.deepEqual(f.logs,["native_transport_not_validated"]);
 });
