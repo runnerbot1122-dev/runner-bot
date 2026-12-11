@@ -37,6 +37,23 @@ function verifyTable(content,input,codec){
     }
     return decoded;
 }
+// Candidate format for offline testing against the official v7 schema.
+// No session, no relay, no editing, no feature enablement.
+function buildNativeTableCandidate(input,codec){
+    const t=validateTable(input);
+    const content={botForwardedMessage:{message:{richResponseMessage:{messageType:1,submessages:[
+        {messageType:4,tableMetadata:{title:t.title,rows:[{items:t.headers,isHeading:true},...t.rows.map(items=>({items,isHeading:false}))]}}
+    ]}}}};
+    const decoded=codec.decode(codec.encode(codec.fromObject(content)).finish());
+    const rich=decoded.botForwardedMessage?.message?.richResponseMessage;
+    const table=rich?.submessages?.[0]?.tableMetadata;
+    if(rich?.messageType!==1||rich.submessages.length!==1||rich.submessages[0].messageType!==4||table?.title!==t.title||table.rows?.length!==t.rows.length+1)throw Error("native_table_codec_unavailable");
+    for(let i=0;i<table.rows.length;i++){
+        const row=table.rows[i],expected=i===0?t.headers:t.rows[i-1];
+        if(Boolean(row.isHeading)!==(i===0)||JSON.stringify(row.items)!==JSON.stringify(expected))throw Error("native_table_codec_unavailable");
+    }
+    return decoded;
+}
 function textFallback(input){
     const t=validateTable(input);
     return t.title+"\n\n"+t.headers.join(" | ")+"\n"+t.rows.map(row=>row.join(" | ")).join("\n");
@@ -51,4 +68,4 @@ async function sendRichTable(ctx,input,{log=code=>console.warn("[rich:table]",co
     log("native_transport_not_validated");
     return {format:"text"};
 }
-module.exports={validateTable,buildTable,verifyTable,textFallback,sendRichTable};
+module.exports={validateTable,buildTable,verifyTable,buildNativeTableCandidate,textFallback,sendRichTable};
