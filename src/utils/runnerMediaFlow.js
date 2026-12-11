@@ -4,7 +4,7 @@ const {createClient}=require("./runnerMediaClient");
 const {downloadExternalAudio,isSaveTubeConfigured}=require("./playSaveTube");
 const TYPES={audio:"mp3",document:"mp3",video:"mp4"};
 const TOKEN=/^[a-f0-9]{32}$/;
-function createFlow({clientFactory=createClient,saveTubeEnabled=isSaveTubeConfigured(),downloadExternal=downloadExternalAudio,now=Date.now,ttlMs=300000,maxMenus=500,maxActive=1}={}){
+function createFlow({clientFactory=createClient,onDemandEnabled=process.env.RUNNER_MEDIA_ON_DEMAND==='true',saveTubeEnabled=isSaveTubeConfigured(),downloadExternal=downloadExternalAudio,now=Date.now,ttlMs=300000,maxMenus=500,maxActive=1}={}){
  const menus=new Map();let active=0;
  function same(ctx,m){return Boolean(ctx.chat&&ctx.sender&&ctx.sock&&ctx.chat===m.chat&&ctx.sender===m.sender&&ctx.sock===m.sock&&ctx.sessionId===m.sessionId);}
  function sweep(){for(const [k,m] of menus)if(m.expires<=now())menus.delete(k);}
@@ -24,6 +24,10 @@ function createFlow({clientFactory=createClient,saveTubeEnabled=isSaveTubeConfig
    if(!ctx.chat||!ctx.sender||!ctx.sock)return reply(ctx,"❌ Contexto inválido.");
    try{
      const client=clientFactory();let results=await client.search(q);
+     if(!results.length&&onDemandEnabled&&typeof client.resolveQuery==="function"){
+       await reply(ctx,"🔎 Buscando a faixa no serviço de mídia...");
+       results=await client.resolveQuery(q);
+     }
      if(!results.length){
        // Discover the most relevant official result only when no local file exists.
        // Resolve only the first video, through a reviewed source on the engine.
