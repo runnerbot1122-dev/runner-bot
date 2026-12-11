@@ -12,11 +12,12 @@ function parsePreviewAction(id){
     const m=/^draft_preview\|([a-f0-9]{32})\|([a-z][a-z0-9_-]{0,39})$/.exec(id);
     return m?{token:m[1],action:m[2]}:null;
 }
-function menuContent(command,input,{previewToken,media}={}){
+function menuContent(command,input,{previewToken,richToken,media}={}){
+    if(richToken!==undefined&&(!/^[a-f0-9]{32}$/.test(richToken)||previewToken!==undefined||command!=="richhelp"))throw Error("invalid_menu_token");
     if(previewToken!==undefined&&!/^[a-f0-9]{32}$/.test(previewToken))throw Error("invalid_menu_token");
     if(typeof command!=="string"||!NAME.test(command))throw Error("invalid_menu_command");
     const menu=validateMenu(input);
-    const id=value=>previewToken?"draft_preview|"+previewToken+"|"+value:"draft_menu|"+command+"|"+value;
+    const id=value=>richToken?"rich_menu|"+richToken+"|"+value:previewToken?"draft_preview|"+previewToken+"|"+value:"draft_menu|"+command+"|"+value;
     const buttons=menu.rows
         ?[{name:"single_select",buttonParamsJson:JSON.stringify({title:menu.buttonText,sections:[{title:"Opções",highlight_label:"Opções",rows:menu.rows.map(row=>({id:id(row.id),title:row.label,description:row.description}))}]})}]
         :menu.buttons.map(b=>({name:"quick_reply",buttonParamsJson:JSON.stringify({display_text:b.label,id:id(b.id)})}));
@@ -45,13 +46,13 @@ function verifyMenuWire(content,codec){
     }
     return decoded;
 }
-async function sendDraftMenu(ctx,input,{baileys,previewToken,prepareListMedia}={}){
+async function sendDraftMenu(ctx,input,{baileys,previewToken,richToken,prepareListMedia}={}){
     const lib=baileys||require("@whiskeysockets/baileys");
     if(typeof ctx?.chat!=="string"||typeof ctx?.sock?.relayMessage!=="function"||typeof ctx.sock.user?.id!=="string"||typeof lib.generateWAMessageFromContent!=="function")throw Error("menu_runtime_unavailable");
     const menu=validateMenu(input);
     const reference=menu.rows?require("./sendMenuReferencia.funcionando"):null;
     const media=reference?await (prepareListMedia||reference.prepareListMedia)(ctx):undefined;
-    const content=menuContent(ctx.command,menu,{previewToken,media});
+    const content=menuContent(ctx.command,menu,{previewToken,richToken,media});
     verifyMenuWire(content,lib.proto?.Message);
     const m=lib.generateWAMessageFromContent(ctx.chat,content,{userJid:ctx.sock.user.id});
     if(typeof m?.key?.id!=="string"||!m.message)throw Error("menu_runtime_unavailable");
