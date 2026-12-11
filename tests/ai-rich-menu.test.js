@@ -1,0 +1,62 @@
+"use strict";
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const {createRichMenu,recognizes,parseAction,MENU,TTL}=require("../src/utils/aiRichMenu");
+const {menuContent,verifyMenuWire}=require("../src/utils/aiDraftMenu");
+const {proto}=require("@whiskeysockets/baileys");
+function ctx(chat="123-456@g.us",sender="333@s.whatsapp.net",sessionId="a"){
+    const sent=[];
+    return {chat,sender,sessionId,isOwner:true,isGroup:true,naturalOwnerVerified:true,text:"menu da ia",message:{key:{id:"fixture",fromMe:false,remoteJid:chat,participant:sender}},sock:{user:{id:"555@s.whatsapp.net"},sendMessage:async(...args)=>sent.push(args)},sent};
+}
+test("native list uses the existing carousel and isolated callback IDs",()=>{
+    const token="a".repeat(32),media={imageMessage:{url:"https://example.invalid/fixture",directPath:"/fixture"}};
+    const content=menuContent("richhelp",MENU,{richToken:token,media});
+    const decoded=verifyMenuWire(content,proto.Message);
+    const button=decoded.interactiveMessage.carouselMessage.cards[0].nativeFlowMessage.buttons[0];
+    assert.equal(button.name,"single_select");
+    const rows=JSON.parse(button.buttonParamsJson).sections[0].rows;
+    assert.equal(rows.length,5);
+    for(const row of rows)assert.equal(parseAction(row.id).token,token);
+    assert.throws(()=>menuContent("other",MENU,{richToken:token,media}),/invalid_menu_token/);
+    assert.throws(()=>menuContent("richhelp",MENU,{richToken:token,previewToken:token,media}),/invalid_menu_token/);
+    assert.equal(parseAction("rich_menu|"+token+"|deploy"),null);
+});
+test("menu opens only on explicit verified-owner help and scopes one-use selection",async()=>{
+    let token,opens=0;
+    const menu=createRichMenu({getSettings:()=>({mode:"owner"}),sendMenu:async(c,input,opts)=>{opens++;token=opts.richToken;assert.equal(c.command,"richhelp");assert.equal(input.rows.length,5);}});
+    const owner=ctx();
+    assert.equal(recognizes("Mostre suas funcionalidades!"),true);
+    assert.equal(recognizes("Faça um deploy"),false);
+    assert.equal(await menu.open({...owner,naturalOwnerVerified:false}),false);
+    assert.equal(await menu.open({...owner,isCommand:true}),false);
+    assert.equal(await menu.open({...owner,text:"Olá"}),false);
+    assert.equal(await menu.open(owner),true);
+    assert.equal(opens,1);
+    const id="rich_menu|"+token+"|pdf";
+    for(const other of [ctx("999@g.us"),ctx(owner.chat,"444@s.whatsapp.net"),ctx(owner.chat,owner.sender,"b"),{...owner,isOwner:false},{...owner,naturalOwnerVerified:false}])assert.equal(await menu.select(other,id),false);
+    assert.equal(await menu.select(owner,id),true);
+    assert.match(owner.sent[0][1].text,/PDF/);
+    assert.equal(await menu.select(owner,id),false);
+    assert.equal(owner.sent.length,1);
+});
+test("expired and replaced menus cannot be selected; mode off blocks all actions",async()=>{
+    let time=0,token,mode="owner";
+    const menu=createRichMenu({now:()=>time,getSettings:()=>({mode}),sendMenu:async(_c,_input,opts)=>{token=opts.richToken;}});
+    const owner=ctx();
+    await menu.open(owner);const expired="rich_menu|"+token+"|voice";
+    time+=TTL;assert.equal(await menu.select(owner,expired),false);
+    await menu.open(owner);const old="rich_menu|"+token+"|voice";
+    await menu.open(owner);const current="rich_menu|"+token+"|voice";
+    assert.equal(await menu.select(owner,old),false);
+    mode="off";
+    assert.equal(await menu.open(owner),false);
+    assert.equal(await menu.select(owner,current),false);
+});
+test("native menu rejection falls back to plain local help",async()=>{
+    const owner=ctx();
+    const menu=createRichMenu({getSettings:()=>({mode:"owner"}),sendMenu:async()=>{throw Error("fixture");}});
+    assert.equal(await menu.open(owner),true);
+    assert.equal(owner.sent.length,1);
+    assert.match(owner.sent[0][1].text,/Documentos PDF/);
+    assert.match(owner.sent[0][1].text,/Conversação por voz/);
+});
