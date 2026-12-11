@@ -1,18 +1,18 @@
 "use strict";
 const {randomUUID}=require("node:crypto");
 const {createClient}=require("./runnerMediaClient");
-const {downloadExternalAudio,isSaveTubeConfigured,isAuthorizedExternal}=require("./playSaveTube");
+const {downloadExternalAudio,isExternalAudioEnabled,isAuthorizedExternal}=require("./playYoutubeAudio");
 const TYPES={audio:"mp3",document:"mp3",video:"mp4"};
 const TOKEN=/^[a-f0-9]{32}$/;
-function createFlow({clientFactory=createClient,saveTubeEnabled=isSaveTubeConfigured(),downloadExternal=downloadExternalAudio,authorizeExternal=isAuthorizedExternal,now=Date.now,ttlMs=300000,maxMenus=500,maxActive=1}={}){
+function createFlow({clientFactory=createClient,externalAudioEnabled=isExternalAudioEnabled(),downloadExternal=downloadExternalAudio,authorizeExternal=isAuthorizedExternal,now=Date.now,ttlMs=300000,maxMenus=500,maxActive=1}={}){
  const menus=new Map();let active=0;
  function same(ctx,m){return Boolean(ctx.chat&&ctx.sender&&ctx.sock&&ctx.chat===m.chat&&ctx.sender===m.sender&&ctx.sock===m.sock&&ctx.sessionId===m.sessionId);}
  function sweep(){for(const [k,m] of menus)if(m.expires<=now())menus.delete(k);}
  function reply(ctx,s){return ctx.replyNYX(s,"bot");}
  function message(e){
    if(e?.code==="EXTERNAL_NOT_AUTHORIZED")return "❌ Mídia sem autorização atual de envio.";
-   if(e?.code==="SAVETUBE_DOWNLOAD_FAILED")return "❌ O SaveTube não conseguiu entregar o áudio dessa faixa.";
-   if(e?.code==="SAVETUBE_INVALID_AUDIO")return "❌ Não consegui validar o MP3 recebido do SaveTube.";
+   if(e?.code==="YTMP3_DOWNLOAD_FAILED")return "❌ O provedor de áudio não conseguiu entregar o áudio dessa faixa.";
+   if(e?.code==="YTMP3_INVALID_AUDIO")return "❌ Não consegui validar o MP3 recebido do provedor.";
    if(e?.status===403||e?.status===404)return "❌ Mídia indisponível ou sem autorização atual.";
    if(e?.status===429)return "⏳ Limite de processamento atingido. Tente novamente mais tarde.";
    if(e?.code==="PENDING")return "⏳ O processamento ainda não terminou. Não reenviamos o job automaticamente.";
@@ -36,8 +36,8 @@ function createFlow({clientFactory=createClient,saveTubeEnabled=isSaveTubeConfig
            try{results=await client.resolveExternal(first.link);}
            catch(error){
              if(error.code==="UNMAPPED_VIDEO"){
-               if(saveTubeEnabled&&authorizeExternal(first.link))results=[{title:first.title,artist:first.artist,externalLink:first.link,formats:["mp3"]}];
-               else unavailableMessage=saveTubeEnabled?"O arquivo não possui autorização de envio neste bot.":"O download externo pelo SaveTube está desativado neste bot.";
+               if(externalAudioEnabled&&authorizeExternal(first.link))results=[{title:first.title,artist:first.artist,externalLink:first.link,formats:["mp3"]}];
+               else unavailableMessage=externalAudioEnabled?"O arquivo não possui autorização de envio neste bot.":"O envio de áudio externo está desativado neste bot.";
              }else if(error.status!==404)throw error;
            }
          }
