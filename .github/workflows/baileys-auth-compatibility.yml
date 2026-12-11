@@ -62,11 +62,23 @@ jobs:
             assert.equal(reopened.state.creds.accountSyncCounter,4);
             assert.deepEqual(Buffer.from((await reopened.state.keys.get("message-secret",["fixture"])).fixture.secret),Buffer.alloc(32,7));
             await reopened.state.keys.set({"session":{"fixture":null},"message-secret":{"fixture":null}});
-            assert.equal((await reopened.state.keys.get("session",["fixture"])).fixture,null);
-            assert.equal((await reopened.state.keys.get("message-secret",["fixture"])).fixture,null);
+            assert.equal(Object.hasOwn(await reopened.state.keys.get("session",["fixture"]),"fixture"),false,"modern missing session is omitted");
+            assert.equal(Object.hasOwn(await reopened.state.keys.get("message-secret",["fixture"]),"fixture"),false,"modern missing message-secret is omitted");
             const files=await fs.readdir(dir);
             assert.ok(!files.some(f=>f.startsWith("session-fixture.json")||f.startsWith("message-secret-fixture.json")));
+            // A legacy deletion does not know about the v7 recovery companions.
+            // Explicitly characterize downgrade risk; never assume file readability
+            // implies that rolling back a linked session is safe.
+            await reopened.state.keys.set({"session":{"rollback-fixture":Buffer.from([10])}});
+            await reopened.state.keys.set({"session":{"rollback-fixture":Buffer.from([11])}});
+            const oldAgain=await old.useMultiFileAuthState(dir);
+            await oldAgain.state.keys.set({"session":{"rollback-fixture":null}});
+            assert.equal((await oldAgain.state.keys.get("session",["rollback-fixture"]))["rollback-fixture"],null,"legacy deletion");
+            const afterRollback=await modern.useMultiFileAuthState(dir);
+            const resurrected=Object.hasOwn(await afterRollback.state.keys.get("session",["rollback-fixture"]),"rollback-fixture");
+            console.log("AUTH_DOWNGRADE_RISK: stale recovery file resurrects legacy-deleted record:",resurrected);
+            if(resurrected)console.log("AUTH_ROLLBACK_NOT_SAFE: no automatic downgrade of a live auth directory");
             console.log("AUTH_FIXTURE_COMPATIBILITY_OK: synthetic file store only; real linked session and Signal state migration not tested");
-          })().catch(e=>{console.error("AUTH_FIXTURE_FAILED",e.name,e.code||"assertion");process.exitCode=1});
+          })().catch(e=>{console.error("AUTH_FIXTURE_FAILED",e.name,e.code||"assertion",String(e.stack||"").split("\n").find(l=>l.includes("check.cjs:"))?.trim()||"unknown assertion location");process.exitCode=1});
           JS
           env -i PATH="$PATH" HOME="$work/home" node check.cjs
