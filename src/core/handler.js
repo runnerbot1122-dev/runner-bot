@@ -292,6 +292,11 @@ async function handler(sock, m, opcoes = {}) {
             m.message.videoMessage?.caption ||
             "";
 
+        // Ordinary PDF captions enter only the isolated verified-owner media route.
+        const naturalDocumentCaption = !texto && process.env.BOT_DEV_ORCHESTRATOR==="true"
+            ? require("../utils/aiDocument").documentCaption(m.message) : "";
+        if(naturalDocumentCaption)texto=naturalDocumentCaption;
+
         let interactiveId = null;
 
         const paramsJson = m.message.interactiveResponseMessage?.nativeFlowResponseMessage?.paramsJson;
@@ -676,6 +681,20 @@ async function handler(sock, m, opcoes = {}) {
             },
             delete() { return sock.sendMessage(chat, { delete: { remoteJid: chat, fromMe: m.key.fromMe, id: m.key.id, participant: m.key.participant } }); }
         };
+
+        if(naturalDocumentCaption){
+            if(!botOff&&!mensagemInterna&&!ehComando&&ctx.isOwner){
+                const {authorizeConsole}=require("../utils/aiConsoleAuthorization");
+                const authorized=await authorizeConsole({...ctx,isCommand:false,isInternal:false},getPermissions);
+                if(authorized){
+                    const documentContext={...authorized,naturalOwnerVerified:true};
+                    if(require("../utils/aiDocument").selectDocument(documentContext)){
+                        await require("../utils/aiNaturalConversation").processNaturalMessage(documentContext);
+                    }
+                }
+            }
+            return;
+        }
 
         if(naturalVoiceCandidate){
             if(!botOff){
