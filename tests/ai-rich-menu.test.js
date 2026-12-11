@@ -79,3 +79,57 @@ test("handler admits empty-text rich selections before verified-owner dispatch",
     assert.ok(source.indexOf("if(richMenuId){")>source.indexOf(guard));
     assert.match(source,/if\(authorized\)await require\("\.\.\/utils\/aiRichMenu"\)\.richMenu\.select\(\{\.\.\.authorized,naturalOwnerVerified:true\},richMenuId\)/);
 });
+
+test("quick reply wire preserves buttons and native callback IDs",()=>{
+    const {QUICK,recognizesQuick}=require("../src/utils/aiRichMenu");
+    const token="b".repeat(32);
+    const content=menuContent("richhelp",QUICK,{richToken:token});
+    const decoded=verifyMenuWire(content,proto.Message);
+    const buttons=decoded.viewOnceMessage.message.interactiveMessage.nativeFlowMessage.buttons;
+    assert.equal(buttons.length,3);
+    for(const b of buttons){
+        assert.equal(b.name,"quick_reply");
+        const params=JSON.parse(b.buttonParamsJson);
+        assert.equal(parseAction(params.id).token,token);
+        assert.ok(params.display_text);
+    }
+    assert.equal(recognizesQuick("Opções rápidas!"),true);
+    assert.equal(recognizesQuick("menu rápido"),true);
+    assert.equal(recognizesQuick("execute um comando"),false);
+});
+test("quick reply navigation binds each action to the actual offered options and consumes the token",async()=>{
+    const owner=ctx(),sent=[];
+    owner.text="menu rápido";
+    const menu=createRichMenu({getSettings:()=>({mode:"owner"}),sendMenu:async(_ctx,input,opts)=>sent.push({input,token:opts.richToken})});
+    assert.equal(await menu.open(owner),true);
+    assert.equal(sent[0].input.buttons.length,3);
+    const id=(i,action)=>"rich_menu|"+sent[i].token+"|"+action;
+    for(const action of ["video","back","close"])assert.equal(await menu.select(owner,id(0,action)),false);
+    assert.equal(await menu.select(ctx(owner.chat,"444@s.whatsapp.net"),id(0,"voice")),false);
+    assert.equal(await menu.select(owner,id(0,"voice")),true);
+    assert.match(sent[1].input.text,/mensagem de voz/);
+    assert.deepEqual(sent[1].input.buttons.map(b=>b.id),["back","close"]);
+    assert.equal(await menu.select(owner,id(0,"voice")),false);
+    assert.equal(await menu.select(owner,id(1,"pdf")),false);
+    assert.equal(await menu.select(owner,id(1,"back")),true);
+    assert.equal(sent[2].input.rows.length,5);
+    assert.equal(await menu.select(owner,id(2,"close")),false);
+    assert.equal(await menu.select(owner,id(2,"pdf")),true);
+    assert.match(owner.sent[0][1].text,/PDF/);
+});
+test("quick reply close and failed navigation have safe local text responses",async()=>{
+    const owner=ctx();owner.text="opções rápidas";
+    let token,calls=0;
+    const menu=createRichMenu({getSettings:()=>({mode:"owner"}),sendMenu:async(_ctx,_input,opts)=>{token=opts.richToken;calls++;}});
+    await menu.open(owner);
+    await menu.select(owner,"rich_menu|"+token+"|pdf");
+    const close="rich_menu|"+token+"|close";
+    assert.equal(await menu.select(owner,close),true);
+    assert.equal(await menu.select(owner,close),false);
+    assert.equal(calls,2);assert.match(owner.sent[0][1].text,/encerrada/);
+    let firstToken;
+    const fallback=createRichMenu({getSettings:()=>({mode:"owner"}),sendMenu:async(_ctx,_input,opts)=>{if(firstToken)throw Error("fixture");firstToken=opts.richToken;}});
+    await fallback.open(owner);
+    assert.equal(await fallback.select(owner,"rich_menu|"+firstToken+"|image"),true);
+    assert.match(owner.sent[1][1].text,/imagem comum/);
+});
