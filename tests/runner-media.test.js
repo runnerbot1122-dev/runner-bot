@@ -17,6 +17,12 @@ async function server(t,opts={}){
    paths.push(req.url);
    assert.equal(req.headers["x-api-key"],key);
    const json=(status,obj)=>{res.writeHead(status,{"content-type":"application/json"});res.end(JSON.stringify(obj));};
+   if(req.url==="/v1/library/resolve"){
+     assert.equal(req.method,"POST");
+     let raw="";for await(const chunk of req)raw+=chunk;
+     assert.deepEqual(JSON.parse(raw),{q:"song"});
+     return json(opts.resolveStatus||200,{results:opts.acquired?[track]:[],reason:"NO_MATCH"});
+   }
    if(req.url==="/v1/library/external"){
      assert.equal(req.method,"POST");
      let raw="";for await(const chunk of req)raw+=chunk;
@@ -172,4 +178,38 @@ for(const type of ["audio","document"])test("SaveTube uses the first unmapped re
  await flow.choose(pick,async(_,chat,p)=>{sent=p;});
  await flow.choose(pick,()=>assert.fail("duplicate send"));
  assert.equal(calls,1);assert.deepEqual(sent[type],bytes);
+});
+
+test("on-demand play resolves one track and sends verified MP3 as document",async t=>{
+ const f=await server(t,{empty:true,acquired:true});
+ const messages=[];const ctx={chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>messages.push(text)};
+ const flow=createFlow({clientFactory:()=>f.client,onDemandEnabled:true,saveTubeEnabled:false});
+ let token,payload;
+ await flow.search(ctx,async(_,item,types,value,count)=>{
+   assert.equal(item.id,id);assert.deepEqual(types,["audio","document"]);assert.equal(count,1);token=value;
+ });
+ assert.ok(token);
+ assert.deepEqual(f.paths,["/v1/library?q=song","/v1/library/resolve"]);
+ await flow.choose({...ctx,args:["document",token]},async(_,chat,sent)=>{payload=sent;});
+ assert.deepEqual(payload.document,bytes);assert.equal(payload.mimetype,"audio/mpeg");assert.equal(payload.fileName,"Runner Test.mp3");
+ assert.deepEqual(f.counts(),{posts:1,polls:1});
+});
+test("on-demand cache hit avoids any extra lookup",async t=>{
+ const f=await server(t);let count=0;
+ await createFlow({clientFactory:()=>f.client,onDemandEnabled:true}).search({chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async()=>{}},async()=>{count++;});
+ assert.equal(count,1);assert.deepEqual(f.paths,["/v1/library?q=song"]);
+});
+test("on-demand unavailable does not retry POST or create a conversion job",async t=>{
+ const f=await server(t,{empty:true,resolveStatus:503});
+ const messages=[];
+ await createFlow({clientFactory:()=>f.client,onDemandEnabled:true}).search({chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>messages.push(text)},()=>assert.fail("must not render"));
+ assert.deepEqual(f.paths,["/v1/library?q=song","/v1/library/resolve"]);
+ assert.equal(f.counts().posts,0);assert.match(messages.at(-1),/Não consegui/);
+});
+test("on-demand no-match retains metadata fallback",async t=>{
+ const f=await server(t,{empty:true,youtubeStatus:503});
+ const messages=[];
+ await createFlow({clientFactory:()=>f.client,onDemandEnabled:true}).search({chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>messages.push(text)},()=>assert.fail("must not render"));
+ assert.match(messages.at(-1),/Metadata/);
+ assert.equal(f.paths[1],"/v1/library/resolve");assert.equal(f.counts().posts,0);
 });
