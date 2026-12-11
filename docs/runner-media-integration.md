@@ -19,3 +19,9 @@ O cabeçalho interativo volta a usar a imagem padrão existente `assets/menus/do
 ## Fallback de pesquisa
 
 O fluxo mantém prioridade absoluta para o primeiro resultado local disponível. Somente quando não há mídia local, consulta /v1/catalog/youtube?limit=1, com filtro de conteúdo configurado no servidor. Se houver resultado, mostra título, canal e link oficial do YouTube e informa que o arquivo não está disponível para envio. Se a rota não estiver configurada, falhar ou retornar vazio, mantém a pesquisa informativa MusicBrainz. Não cria jobs, menus de formato ou download para resultados externos. A ativação real depende da variável YOUTUBE_DATA_API_KEY na engine. Teste também a resposta completed do cache, que evita polling. Não altera o fluxo de entrega nem as sessões.
+
+## social-dl 2.4.5
+
+O play mantém a biblioteca autorizada como primeira opção e a descoberta oficial do primeiro resultado externo. O fallback SaveTube usa a versão exata 2.4.5 em processo separado, sem substituir o transporte WhatsApp ou o catálogo. Para uma gravação externa cuja licença permita aquisição e envio, o operador configura seu ID de vídeo em RUNNER_MEDIA_AUTHORIZED_VIDEO_IDS (IDs exatos separados por vírgula) e a configuração legítima do provedor. A ausência dessa autorização mantém o resultado como link informativo; a validação é repetida no clique e no adaptador. Não são utilizados cookies de usuários, contorno de bloqueios, downloads em massa ou fontes alternativas automáticas. O formato externo permanece MP3 (áudio/documento); MP4 continua disponível para registros autorizados da engine.
+
+A aprovação do CI confirma apenas contrato local, integridade e validação de arquivos. A entrega do provedor real e a renderização do menu no WhatsApp exigem um teste com gravação própria/licenciada. Não habilitar envio externo sem autorização, nem publicar a dependência antes de revisão de segurança.
