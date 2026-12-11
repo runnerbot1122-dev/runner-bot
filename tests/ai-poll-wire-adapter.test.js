@@ -2,6 +2,7 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
 const baileys=require("@whiskeysockets/baileys");
+const {sdkVersion}=require("../src/utils/aiPollSdkVersion");
 const {encodeOfflinePoll,inspectOfflineExtensions}=require("../src/utils/aiPollWireAdapter");
 const now=()=>Date.parse("2026-12-07T21:00:00.000Z");
 const basic={name:"Preferência",values:["Estável","Beta"],selectableCount:1};
@@ -30,9 +31,9 @@ test("unknown expiry units and malformed input fail closed",async()=>{
     assert.throws(()=>inspectOfflineExtensions(Buffer.from([255]),49),/invalid_wire/);
     assert.throws(()=>inspectOfflineExtensions(Buffer.from([1]),111),/unverified_envelope/);
 });
-test("legacy decode followed by re-encode still loses extension; no live transport claim",async()=>{
+test("version-specific codec round trip verifies legacy loss or native preservation without a live transport claim",async()=>{
     const r=await encodeOfflinePoll({...basic,hideVoter:true,canAddOption:false},{baileys,now});
     const reencoded=baileys.proto.Message.encode(baileys.proto.Message.decode(r.bytes)).finish();
-    assert.deepEqual(inspectOfflineExtensions(reencoded,r.envelopeTag),{});
+    assert.deepEqual(inspectOfflineExtensions(reencoded,r.envelopeTag),sdkVersion(baileys)==="7.2.1"?{hideParticipantName:true,allowAddOption:false}:{});
     assert.equal(r.delivery,"disabled");
 });
