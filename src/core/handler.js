@@ -599,11 +599,11 @@ async function handler(sock, m, opcoes = {}) {
         const naturalVoiceCandidate = !texto && !buttonId && !interactiveId && !previewMenuId &&
             process.env.BOT_DEV_ORCHESTRATOR==="true" && permissoes.owner===true &&
             Boolean(require("../utils/aiVoiceConversation").directVoice(m));
-        if (!texto && !buttonId && !previewMenuId && !isStatusMentionForReturn && !isCallLogForReturn && !naturalVoiceCandidate) return;
+        if (!texto && !buttonId && !previewMenuId && !richMenuId && !isStatusMentionForReturn && !isCallLogForReturn && !naturalVoiceCandidate) return;
 
         const { logMensagem } = require("../utils/logs");
         const mensagemConteudo = desembrulharConteudo(m.message);
-        const tipoMensagem = mensagemConteudo.imageMessage ? "Imagem" : mensagemConteudo.videoMessage ? "Vídeo" : mensagemConteudo.audioMessage ? "Áudio" : obterFigurinhaMensagem(m.message) ? "Figurinha" : mensagemConteudo.documentMessage ? "Documento" : (buttonId || templateButtonId) ? "Botão" : "Texto";
+        const tipoMensagem = mensagemConteudo.imageMessage ? "Imagem" : mensagemConteudo.videoMessage ? "Vídeo" : mensagemConteudo.audioMessage ? "Áudio" : obterFigurinhaMensagem(m.message) ? "Figurinha" : mensagemConteudo.documentMessage ? "Documento" : (buttonId || templateButtonId || interactiveId) ? "Botão" : "Texto";
         logMensagem({ usuario: m.pushName || "Desconhecido", remetente: remetente.split("@")[0], chat: chat.endsWith("@g.us") ? "Grupo" : "Privado", tipo: tipoMensagem, conteudo: "[conteúdo omitido por privacidade]" });
 
         const lid = identidade.lid;
