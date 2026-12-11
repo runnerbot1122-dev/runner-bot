@@ -16,7 +16,7 @@
     "@distube/ytdl-core": "^5.2.1",
     "@google/generative-ai": "^0.24.1",
     "@img/sharp-wasm32": "^0.35.5",
-    "@whiskeysockets/baileys": "6.7.24",
+    "@whiskeysockets/baileys": "7.2.1",
     "api-nexray": "^1.0.3",
     "axios": "^1.21.1",
     "bebytdl": "^1.0.0",
