@@ -3,15 +3,9 @@
 const {Reader}=require("protobufjs/minimal");
 const {inspectNestedExtensions,inspectOfflineExtensions}=require("./aiPollWireAdapter");
 const {validateAdvancedPoll}=require("./aiAdvancedPolls");
-const fs=require("node:fs");
-const path=require("node:path");
+const {sdkVersion}=require("./aiPollSdkVersion");
 const active=new WeakSet();
-function verifyLibrary(baileys){
-    const actual=require("@whiskeysockets/baileys");
-    const entry=require.resolve("@whiskeysockets/baileys");
-    const manifest=JSON.parse(fs.readFileSync(path.join(path.dirname(entry),"../package.json"),"utf8"));
-    if(manifest.name!=="@whiskeysockets/baileys"||manifest.version!=="6.7.24"||baileys?.proto?.Message!==actual.proto.Message)throw Error("codec_version_unverified");
-}
+const verifyLibrary=sdkVersion;
 const names=["endTime","hideParticipantName","allowAddOption"];
 function extract(value){
     const out={};
@@ -34,7 +28,7 @@ function extract(value){
 }
 function installCandidateCodec(baileys,{offline=false,isolatedAcceptance=false}={}){
     if(offline===isolatedAcceptance||offline!==true&&isolatedAcceptance!==true)throw Error("offline_only");
-    verifyLibrary(baileys);
+    const native=verifyLibrary(baileys)==="7.2.1";
     const codec=baileys?.proto?.Message?.PollCreationMessage;
     if(!codec||active.has(codec))throw Error("codec_unavailable");
     const originals={};
@@ -46,20 +40,29 @@ function installCandidateCodec(baileys,{offline=false,isolatedAcceptance=false}=
         encode(message,writer){
             const ext=extract(message);
             const out=originals.encode.call(codec,message,writer);
+            // On v7 the official encoder already writes extensions. Never duplicate tags.
+            if(native)return out;
             if(Object.hasOwn(ext,"endTime"))out.uint32(72).int64(ext.endTime);
             if(Object.hasOwn(ext,"hideParticipantName"))out.uint32(80).bool(ext.hideParticipantName);
             if(Object.hasOwn(ext,"allowAddOption"))out.uint32(88).bool(ext.allowAddOption);
             return out;
         },
         decode(input,length){
-            const reader=input instanceof Reader?input:Reader.create(input);
+            const existing=input&&Number.isInteger(input.pos)&&Number.isInteger(input.len)&&input.buf;
+            const reader=existing?input:Reader.create(input);
             const start=reader.pos;
             const end=length===undefined?reader.len:start+length;
             if(!Number.isInteger(end)||end<start||end>reader.len||end-start>65536)throw Error("invalid_wire");
             // Validate the nested wire before legacy decoding can discard unknown fields.
             const ext=extract(inspectNestedExtensions(reader.buf.subarray(start,end)));
-            const result=originals.decode.call(codec,reader,length);
-            if(reader.pos!==end)throw Error("invalid_wire");
+            const result=originals.decode.call(codec,existing?reader:input,length);
+            if(existing&&reader.pos!==end)throw Error("invalid_wire");
+            if(native){
+                for(const k of names){
+                    if(Object.hasOwn(result,k)!==Object.hasOwn(ext,k))throw Error("extension_not_preserved");
+                    if(Object.hasOwn(ext,k)&&(k==="endTime"?String(result[k])!==String(ext[k]):result[k]!==ext[k]))throw Error("extension_not_preserved");
+                }
+            }
             return Object.assign(result,ext);
         },
         fromObject(value){
@@ -123,4 +126,5 @@ async function prepareOfflineCandidatePoll(args,{baileys,now=Date.now}={}){
     // The caller receives only an offline result, not a socket action.
     return {message:m,bytes,envelope:key,envelopeTag:tag,timestampUnit:Object.hasOwn(ext,"endTime")?"milliseconds":null,delivery:"disabled"};
 }
-module.exports={installCandidateCodec,prepareOfflineCandidatePoll};
+function isCandidateCodecActive(baileys){return active.has(baileys?.proto?.Message?.PollCreationMessage);}
+module.exports={installCandidateCodec,prepareOfflineCandidatePoll,isCandidateCodecActive};
