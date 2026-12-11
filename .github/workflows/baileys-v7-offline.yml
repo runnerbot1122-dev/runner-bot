@@ -7,6 +7,8 @@ on:
       - scripts/audit-baileys-v7-imports.cjs
       - src/utils/aiRichTable.js
       - tests/ai-native-table-candidate.test.js
+      - 'src/utils/aiPoll*.js'
+      - 'tests/ai-poll*.test.js'
       - .github/workflows/baileys-v7-offline.yml
   workflow_dispatch:
 permissions:
