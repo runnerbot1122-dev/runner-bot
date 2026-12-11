@@ -15,6 +15,8 @@ const OPTIONS=Object.freeze({
 });
 const MENU=Object.freeze({text:"Recursos da IA\nSelecione uma categoria para ver como utilizar.",buttonText:"Ver funcionalidades",rows:Object.freeze(Object.entries(OPTIONS).map(([id,v])=>Object.freeze({id,label:v.label,description:v.description})))});
 const QUICK=Object.freeze({text:"Qual recurso você quer conhecer?",buttons:Object.freeze(["voice","pdf","image"].map(id=>Object.freeze({id,label:OPTIONS[id].label})))});
+const CAROUSEL=Object.freeze({text:"Explore os recursos da IA deslizando os cartões.",cards:Object.freeze(["voice","pdf","image","video","context"].map(asset=>Object.freeze({asset,text:OPTIONS[asset].label+" — "+OPTIONS[asset].description,button:Object.freeze({id:asset,label:"Saiba mais"})})))});
+function recognizesCarousel(text){return typeof text==="string"&&/^(?:carrossel da ia|carrossel de recursos|mostre (?:os )?recursos em carrossel|menu em carrossel)[?!.\s]*$/iu.test(text.trim());}
 const NAV=Object.freeze([{id:"back",label:"Ver menu"},{id:"close",label:"Encerrar"}].map(Object.freeze));
 function recognizesQuick(text){return typeof text==="string"&&/^(?:menu r[aá]pido|op[cç][oõ]es r[aá]pidas|respostas r[aá]pidas)[?!.\s]*$/iu.test(text.trim());}
 function recognizes(text){return typeof text==="string"&&/^(?:menu (?:da|de) ia|menu (?:do|de) chatbot|mostr[ae] (?:suas |as )?funcionalidades(?: da ia)?|o que (?:voc[eê]|vc) (?:consegue|pode) fazer)[?!.\s]*$/iu.test(text.trim());}
@@ -23,7 +25,7 @@ function parseAction(id){
     const m=/^rich_menu\|([a-f0-9]{32})\|([a-z]+)$/.exec(id);
     return m&&(Object.hasOwn(OPTIONS,m[2])||m[2]==="back"||m[2]==="close")?{token:m[1],action:m[2]}:null;
 }
-function createRichMenu({now=Date.now,sendMenu=sendDraftMenu,getSettings=ctx=>settings.get(ctx)}={}){
+function createRichMenu({now=Date.now,sendMenu=sendDraftMenu,sendCarousel=require("./aiRichCarousel").sendRichCarousel,getSettings=ctx=>settings.get(ctx)}={}){
     const pending=new Map();
     function eligible(ctx){return ctx?.naturalOwnerVerified===true&&allowedOwnerChat(ctx)&&getSettings(ctx)?.mode!=="off";}
     function prune(){for(const [key,value] of pending)if(value.expires<=now())pending.delete(key);}
@@ -33,9 +35,9 @@ function createRichMenu({now=Date.now,sendMenu=sendDraftMenu,getSettings=ctx=>se
         for(const [key,value] of pending)if(value.scope===scope)pending.delete(key);
         if(pending.size>=MAX_PENDING)pending.delete(pending.keys().next().value);
         const token=randomBytes(16).toString("hex");
-        const record={scope,kind,expires:now()+TTL,actions:new Set((input.rows||input.buttons).map(item=>item.id))};
+        const record={scope,kind,expires:now()+TTL,actions:new Set((input.rows||input.buttons||input.cards.map(c=>c.button)).map(item=>item.id))};
         pending.set(token,record);
-        try{await sendMenu({...ctx,command:"richhelp"},input,{richToken:token});}
+        try{await (kind==="carousel"?sendCarousel:sendMenu)({...ctx,command:"richhelp"},input,{richToken:token});}
         catch{
             if(pending.get(token)===record)pending.delete(token);
             await ctx.sock.sendMessage(ctx.chat,{text:fallback},{quoted:ctx.message});
@@ -45,6 +47,7 @@ function createRichMenu({now=Date.now,sendMenu=sendDraftMenu,getSettings=ctx=>se
     const helpText=()=>MENU.text+"\n\n"+Object.values(OPTIONS).map(v=>v.label+": "+v.answer).join("\n\n");
     async function open(ctx){
         if(!eligible(ctx)||ctx.isInternal||ctx.isCommand)return false;
+        if(recognizesCarousel(ctx.text))return present(ctx,CAROUSEL,"carousel",helpText());
         if(recognizesQuick(ctx.text))return present(ctx,QUICK,"quick",QUICK.text+"\n\n"+QUICK.buttons.map(b=>OPTIONS[b.id].label+": "+OPTIONS[b.id].answer).join("\n\n"));
         if(!recognizes(ctx.text))return false;
         return present(ctx,MENU,"list",helpText());
@@ -63,10 +66,10 @@ function createRichMenu({now=Date.now,sendMenu=sendDraftMenu,getSettings=ctx=>se
             return true;
         }
         const answer=OPTIONS[parsed.action].answer;
-        if(record.kind==="quick")return present(ctx,{text:answer,buttons:NAV},"navigation",answer);
+        if(record.kind==="quick"||record.kind==="carousel")return present(ctx,{text:answer,buttons:NAV},"navigation",answer);
         await ctx.sock.sendMessage(ctx.chat,{text:answer},{quoted:ctx.message});
         return true;
     }
     return {open,select};
 }
-module.exports={recognizes,recognizesQuick,parseAction,createRichMenu,richMenu:createRichMenu(),MENU,QUICK,TTL};
+module.exports={recognizes,recognizesQuick,recognizesCarousel,parseAction,createRichMenu,richMenu:createRichMenu(),MENU,QUICK,CAROUSEL,TTL};
