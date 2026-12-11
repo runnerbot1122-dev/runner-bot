@@ -65,6 +65,36 @@ const uptime =
 
 
 
+// Opt-in pilot: keep the established botinfo card untouched.
+if (ctx.args?.length === 1 && String(ctx.args[0]).toLowerCase() === "tabela") {
+    const {allowed}=require("../../utils/aiDeveloperInspector");
+    if (!allowed(ctx) || ctx.sender !== ctx.chat) {
+        await ctx.reply("O modo tabela está disponível no privado do dono.");
+        return;
+    }
+    const {settings}=require("../../utils/aiChatbot");
+    const mode=settings.get(ctx).mode;
+    const labels={owner:"Dono",all:"Todos",tag:"Menção",off:"Desativado"};
+    const safe=(v,max=100)=>String(v??"Não informado").replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu," ").trim().slice(0,max)||"Não informado";
+    await require("../../utils/aiRichTable").sendRichTable(ctx,{
+        title:"Informações do bot",
+        headers:["Configuração","Valor"],
+        rows:[
+            ["Nome",safe(getBotName())],
+            ["Estado","Online"],
+            ["Versão",safe(config.version)],
+            ["Prefixo",safe(ctx.prefix)],
+            ["Chatbot",labels[mode]||"Não informado"],
+            ["Usuários cadastrados",usuarios],
+            ["Grupos cadastrados",grupos],
+            ["Heap utilizado",memoria+" MB"],
+            ["Node.js",process.version],
+            ["Tempo online",uptime+" minutos"]
+        ]
+    });
+    return;
+}
+
 await ctx.replyNYX(
 
 {
