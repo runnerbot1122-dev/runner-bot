@@ -55,3 +55,48 @@ test("Gemini PDF request has no tools, history, redirects or filename",async()=>
         assert.equal(result.text,"Resumo.");
     }finally{if(prev===undefined)delete process.env.GEMINI_API_KEY;else process.env.GEMINI_API_KEY=prev;}
 });
+
+test("ordinary PDF caption from verified owner is accepted directly in both wire shapes",async()=>{
+    const {documentCaption}=require("../src/utils/aiDocument");
+    const direct={...node,caption:"resuma este documento"};
+    for(const content of [{documentMessage:direct},{documentWithCaptionMessage:{message:{documentMessage:direct}}}]){
+        const c=ctx();
+        c.message.message=content;
+        c.text=documentCaption(content);
+        assert.equal(c.text,"resuma este documento");
+        assert.equal(selectDocument(c),direct);
+        let requests=0;
+        const analyze=createDocument({download:async()=>Readable.from([pdf]),ask:async(prompt,bytes)=>{
+            requests++;
+            assert.equal(prompt,"resuma este documento");assert.deepEqual(bytes,pdf);
+            return {text:"Resumo de teste."};
+        }});
+        assert.deepEqual(await analyze(c),{text:"Resumo de teste.",provider:"gemini"});
+        assert.equal(requests,1);
+        for(const bad of [{...c,isOwner:false},{...c,naturalOwnerVerified:false},{...c,isCommand:true},{...c,isInternal:true},{...c,text:"Resuma outro documento"}]){
+            assert.equal(selectDocument(bad),null);
+        }
+    }
+});
+test("direct PDF captions do not unwrap private media or accept non-PDF and implicit prompts",()=>{
+    const {documentCaption}=require("../src/utils/aiDocument");
+    const direct={...node,caption:"Resuma este PDF"};
+    for(const content of [
+        {documentMessage:{...direct,viewOnce:true}},
+        {ephemeralMessage:{message:{documentMessage:direct}}},
+        {viewOnceMessageV2:{message:{documentMessage:direct}}},
+        {documentWithCaptionMessage:{message:{ephemeralMessage:{message:{documentMessage:direct}}}}},
+        {documentMessage:{...direct,mimetype:"application/zip"}},
+        {documentMessage:{...direct,caption:"Oi"}},
+        {documentMessage:{...direct,caption:"Resuma "+"x".repeat(1200)}}
+    ])assert.equal(documentCaption(content),"");
+});
+test("tag mode recognizes the bot in a wrapped PDF caption while off mode ignores it",()=>{
+    const {decide}=require("../src/utils/aiChatbot");
+    const {documentCaption}=require("../src/utils/aiDocument");
+    const c=ctx();c.sock={user:{id:"555@s.whatsapp.net"}};
+    c.message.message={documentWithCaptionMessage:{message:{documentMessage:{...node,caption:"@555 resuma este PDF",contextInfo:{mentionedJid:["555@s.whatsapp.net"]}}}}};
+    c.text=documentCaption(c.message.message);
+    assert.equal(decide(c,{mode:"tag"},"Bot"),"ai");
+    assert.equal(decide(c,{mode:"off"},"Bot"),"ignore");
+});
