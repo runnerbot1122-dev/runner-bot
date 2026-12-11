@@ -96,3 +96,15 @@ test("selected carousel uses local cards and native fallback preserves explanati
     assert.equal(await fallback.presentPlan(owner,list),true);
     assert.match(owner.sent[0][1].text,/Leitura: Pratique/);
 });
+
+test("numbered requests and explicit list format reach the rich planner",()=>{
+    for(const prompt of [
+        "Me dê cinco opções de projetos em Node.js",
+        "Me dê cinco opções de projetos em Node.js em formato de lista interativa.",
+        "Me dê 5 opções de projetos em Node.js em lista interativa",
+        "Liste três alternativas para estudar",
+        "Me dê duas sugestões de projetos",
+        "Liste cinco projetos de Node.js em lista interativa"
+    ])assert.equal(recognizesRich(prompt),true,prompt);
+    assert.equal(recognizesRich("Me dê cinco minutos"),false);
+});
