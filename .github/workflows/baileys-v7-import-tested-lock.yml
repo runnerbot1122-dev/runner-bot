@@ -1,0 +1,39 @@
+name: Import verified Baileys V7 lock
+on:
+  push:
+    branches: [feat/baileys-v7-migration]
+    paths: [.github/workflows/baileys-v7-import-tested-lock.yml]
+permissions:
+  contents: read
+jobs:
+  import-exact-lock:
+    if: github.ref == 'refs/heads/feat/baileys-v7-migration'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: '16542675611'
+          run-id: '48820167431'
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/verified-baileys-lock
+      - name: Verify exact files and update only the migration branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          source="$RUNNER_TEMP/verified-baileys-lock"
+          printf '%s  %s\n' b13ed4903621d6dc4576867f1b31369ee2a720152a13c01c459f19528bad6602 "$source/package.json" e59e54cffb8cc25d8517b76c327b7a6a213e896ca29fbda1467b2ceb6bc07164 "$source/package-lock.json" | sha256sum -c -
+          node -e 'const fs=require("node:fs");const assert=require("node:assert/strict");const a=JSON.parse(fs.readFileSync("package.json"));const b=JSON.parse(fs.readFileSync(process.argv[1]));assert.equal(a.dependencies["@whiskeysockets/baileys"],"6.7.24");a.dependencies["@whiskeysockets/baileys"]="7.2.1";assert.deepEqual(a,b);const lock=JSON.parse(fs.readFileSync(process.argv[2]));assert.equal(lock.packages["node_modules/@whiskeysockets/baileys"].version,"7.2.1");assert.deepEqual(lock.packages[""].dependencies,b.dependencies)' "$source/package.json" "$source/package-lock.json"
+          cp "$source/package.json" "$source/package-lock.json" .
+          git add package.json package-lock.json
+          # Remove this single-use workflow from the candidate branch.
+          git rm .github/workflows/baileys-v7-import-tested-lock.yml
+          git diff --cached --name-only
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Pin Baileys 7.2.1 to exact verified CI manifests"
+          git push origin HEAD:refs/heads/feat/baileys-v7-migration
