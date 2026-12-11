@@ -20,7 +20,7 @@ test("unified terminal uses the same snapshot for Git, npm and project queries",
             const r=await terminal.execute(request("\\ "+cmd));
             assert.equal(r.status,"passed",r.output);assert.equal(r.commit,commit);assert.equal(r.outputTrusted,false);
         }
-        assert.match((await terminal.execute(request("\\ npm list"))).output,/@whiskeysockets\/baileys@6\.7\.24/);
+        assert.ok((await terminal.execute(request("\\ npm list"))).output.includes("@whiskeysockets/baileys@"+require("../package-lock.json").packages["node_modules/@whiskeysockets/baileys"].version));
         await assert.rejects(terminal.execute({...request("\\ npm list"),isOwner:false}),/forbidden/);
         await assert.rejects(terminal.execute({...request("\\ npm list"),sessionId:"other"}),/forbidden/);
         await assert.rejects(terminal.close({...ctx,isOwner:false}),/forbidden/);
