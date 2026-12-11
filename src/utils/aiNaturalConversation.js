@@ -65,8 +65,8 @@ async function answerWithPresence(ctx,provider){
                 await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
                 multimodal.complete(task,"document",ctx.text,result.text);
             }catch(error){
-                const errors={document_limit:"O PDF excede o limite de 1 MB.",document_format:"Não consegui ler o arquivo. Envie um PDF válido.",vision_format:"Não consegui acessar o arquivo no WhatsApp.",document_timeout:"O download do PDF demorou demais.",document_busy:"Já existem análises de documentos em andamento. Tente novamente.",not_configured:"Gemini não está configurado para análise de documentos."};
-                console.warn("[IA:document]",Object.hasOwn(errors,error?.code)?error.code:"provider_error");
+                const errors={document_limit:"O PDF excede o limite de 1 MB.",document_format:"Não consegui ler o arquivo. Envie um PDF válido.",vision_format:"Não consegui acessar o arquivo no WhatsApp.",document_timeout:"O download do PDF demorou demais.",document_busy:"Já existem análises de documentos em andamento. Tente novamente.",not_configured:"Gemini não está configurado para análise de documentos.",rate_limit:"O limite temporário de solicitações do Gemini foi atingido.",upstream_error:"O Gemini está temporariamente indisponível para análise do PDF.",timeout:"A análise do PDF demorou demais.",model_not_found:"O modelo Gemini configurado não está disponível."};
+                console.warn("[IA:document]",JSON.stringify(vision.diagnostic(error,"provider")));
                 await ctx.sock.sendMessage(ctx.chat,{text:errors[error?.code]||"Não consegui analisar o documento agora."},{quoted:ctx.message});
             }
             return;
