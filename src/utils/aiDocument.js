@@ -14,13 +14,21 @@ function ordinaryDocument(content){
     const doc=content.documentMessage||inner?.documentMessage;
     return doc?.viewOnce===true?null:doc||null;
 }
+function documentCaption(content){
+    const doc=ordinaryDocument(content);
+    if(doc?.mimetype!=="application/pdf"||typeof doc.caption!=="string")return "";
+    const caption=doc.caption.trim();
+    return caption.length<=1200&&PROMPT.test(caption)?caption:"";
+}
 function selectDocument(ctx){
     if(!allowedOwnerChat(ctx)||ctx.naturalOwnerVerified!==true||ctx.isCommand||ctx.isInternal||ctx.isGroup!==ctx.chat.endsWith("@g.us"))return null;
     if(ctx.isGroup?ctx.message.key.participant!==ctx.sender:ctx.sender!==ctx.chat)return null;
     if(typeof ctx.text!=="string"||ctx.text.length>1200||!PROMPT.test(ctx.text))return null;
     const current=ctx.message.message;
     if(blocked(current))return null;
-    // Require a reply, because the main handler does not currently route document captions.
+    // Direct ordinary PDF captions and explicit same-sender replies are supported.
+    const direct=ordinaryDocument(current);
+    if(direct)return documentCaption(current)===ctx.text.trim()?direct:null;
     const info=current.extendedTextMessage?.contextInfo;
     if(!info?.stanzaId||!normalizeJid(info.participant)||normalizeJid(info.participant)!==normalizeJid(ctx.sender)||info.remoteJid&&info.remoteJid!==ctx.chat)return null;
     return ordinaryDocument(info.quotedMessage);
@@ -70,4 +78,4 @@ function createDocument({download,ask=(prompt,bytes)=>require("./aiProviders").a
         }finally{active--;}
     };
 }
-module.exports={selectDocument,validatePdf,collectDocument,createDocument,analyzeDocument:createDocument(),MAX_PDF};
+module.exports={documentCaption,selectDocument,validatePdf,collectDocument,createDocument,analyzeDocument:createDocument(),MAX_PDF};
