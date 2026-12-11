@@ -47,6 +47,15 @@ jobs:
             https://registry.npmjs.org/plogme/-/plogme-2.2.21.tgz --output "$work/plogme.tgz"
           python3 scripts/export-plogme-schema.py "$work/plogme.tgz" "$work/schema.proto"
           AI_PLOGME_SCHEMA="$work/schema.proto" node --test tests/ai-poll-plogme-schema.test.js
+      - name: Compare native table schemas offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          curl --fail --silent --show-error --proto '=https' --max-time 45 --max-filesize 2097152 \
+            https://raw.githubusercontent.com/WhiskeySockets/Baileys/ad949a85666cad3447b530e651e501f447e75486/packages/proto/WAProto.proto --output "$work/official.proto"
+          AI_OFFICIAL_BAILEYS_SCHEMA="$work/official.proto" node --test tests/ai-rich-table-official-schema.test.js
       - name: Validate actual project snapshot
         env:
           AI_PROJECT_SNAPSHOT_CI: '1'
