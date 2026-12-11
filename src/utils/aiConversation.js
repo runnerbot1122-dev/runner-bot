@@ -19,13 +19,14 @@ function setMode(ctx, provider="gemini") {
     modes.set(key,value);return value;
 }
 function clearMode(ctx){modes.delete(scopeFor(ctx).key);clearHistory(ctx);}
-function clearHistory(ctx){memory.clear(scopeFor(ctx));require("./aiMultimodalContext").context.clear(ctx);}
+function clearInteractiveHistory(ctx){require("./aiMultimodalContext").context.clear(ctx);require("./aiRichMenu").richMenu.clear(ctx);}
+function clearHistory(ctx){memory.clear(scopeFor(ctx));clearInteractiveHistory(ctx);}
 function getHistoryInfo(ctx){return memory.info(scopeFor(ctx));}
 function setPersistentMemory(ctx, enabled){
     const scope=scopeFor(ctx);
     if(!scope.privateChat)throw Error("Private chat required");
     if(enabled)memory.enable(scope);else memory.disable(scope);
-    require("./aiMultimodalContext").context.clear(ctx);
+    clearInteractiveHistory(ctx);
 }
 async function askConversation({chat,sender,sessionId,sock,provider,text,fallback=[],agentContext=null}){
     const scope=scopeFor({chat,sender,sessionId,sock});
