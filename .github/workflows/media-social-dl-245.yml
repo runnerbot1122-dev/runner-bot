@@ -41,6 +41,45 @@ jobs:
               print('SOCIAL_DL_INTEGRITY_OK')
               print('LIFECYCLE_SCRIPTS', sorted(lifecycle))
               assert not lifecycle, 'Unexpected install-time script: review required'
+              import re
+              patterns = {
+                  'process_environment': r'\bprocess\.env\b',
+                  'home_directory': r'\bhomedir\s*\(|\bprocess\.env\.HOME\b',
+                  'child_process': r'\bchild_process\b',
+                  'filesystem_access': r'\bnode:fs\b|["\x27]fs(?:/promises)?["\x27]',
+                  'dynamic_execution': r'\beval\s*\(|\bnew\s+Function\s*\(',
+                  'network_requests': r'\bfetch\s*\(|\bhttps\.request\s*\(',
+              }
+              seen = set()
+              total = 0
+              counts = {key: 0 for key in patterns}
+              worker_modules = []
+              for member in archive.getmembers():
+                  name = member.name
+                  assert name.startswith('package/') and '..' not in name.split('/')
+                  assert name not in seen and len(seen) < 10000
+                  seen.add(name)
+                  if member.isdir():
+                      continue
+                  assert member.isfile(), 'Non-regular archive entry'
+                  total += member.size
+                  assert total <= 192 * 1024 * 1024
+                  if not name.endswith(('.js','.mjs','.cjs')):
+                      continue
+                  assert member.size <= 24 * 1024 * 1024
+                  source = archive.extractfile(member).read().decode('utf-8', errors='replace')
+                  for key, pattern in patterns.items():
+                      matches = len(re.findall(pattern, source))
+                      counts[key] += matches
+                      if matches and re.fullmatch(r'package/[A-Za-z0-9_./@-]{1,180}', name):
+                          print('AUDIT_FILE', key, name, matches)
+                  if 'savetube' in name.lower():
+                      worker_modules.append(name)
+              print('AUDIT_TOTAL', len(seen), total)
+              for key, count in counts.items():
+                  print('AUDIT_COUNT', key, count)
+              print('SAVETUBE_MODULES', len(worker_modules))
+              print('STATIC_SCAN_NOT_SECURITY_CERTIFICATION')
           PY
       - name: Install locked dependencies without lifecycle scripts
         run: npm ci --ignore-scripts --no-audit --no-fund
