@@ -60,3 +60,22 @@ test("native menu rejection falls back to plain local help",async()=>{
     assert.match(owner.sent[0][1].text,/Documentos PDF/);
     assert.match(owner.sent[0][1].text,/Conversação por voz/);
 });
+
+test("handler admits empty-text rich selections before verified-owner dispatch",async()=>{
+    const fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
+    const source=fs.readFileSync(path.join(__dirname,"../src/core/handler.js"),"utf8");
+    // Exercise the actual production guard with the WhatsApp native-flow reply shape.
+    const guard=source.split("\n").find(line=>line.includes("!texto && !buttonId && !previewMenuId")&&line.includes("!naturalVoiceCandidate")&&line.includes("return;"));
+    assert.ok(guard,"handler early-return guard must be present");
+    const token="a".repeat(32),id="rich_menu|"+token+"|voice";
+    const message={interactiveResponseMessage:{nativeFlowResponseMessage:{paramsJson:JSON.stringify({id})}}};
+    const parsed=JSON.parse(message.interactiveResponseMessage.nativeFlowResponseMessage.paramsJson).id;
+    assert.equal(parseAction(parsed).action,"voice");
+    const fixture={texto:"",buttonId:null,previewMenuId:null,richMenuId:parsed,isStatusMentionForReturn:false,isCallLogForReturn:false,naturalVoiceCandidate:false};
+    const reachesDispatch=vars=>vm.runInNewContext("(function(){"+guard+"\nreturn true;})()",vars);
+    assert.equal(reachesDispatch(fixture),true);
+    assert.equal(reachesDispatch({...fixture,richMenuId:null}),undefined);
+    assert.equal(reachesDispatch({...fixture,richMenuId:null,previewMenuId:"fixture"}),true);
+    assert.ok(source.indexOf("if(richMenuId){")>source.indexOf(guard));
+    assert.match(source,/if\(authorized\)await require\("\.\.\/utils\/aiRichMenu"\)\.richMenu\.select\(\{\.\.\.authorized,naturalOwnerVerified:true\},richMenuId\)/);
+});
