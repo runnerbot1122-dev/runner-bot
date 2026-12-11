@@ -38,7 +38,7 @@ test("group owner can consult context from enabled console without a model call"
         await router.handle(ctx("7console shell on"));
         const r=await router.handle(ctx("\\ ai context"));
         assert.match(r.text,/CommonJS/);
-        assert.match(r.text,/Baileys 6\.7\.24/);
+        assert.ok(r.text.includes("Baileys "+require("../package-lock.json").packages["node_modules/@whiskeysockets/baileys"].version+" (lockfile)"));
         assert.match(r.text,/ctx\.prefix/);
     }finally{await router.handle(ctx("7console close"));}
 });
