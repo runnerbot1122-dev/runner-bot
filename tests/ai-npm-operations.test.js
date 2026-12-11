@@ -24,7 +24,7 @@ test("inspects actual repository lockfile without installation",()=>{
     const root=path.resolve(__dirname,"..");
     const r=inspectNpmProject(fs.readFileSync(path.join(root,"package.json"),"utf8"),fs.readFileSync(path.join(root,"package-lock.json"),"utf8"));
     assert.equal(r.rootMatches,true,JSON.stringify(r.mismatch));
-    assert.ok(r.direct.some(d=>d.name==="@whiskeysockets/baileys"&&d.lockedVersion==="6.7.24"));
+    assert.ok(r.direct.some(d=>d.name==="@whiskeysockets/baileys"&&d.lockedVersion===require("../package-lock.json").packages["node_modules/@whiskeysockets/baileys"].version));
     assert.ok(r.summary.externalOrUnknown>0);
     assert.ok(r.summary.packages>r.direct.length);
 });
