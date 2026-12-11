@@ -23,6 +23,7 @@ jobs:
           run-id: '48820167431'
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/verified-baileys-lock
+          merge-multiple: true
       - name: Verify exact files and update only the migration branch
         shell: bash
         run: |
@@ -32,8 +33,6 @@ jobs:
           node -e 'const fs=require("node:fs");const assert=require("node:assert/strict");const a=JSON.parse(fs.readFileSync("package.json"));const b=JSON.parse(fs.readFileSync(process.argv[1]));assert.equal(a.dependencies["@whiskeysockets/baileys"],"6.7.24");a.dependencies["@whiskeysockets/baileys"]="7.2.1";assert.deepEqual(a,b);const lock=JSON.parse(fs.readFileSync(process.argv[2]));assert.equal(lock.packages["node_modules/@whiskeysockets/baileys"].version,"7.2.1");assert.deepEqual(lock.packages[""].dependencies,b.dependencies)' "$source/package.json" "$source/package-lock.json"
           cp "$source/package.json" "$source/package-lock.json" .
           git add package.json package-lock.json
-          # Remove this single-use workflow from the candidate branch.
-          git rm .github/workflows/baileys-v7-import-tested-lock.yml
           git diff --cached --name-only
           git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Pin Baileys 7.2.1 to exact verified CI manifests"
           git push origin HEAD:refs/heads/feat/baileys-v7-migration
