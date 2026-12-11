@@ -1,7 +1,7 @@
 name: AI Terminal V2
 on:
   push:
-    branches: [feat/ai-terminal-v2]
+    branches: [feat/ai-terminal-v2, release/visual-table]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -64,7 +64,7 @@ jobs:
           AI_DEV_CONTAINER_RUNNER: '1'
         run: node --test --test-concurrency=1 tests/ai-test-runner.test.js tests/ai-developer-console.test.js tests/ai-python-runtime.test.js tests/ai-project-test-runner.test.js tests/ai-project-terminal.test.js tests/ai-worker-transport.test.js tests/ai-command-functional.test.js tests/ai-developer-integration.test.js
   dependency-provisioning:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feat/ai-terminal-v2'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/feat/ai-terminal-v2' || github.ref == 'refs/heads/release/visual-table')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
