@@ -318,6 +318,8 @@ async function handler(sock, m, opcoes = {}) {
         // Reserve preview buttons for the isolated developer console; never route them to installed commands.
         const previewMenuId = typeof interactiveId==="string"&&interactiveId.startsWith("draft_preview|") ? interactiveId : null;
         if (previewMenuId && !require("../utils/aiDraftMenu").parsePreviewAction(previewMenuId)) return;
+        const richMenuId = typeof interactiveId==="string"&&interactiveId.startsWith("rich_menu|") ? interactiveId : null;
+        if(richMenuId&&!require("../utils/aiRichMenu").parseAction(richMenuId))return;
 
         if (interactiveId && interactiveId.startsWith("ytsearch_audio|")) {
             const urlVideo = interactiveId.split("|")[1];
@@ -701,6 +703,15 @@ async function handler(sock, m, opcoes = {}) {
                 const {authorizeConsole}=require("../utils/aiConsoleAuthorization");
                 const authorized=await authorizeConsole({...ctx,isCommand:false,isInternal:false},getPermissions);
                 if(authorized)await require("../utils/aiVoiceConversation").processVoiceConversation({...authorized,naturalOwnerVerified:true});
+            }
+            return;
+        }
+
+        if(richMenuId){
+            if(process.env.BOT_DEV_ORCHESTRATOR==="true"&&!botOff&&ctx.isOwner){
+                const {authorizeConsole}=require("../utils/aiConsoleAuthorization");
+                const authorized=await authorizeConsole(ctx,getPermissions);
+                if(authorized)await require("../utils/aiRichMenu").richMenu.select({...authorized,naturalOwnerVerified:true},richMenuId);
             }
             return;
         }
