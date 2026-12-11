@@ -161,7 +161,7 @@ test("first external recording resolves to a library job and sends its audio",as
 for(const type of ["audio","document"])test("SaveTube uses the first unmapped result on "+type+" selection",async t=>{
  const f=await server(t,{empty:true,youtubeResults:[externalTrack],unmapped:true});
  let token,calls=0,sent;
- const flow=createFlow({clientFactory:()=>f.client,saveTubeEnabled:true,downloadExternal:async link=>{
+ const flow=createFlow({clientFactory:()=>f.client,saveTubeEnabled:true,authorizeExternal:link=>link===externalTrack.external_url,downloadExternal:async link=>{
    assert.equal(link,externalTrack.external_url);calls++;
    return {buffer:bytes,mimetype:"audio/mpeg",format:"mp3"};
  }});
@@ -172,4 +172,24 @@ for(const type of ["audio","document"])test("SaveTube uses the first unmapped re
  await flow.choose(pick,async(_,chat,p)=>{sent=p;});
  await flow.choose(pick,()=>assert.fail("duplicate send"));
  assert.equal(calls,1);assert.deepEqual(sent[type],bytes);
+});
+
+
+test("unapproved external result retains its first link without exposing download buttons",async t=>{
+ const f=await server(t,{empty:true,youtubeResults:[externalTrack],unmapped:true});
+ const replies=[];const ctx={chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>replies.push(text)};
+ const flow=createFlow({clientFactory:()=>f.client,saveTubeEnabled:true,authorizeExternal:()=>false,downloadExternal:()=>assert.fail("must not download")});
+ await flow.search(ctx,()=>assert.fail("must not render"));
+ assert.match(replies[0],/não possui autorização/);assert.ok(replies[0].includes(externalTrack.external_url));
+ assert.equal(f.counts().posts,0);
+});
+test("external authorization revoked before a button click prevents download",async t=>{
+ const f=await server(t,{empty:true,youtubeResults:[externalTrack],unmapped:true});
+ let allowed=true,token;const replies=[];
+ const ctx={chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>replies.push(text)};
+ const flow=createFlow({clientFactory:()=>f.client,saveTubeEnabled:true,authorizeExternal:()=>allowed,downloadExternal:()=>assert.fail("must not download")});
+ await flow.search(ctx,async(_,track,types,t)=>{token=t;});
+ assert.ok(token);allowed=false;
+ await flow.choose({...ctx,args:["audio",token]},()=>assert.fail("must not send"));
+ assert.match(replies.at(-1),/sem autorização/);
 });
