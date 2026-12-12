@@ -203,8 +203,10 @@ test("on-demand unavailable does not retry POST or create a conversion job",asyn
  const f=await server(t,{empty:true,resolveStatus:503});
  const messages=[];
  await createFlow({clientFactory:()=>f.client,onDemandEnabled:true}).search({chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>messages.push(text)},()=>assert.fail("must not render"));
- assert.deepEqual(f.paths,["/v1/library?q=song","/v1/library/resolve"]);
- assert.equal(f.counts().posts,0);assert.match(messages.at(-1),/Não consegui/);
+ assert.equal(f.paths.length,4);
+ assert.deepEqual(f.paths.slice(0,2),["/v1/library?q=song","/v1/library/resolve"]);
+ assert.ok(f.paths[2].startsWith("/v1/catalog/youtube?"));assert.ok(f.paths[3].startsWith("/v1/search?"));
+ assert.equal(f.counts().posts,0);assert.match(messages.at(-1),/temporariamente indisponível/);
 });
 test("on-demand no-match retains metadata fallback",async t=>{
  const f=await server(t,{empty:true,youtubeStatus:503});
@@ -212,4 +214,21 @@ test("on-demand no-match retains metadata fallback",async t=>{
  await createFlow({clientFactory:()=>f.client,onDemandEnabled:true}).search({chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>messages.push(text)},()=>assert.fail("must not render"));
  assert.match(messages.at(-1),/Metadata/);
  assert.equal(f.paths[1],"/v1/library/resolve");assert.equal(f.counts().posts,0);
+});
+
+test("on-demand mode excludes the legacy download API",async t=>{
+ const f=await server(t,{empty:true,youtubeResults:[externalTrack],unmapped:true});
+ const messages=[];
+ await createFlow({clientFactory:()=>f.client,onDemandEnabled:true,saveTubeEnabled:true,downloadExternal:async()=>assert.fail("legacy download")}).search({chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>messages.push(text)},()=>assert.fail("must not render"));
+ assert.match(messages.at(-1),/não está disponível no Media Engine/);
+ assert.ok(messages.at(-1).includes(externalTrack.external_url));
+ assert.equal(f.counts().posts,0);
+});
+test("on-demand outage retains catalog link without retrying acquisition",async t=>{
+ const f=await server(t,{empty:true,resolveStatus:503,youtubeResults:[externalTrack]});
+ const messages=[];
+ await createFlow({clientFactory:()=>f.client,onDemandEnabled:true}).search({chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>messages.push(text)},()=>assert.fail("must not render"));
+ assert.match(messages.at(-1),/temporariamente indisponível/);
+ assert.ok(messages.at(-1).includes(externalTrack.external_url));
+ assert.equal(f.paths.length,3);assert.equal(f.counts().posts,0);
 });
