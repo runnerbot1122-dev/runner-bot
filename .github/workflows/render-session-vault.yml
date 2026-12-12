@@ -12,6 +12,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test tests/session-vault.test.js tests/vault-auth-state.test.js tests/vault-auth-runtime.test.js tests/settings-vault-runtime.test.js tests/render-entrypoint.test.js
+      - run: node --test tests/session-vault.test.js tests/vault-auth-state.test.js tests/vault-auth-runtime.test.js tests/settings-vault-runtime.test.js tests/render-entrypoint.test.js tests/import-render-settings.test.js
 
       - run: node --check src/core/connection.js && node --check src/core/manager.js && node --check pairing-server.js && node --check index.js
