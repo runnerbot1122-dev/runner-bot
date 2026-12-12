@@ -24,7 +24,23 @@ function createFlow({clientFactory=createClient,onDemandEnabled=process.env.RUNN
    if(!q||q.length>200)return reply(ctx,"🎵 Uso: "+ctx.prefix+"play nome da faixa (até 200 caracteres).");
    if(!ctx.chat||!ctx.sender||!ctx.sock)return reply(ctx,"❌ Contexto inválido.");
    try{
-     const client=clientFactory();let results=await client.search(q), acquisitionUnavailable=false;
+     const client=clientFactory();
+     // Search the requested catalogue before attempting any file acquisition.
+     // A missing downloadable file must never hide the first YouTube result.
+     let primary=null, checkedYoutube=false;
+     if(onDemandEnabled&&typeof client.youtubeMetadata==="function"){
+       try{const found=await client.youtubeMetadata(q);checkedYoutube=true;primary=found[0]||null;}catch{}
+     }
+     let results=[], acquisitionUnavailable=false;
+     if(primary){
+       try{if(typeof client.resolveExternal==="function")results=(await client.resolveExternal(primary.link)).map(track=>({...track,videoLink:primary.link}));}
+       catch(error){if(error?.code!=="UNMAPPED_VIDEO"&&error?.status!==404)acquisitionUnavailable=true;}
+       if(!results.length){
+         const caption="🎵 "+primary.title+(primary.artist?" — "+primary.artist:"")+"\n"+primary.link+"\n\n"+(acquisitionUnavailable?"Não foi possível verificar o arquivo agora.":"Áudio indisponível para envio. Abra o link para ouvir.");
+         if(typeof renderPreview==="function"&&await renderPreview(ctx,primary,caption))return;
+         return reply(ctx,caption);
+       }
+     }else results=await client.search(q);
      if(!results.length&&onDemandEnabled&&typeof client.resolveQuery==="function"){
        await reply(ctx,"🔎 Buscando a faixa no serviço de mídia...");
        try{results=await client.resolveQuery(q);}
@@ -36,7 +52,7 @@ function createFlow({clientFactory=createClient,onDemandEnabled=process.env.RUNN
      if(!results.length){
        // Discover the most relevant official result only when no local file exists.
        // Resolve only the first video, through a reviewed source on the engine.
-       let external=[];try{if(typeof client.youtubeMetadata==="function")external=await client.youtubeMetadata(q);}catch{}
+       let external=[];try{if(!checkedYoutube&&typeof client.youtubeMetadata==="function")external=await client.youtubeMetadata(q);}catch{}
        if(external.length){
          const first=external[0];
          let unavailableMessage=acquisitionUnavailable?"O serviço de aquisição está temporariamente indisponível.":"O arquivo não está disponível para envio pelo bot.";
