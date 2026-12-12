@@ -1,0 +1,47 @@
+"use strict";
+const http=require("node:http");
+function readMode(env=process.env){
+    const mode=env.RUNNER_RENDER_MODE||"preflight";
+    if(mode!=="preflight"&&mode!=="live")throw Error("RENDER_MODE_INVALID");
+    if(mode==="live"&&env.RUNNER_AUTH_STORE!=="supabase")throw Error("RENDER_REMOTE_AUTH_REQUIRED");
+    return mode;
+}
+function readPort(env=process.env){
+    const port=Number(env.PORT||10000);
+    if(!Number.isSafeInteger(port)||port<1||port>65535)throw Error("RENDER_PORT_INVALID");
+    return port;
+}
+function createPreflightServer(){
+    return http.createServer((req,res)=>{
+        const path=String(req.url||"").split("?")[0];
+        const known=path==="/api/health"||path==="/api/ready";
+        const allowed=req.method==="GET"||req.method==="HEAD";
+        const status=!known?404:!allowed?405:path==="/api/health"?200:503;
+        const body=JSON.stringify({status:status===200?"ok":status===503?"not_ready":"error",mode:"preflight"});
+        res.writeHead(status,{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Length":Buffer.byteLength(body)});
+        res.end(req.method==="HEAD"?undefined:body);
+    });
+}
+function main(){
+    if(readMode()==="live"){
+        require("../index");
+        return;
+    }
+    const server=createPreflightServer();
+    server.listen(readPort(),"0.0.0.0",()=>console.log("[RENDER] Preflight online; WhatsApp disabled."));
+    let stopping=false;
+    const shutdown=()=>{
+        if(stopping)return;
+        stopping=true;
+        const timeout=setTimeout(()=>process.exit(1),5000);
+        timeout.unref();
+        server.close(()=>{clearTimeout(timeout);process.exit(0);});
+        server.closeIdleConnections?.();
+    };
+    process.on("SIGTERM",shutdown);
+    process.on("SIGINT",shutdown);
+}
+if(require.main===module){
+    try{main();}catch{console.error("[RENDER] Invalid startup configuration.");process.exit(1);}
+}
+module.exports={readMode,readPort,createPreflightServer};
