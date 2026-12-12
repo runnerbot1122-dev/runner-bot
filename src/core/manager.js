@@ -9,6 +9,8 @@ const { obterEstado } = require("./restartState");
 const atualizarYtdlp = require("../utils/atualizarYtdlp"); // 🤖 NOVO: Importação do auto-update
 
 const TEMPO_RECONEXAO = 5000;
+const {vaultMode}=require("./vaultAuthRuntime");
+const remoteAuth=vaultMode();
 
 const {selectPollCanaryBoot}=require("./pollCanaryBoot");
 const pollBoot=selectPollCanaryBoot({sessionsDir:path.join(__dirname,"..","sessions")});
@@ -18,6 +20,9 @@ if(pollBoot.mode==="blocked"){
     console.warn("[POLL-TEST] Inicialização experimental bloqueada; boot normal sem codec experimental.");
 }
 function assertPollSession(id){
+    if(remoteAuth&&id!==remoteAuth.id){
+        const error=Error("AUTH_SESSION_ID_MISMATCH");error.pairingConfiguration=true;throw error;
+    }
     if(restrictedPollSession!==null&&id!==restrictedPollSession){
         const error=Error("Modo experimental exige uma única sessão");
         error.pairingConfiguration=true;
@@ -149,6 +154,7 @@ function tratarFechamento(id, geracao, sock, loggedOut) {
         estado.reinicioAposTentativa = false;
         estado.reinicioManualAtivo = false;
 
+        if(remoteAuth){estado.deslogado=true;return;}
         // 🆕 LIMPEZA AUTOMÁTICA DA SESSÃO CORROMPIDA (Erro 401)
         try {
             const sessionPath = path.join(__dirname, "..", "sessions", id);
@@ -336,8 +342,11 @@ async function carregarSessoesSalvas() {
     }
 }
 
-// Canary mode never launches the default or another saved session.
-if(restrictedPollSession!==null){
+// Remote auth never scans local directories or starts the default session.
+if(remoteAuth){
+    console.log("[AUTH] Inicialização remota restrita a uma sessão.");
+    criarBot(remoteAuth.id).catch(()=>console.error("[AUTH] Falha ao iniciar sessão remota."));
+}else if(restrictedPollSession!==null){
     console.log("[POLL-TEST] Boot restrito a uma sessão previamente registrada.");
     criarBot(restrictedPollSession).catch(erro=>{
         console.error("[POLL-TEST] Falha ao iniciar sessão experimental.");
@@ -362,5 +371,6 @@ setTimeout(() => {
 module.exports = {
     bots,
     criarBot,
-    reiniciarBot
+    reiniciarBot,
+    remoteReady(){return Boolean(remoteAuth&&obterEstado(remoteAuth.id).status==="open"&&obterEstado(remoteAuth.id).socket);}
 };
