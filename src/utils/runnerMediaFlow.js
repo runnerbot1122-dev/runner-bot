@@ -40,7 +40,7 @@ function createFlow({clientFactory=createClient,onDemandEnabled=process.env.RUNN
          const first=external[0];
          let unavailableMessage=acquisitionUnavailable?"O serviço de aquisição está temporariamente indisponível.":"O arquivo não está disponível para envio pelo bot.";
          if(!acquisitionUnavailable&&typeof client.resolveExternal==="function"){
-           try{results=await client.resolveExternal(first.link);}
+           try{results=(await client.resolveExternal(first.link)).map(track=>({...track,videoLink:first.link}));}
            catch(error){
              if(error.code==="UNMAPPED_VIDEO"){
                if(saveTubeEnabled&&!onDemandEnabled)results=[{title:first.title,artist:first.artist,externalLink:first.link,formats:["mp3"]}];
