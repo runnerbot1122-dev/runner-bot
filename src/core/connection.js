@@ -16,6 +16,7 @@ const messageStore = require("../database/messageStore");
 const { enviarAntideleteParaDono } = require("../utils/antideleteSender");
 const { getSoundStickerKit, serializarClip } = require("../utils/soundStickerKit");
 const scheduler = require("./scheduler");
+const {vaultMode,openManagedVaultAuth}=require("./vaultAuthRuntime");
 
 const pareamentosSolicitados = new Set();
 const numerosPareamento = new Map();
@@ -192,7 +193,28 @@ async function iniciarConexao(id, cicloVida = {}){
     const { version } = await fetchLatestWaWebVersion({});
     console.log("Versão WhatsApp:", version);
 
-    const { state, saveCreds } = await useMultiFileAuthState(`src/sessions/${id}`);
+    const remote=vaultMode();
+    if(remote&&remote.id!==id)throw erroConfiguracaoPareamento("AUTH_SESSION_ID_MISMATCH");
+    let managed=null;
+    if(remote){
+        try{
+            managed=await openManagedVaultAuth({
+                namespace:remote.namespace,
+                baileys:require("@whiskeysockets/baileys"),
+                onFatal:()=>{
+                    console.error("[AUTH] Falha de persistência ou bloqueio; encerrando processo.");
+                    process.exit(1);
+                }
+            });
+        }catch(error){
+            if(["AUTH_STATE_MISSING","AUTH_SESSION_UNREGISTERED","AUTH_STATE_INVALID","VAULT_KEY_INVALID","VAULT_URL_INVALID","VAULT_API_KEY_INVALID","AUTH_CODEC_UNAVAILABLE"].includes(error?.code||error?.message)){
+                throw erroConfiguracaoPareamento("Sessão remota indisponível; requer preparação autorizada.");
+            }
+            throw error;
+        }
+    }
+    const {state,saveCreds}=managed||await useMultiFileAuthState(`src/sessions/${id}`);
+    try {
 
     const groupMetadataCache = new Map();
     let pollCanary = null;
@@ -233,6 +255,7 @@ async function iniciarConexao(id, cicloVida = {}){
         typeof cicloVida.registrarSocket === "function" &&
         cicloVida.registrarSocket(sock, geracao) === false
     ){
+        if(managed){managed.abort();throw Error("AUTH_SOCKET_OBSOLETE");}
         try{ sock.ws?.close?.(); }
         catch(e){ console.error("Falha ao fechar socket obsoleto:", e.message); }
         return sock;
@@ -468,11 +491,16 @@ async function iniciarConexao(id, cicloVida = {}){
         }
     });
 
+    let remoteClosing=false;
     sock.ev.on("connection.update", (update)=>{
         const { connection, lastDisconnect } = update;
         console.log("STATUS:", update.connection);
 
         if(connection === "open"){
+            if(managed){
+                if(remoteClosing)return;
+                try{managed.assertActive();}catch{return;}
+            }
             let aceito = true;
             if(typeof cicloVida.aoAbrir === "function"){
                 aceito = cicloVida.aoAbrir(sock, geracao) !== false;
@@ -494,14 +522,32 @@ async function iniciarConexao(id, cicloVida = {}){
             scheduler.unregisterSession(id, sock);
             if(loggedOut) logger.error("Sessão deslogada.");
             else logger.info("Reconectando sessão...");
-            if(typeof cicloVida.aoFechar === "function"){
-                cicloVida.aoFechar({ socket: sock, geracao, statusCode: erro, loggedOut });
-            }
+            const notify=()=>{
+                if(typeof cicloVida.aoFechar === "function"){
+                    cicloVida.aoFechar({ socket: sock, geracao, statusCode: erro, loggedOut });
+                }
+            };
+            if(managed){
+                if(remoteClosing)return;
+                remoteClosing=true;
+                (async()=>{
+                    if(loggedOut){
+                        state.creds.registered=false;
+                        await saveCreds();
+                    }
+                    await managed.close();
+                    notify();
+                })().catch(()=>managed.abort());
+            }else notify();
         }
     });
 
     await solicitarPareamento(id, sock, state, cicloVida, geracao);
     return sock;
+    }catch(error){
+        if(managed)managed.abort();
+        throw error;
+    }
 }
 
 module.exports = iniciarConexao;
