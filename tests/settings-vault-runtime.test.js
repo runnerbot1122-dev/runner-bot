@@ -1,0 +1,64 @@
+"use strict";
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const fs=require("node:fs");
+const os=require("node:os");
+const path=require("node:path");
+const {readSnapshot,restoreSnapshot,openSettingsVault}=require("../src/core/settingsVaultRuntime");
+const seed=Buffer.from(JSON.stringify({version:1,files:{"groups.json":{"test":{prefix:"7"}},"users.json":{"test":{xp:42}},"scheduledTasks.json":{"test":{enabled:true}}}}));
+function fixture(t,{missing=false}={}){
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"runner-settings-"));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ let row=missing?null:{revision:1,bytes:seed};
+ let active=true,fatal=0;
+ const calls=[],timers=new Map();
+ const lease={
+   assertActive(){if(!active)throw Error("expired");},
+   async read(){return row;},
+   async write(namespace,bytes,rev){assert.equal(rev,row.revision);calls.push("write");row={revision:rev+1,bytes:Buffer.from(bytes)};return row.revision;},
+   async renew(){calls.push("renew");return true;},
+   async release(){calls.push("release");return true;}
+ };
+ return {dir,calls,timers,expire(){active=false;},fatal:()=>fatal,row:()=>row,open:()=>openSettingsVault({namespace:"fixture",storageDir:dir,vault:{acquire:async()=>lease},onFatal:()=>fatal++,setIntervalFn:(fn,ms)=>{timers.set(ms,fn);return ms;},clearIntervalFn:ms=>timers.delete(ms)})};
+}
+test("restore validates and preserves all three settings databases",t=>{
+ const f=fixture(t);
+ restoreSnapshot(f.dir,seed);
+ assert.deepEqual(JSON.parse(readSnapshot(f.dir)),JSON.parse(seed));
+ assert.throws(()=>restoreSnapshot(f.dir,seed),{code:"SETTINGS_TARGET_NOT_EMPTY"});
+ assert.throws(()=>restoreSnapshot(f.dir,Buffer.from('{"version":2}')),{code:"SETTINGS_FORMAT"});
+});
+test("settings runtime restores before boot, skips identical state, and saves updates",async t=>{
+ const f=fixture(t),a=await f.open();
+ assert.equal(await a.flush(),false);
+ fs.writeFileSync(path.join(f.dir,"groups.json"),'{"test":{"prefix":"!"}}');
+ assert.equal(await a.flush(),true);
+ assert.equal(await a.flush(),false);
+ assert.equal(JSON.parse(f.row().bytes).files["groups.json"].test.prefix,"!");
+ fs.writeFileSync(path.join(f.dir,"users.json"),'{"test":{"xp":44}}');
+ await a.close();
+ assert.deepEqual(f.calls,["write","write","release"]);
+ assert.equal(JSON.parse(f.row().bytes).files["users.json"].test.xp,44);
+ assert.equal(f.timers.size,0);
+});
+test("missing remote snapshot blocks boot without generating empty settings",async t=>{
+ const f=fixture(t,{missing:true});
+ await assert.rejects(f.open(),{code:"SETTINGS_SNAPSHOT_MISSING"});
+ assert.deepEqual(fs.readdirSync(f.dir),[]);
+ assert.deepEqual(f.calls,["release"]);
+});
+test("expiry or malformed settings triggers fatal shutdown instead of overwriting remote state",async t=>{
+ const f=fixture(t),a=await f.open();
+ fs.writeFileSync(path.join(f.dir,"groups.json"),"corrupt");
+ await assert.rejects(a.flush());
+ assert.equal(f.fatal(),1);
+ assert.equal(f.row().revision,1);
+ assert.equal(f.timers.size,0);
+});
+test("symlinked database file is rejected",t=>{
+ const f=fixture(t);
+ restoreSnapshot(f.dir,seed);
+ fs.unlinkSync(path.join(f.dir,"groups.json"));
+ fs.symlinkSync(path.join(f.dir,"users.json"),path.join(f.dir,"groups.json"));
+ assert.throws(()=>readSnapshot(f.dir),{code:"SETTINGS_FILE_INVALID"});
+});
