@@ -523,10 +523,16 @@ function criarServicoYtDlp({
         } catch (error) {
             if (timerAmostragem) clearInterval(timerAmostragem);
             const stderr = resumirStderr(error?.stderr);
+            const stdout = stderr ? "" : resumirStderr(error?.stdout);
+            const diagnostico = stderr
+                ? ` stderr=${JSON.stringify(stderr)}`
+                : stdout
+                    ? ` stdout=${JSON.stringify(stdout)}`
+                    : "";
             registrarEtapa(
                 etapa,
                 "erro",
-                `code=${String(error?.code ?? "-")} signal=${String(error?.signal ?? "-")} killed=${Boolean(error?.killed)}${stderr ? ` stderr=${JSON.stringify(stderr)}` : ""}`
+                `code=${String(error?.code ?? "-")} signal=${String(error?.signal ?? "-")} killed=${Boolean(error?.killed)}${diagnostico}`
             );
             throw error;
         }
