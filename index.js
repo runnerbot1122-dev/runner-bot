@@ -4,11 +4,11 @@ const {vaultMode}=require("./src/core/vaultAuthRuntime");
 async function boot(){
     const remote=vaultMode();
     if(remote){
-        const path=require("node:path");
+        const {prepareSettingsStoragePath}=require("./src/core/settingsStoragePath");
         const {openSettingsVault}=require("./src/core/settingsVaultRuntime");
         await openSettingsVault({
             namespace:"settings:"+remote.id,
-            storageDir:path.join(__dirname,"src","database","storage"),
+            storageDir:prepareSettingsStoragePath(),
             onFatal:()=>{
                 console.error("[SETTINGS] Falha na persistência; encerrando processo.");
                 process.exit(1);
