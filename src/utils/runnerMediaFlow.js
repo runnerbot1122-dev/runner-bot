@@ -4,7 +4,7 @@ const {createClient}=require("./runnerMediaClient");
 const {downloadExternalAudio,isExternalAudioEnabled,isAuthorizedExternal}=require("./playYoutubeAudio");
 const TYPES={audio:"mp3",document:"mp3",video:"mp4"};
 const TOKEN=/^[a-f0-9]{32}$/;
-function createFlow({clientFactory=createClient,externalAudioEnabled=isExternalAudioEnabled(),downloadExternal=downloadExternalAudio,authorizeExternal=isAuthorizedExternal,now=Date.now,ttlMs=300000,maxMenus=500,maxActive=1}={}){
+function createFlow({clientFactory=createClient,onDemandEnabled=process.env.RUNNER_MEDIA_ON_DEMAND==='true',externalAudioEnabled=isExternalAudioEnabled(),downloadExternal=downloadExternalAudio,authorizeExternal=isAuthorizedExternal,now=Date.now,ttlMs=300000,maxMenus=500,maxActive=1}={}){
  const menus=new Map();let active=0;
  function same(ctx,m){return Boolean(ctx.chat&&ctx.sender&&ctx.sock&&ctx.chat===m.chat&&ctx.sender===m.sender&&ctx.sock===m.sock&&ctx.sessionId===m.sessionId);}
  function sweep(){for(const [k,m] of menus)if(m.expires<=now())menus.delete(k);}
@@ -19,33 +19,45 @@ function createFlow({clientFactory=createClient,externalAudioEnabled=isExternalA
    if(e?.code==="CONFIG"||e?.status===401)return "❌ Serviço de mídia ainda não configurado.";
    return "❌ Não consegui concluir a operação de mídia agora.";
  }
- async function search(ctx,render){
+ async function search(ctx,render,renderPreview){
    const q=(Array.isArray(ctx.args)?ctx.args:[]).join(" ").trim();
    if(!q||q.length>200)return reply(ctx,"🎵 Uso: "+ctx.prefix+"play nome da faixa (até 200 caracteres).");
    if(!ctx.chat||!ctx.sender||!ctx.sock)return reply(ctx,"❌ Contexto inválido.");
    try{
-     const client=clientFactory();let results=await client.search(q);
+     const client=clientFactory();let results=await client.search(q), acquisitionUnavailable=false;
+     if(!results.length&&onDemandEnabled&&typeof client.resolveQuery==="function"){
+       await reply(ctx,"🔎 Buscando a faixa no serviço de mídia...");
+       try{results=await client.resolveQuery(q);}
+       catch(error){
+         if(error?.status!==503)throw error;
+         acquisitionUnavailable=true;
+       }
+     }
      if(!results.length){
        // Discover the most relevant official result only when no local file exists.
        // Resolve only the first video, through a reviewed source on the engine.
        let external=[];try{if(typeof client.youtubeMetadata==="function")external=await client.youtubeMetadata(q);}catch{}
        if(external.length){
          const first=external[0];
-         let unavailableMessage="O arquivo não está disponível para envio pelo bot.";
-         if(typeof client.resolveExternal==="function"){
-           try{results=await client.resolveExternal(first.link);}
+         let unavailableMessage=acquisitionUnavailable?"O serviço de aquisição está temporariamente indisponível.":"O arquivo não está disponível para envio pelo bot.";
+         if(!acquisitionUnavailable&&typeof client.resolveExternal==="function"){
+           try{results=(await client.resolveExternal(first.link)).map(track=>({...track,videoLink:first.link}));}
            catch(error){
              if(error.code==="UNMAPPED_VIDEO"){
-               if(externalAudioEnabled&&authorizeExternal(first.link))results=[{title:first.title,artist:first.artist,externalLink:first.link,formats:["mp3"]}];
-               else unavailableMessage=externalAudioEnabled?"O arquivo não possui autorização de envio neste bot.":"O envio de áudio externo está desativado neste bot.";
+               if(externalAudioEnabled&&!onDemandEnabled&&authorizeExternal(first.link))results=[{title:first.title,artist:first.artist,externalLink:first.link,formats:["mp3"]}];
+               else unavailableMessage=onDemandEnabled?"O arquivo não está disponível no Media Engine.":externalAudioEnabled?"O arquivo não possui autorização de envio neste bot.":"O envio de áudio externo está desativado neste bot.";
              }else if(error.status!==404)throw error;
            }
          }
-         if(!results.length)return reply(ctx,"🎵 Resultado de pesquisa no YouTube:\n"+first.title+(first.artist?" — "+first.artist:"")+"\n"+first.link+"\n\n"+unavailableMessage);
+         if(!results.length){
+           const caption="🎵 Resultado de pesquisa no YouTube:\n"+first.title+(first.artist?" — "+first.artist:"")+"\n"+first.link+"\n\n"+unavailableMessage;
+           if(typeof renderPreview==="function"&&await renderPreview(ctx,first,caption))return;
+           return reply(ctx,caption);
+         }
        }else{
          let suggestions=[];try{suggestions=await client.metadata(q);}catch{}
-         const lines=suggestions.map(t=>("• "+t.title+(t.artist?" — "+t.artist:"")));
-         return reply(ctx,"Nenhum arquivo autorizado disponível na biblioteca. A pesquisa de metadados não fornece áudio."+(lines.length?"\n\nResultados de catálogo:\n"+lines.join("\n"):""));
+         const lines=(onDemandEnabled?suggestions.slice(0,1):suggestions).map(t=>("• "+t.title+(t.artist?" — "+t.artist:"")));
+         return reply(ctx,(acquisitionUnavailable?"O serviço de aquisição está temporariamente indisponível.":"Nenhum arquivo autorizado disponível na biblioteca. A pesquisa de metadados não fornece áudio.")+(lines.length?"\n\nResultados de catálogo:\n"+lines.join("\n"):""));
        }
      }
      const track=results[0];sweep();
