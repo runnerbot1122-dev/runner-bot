@@ -1,5 +1,5 @@
 "use strict";
-const {MAX_PLAINTEXT}=require("./sessionVaultCrypto");
+const {MAX_PLAINTEXT}=require("../utils/sessionVaultCrypto");
 function fault(code){return Object.assign(new Error(code),{code});}
 const safeName=x=>typeof x==="string"&&x.length>0&&x.length<=512&&!/[\x00-\x1f\x7f]/.test(x)&&!["__proto__","prototype","constructor"].includes(x);
 
