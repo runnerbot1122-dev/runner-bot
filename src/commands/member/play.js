@@ -11,8 +11,9 @@ function criarBizNode(){
  {tag:"quality_control",attrs:{source_type:"third_party"}}]};
 }
 async function render(ctx,track,types,token,count){
- const duration=track.duration_ms==null?"N/A":Math.round(track.duration_ms/1000)+" s";
- const text=fonteNYX("🎵 *RUNNER MEDIA ENGINE*\n\n📄 *Título:* "+track.title+"\n👤 *Autor:* "+track.artist+"\n⏱️ *Duração:* "+duration+"\n📁 *"+(track.externalLink?"YouTube":"Biblioteca autorizada")+"*\n"+(count>1?"Outras faixas encontradas: "+(count-1)+". Refine a pesquisa para selecioná-las.\n":"")+"\nEscolha uma opção:");
+ const seconds=track.duration_ms==null?null:Math.round(track.duration_ms/1000);
+ const duration=seconds===null?"N/A":Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
+ const text=fonteNYX("🎵 *RUNNER MEDIA ENGINE*\n\n📄 *Título:* "+track.title+"\n👤 *Autor:* "+track.artist+"\n⏱️ *Duração:* "+duration+"\n📁 *"+(track.videoLink||track.externalLink?"YouTube":"Biblioteca autorizada")+"*\n"+(count>1?"Outras faixas encontradas: "+(count-1)+". Refine a pesquisa para selecioná-las.\n":"")+"\nEscolha uma opção:");
  const buttons=types.map(type=>proto.Message.InteractiveMessage.NativeFlowMessage.NativeFlowButton.create({name:"quick_reply",buttonParamsJson:JSON.stringify({display_text:LABEL[type],id:"play_"+type+"|"+token})}));
  const header=await prepareCoverHeader({trackId:track.id,load:()=>loadVideoCover(track.videoLink||track.externalLink),upload:ctx.sock.waUploadToServer,prepareMedia:prepareWAMessageMedia,createHeader:value=>proto.Message.InteractiveMessage.Header.create(value)});
  const interactiveMessage=proto.Message.InteractiveMessage.create({
@@ -27,4 +28,10 @@ async function render(ctx,track,types,token,count){
  sendNYX.attachNewsletterContext(msg.message);
  await ctx.sock.relayMessage(ctx.chat,msg.message,{messageId:msg.key.id,additionalNodes});
 }
-module.exports={name:["play","ytplay","playmusic"],description:"Pesquisa na biblioteca autorizada do Runner Media Engine",execute:ctx=>flow.search(ctx,render)};
+async function renderPreview(ctx,track,caption){
+ const image=await loadVideoCover(track.link);
+ if(!image)return false;
+ await sendNYX.sendCommandReply(ctx,{image,caption});
+ return true;
+}
+module.exports={name:["play","ytplay","playmusic"],description:"Pesquisa na biblioteca autorizada do Runner Media Engine",execute:ctx=>flow.search(ctx,render,renderPreview)};
