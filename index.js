@@ -1,3 +1,25 @@
 require("dotenv").config();
-require("./pairing-server");
-require("./src/core/manager");
+const {vaultMode}=require("./src/core/vaultAuthRuntime");
+
+async function boot(){
+    const remote=vaultMode();
+    if(remote){
+        const path=require("node:path");
+        const {openSettingsVault}=require("./src/core/settingsVaultRuntime");
+        await openSettingsVault({
+            namespace:"settings:"+remote.id,
+            storageDir:path.join(__dirname,"src","database","storage"),
+            onFatal:()=>{
+                console.error("[SETTINGS] Falha na persistência; encerrando processo.");
+                process.exit(1);
+            }
+        });
+        console.log("[SETTINGS] Configurações restauradas.");
+    }
+    require("./pairing-server");
+    require("./src/core/manager");
+}
+boot().catch(()=>{
+    console.error("[BOOT] Inicialização interrompida por falha de configuração ou armazenamento.");
+    process.exit(1);
+});
