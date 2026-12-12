@@ -29,14 +29,16 @@ function createFlow({clientFactory=createClient,onDemandEnabled=process.env.RUNN
      // A missing downloadable file must never hide the first YouTube result.
      let primary=null, checkedYoutube=false;
      if(onDemandEnabled&&typeof client.youtubeMetadata==="function"){
-       try{const found=await client.youtubeMetadata(q);checkedYoutube=true;primary=found[0]||null;}catch{}
+       checkedYoutube=true;
+       try{const found=await client.youtubeMetadata(q);primary=found[0]||null;}catch{}
      }
      let results=[], acquisitionUnavailable=false;
      if(primary){
+       await reply(ctx,"🔎 Verificando disponibilidade da faixa...");
        try{if(typeof client.resolveExternal==="function")results=(await client.resolveExternal(primary.link)).map(track=>({...track,videoLink:primary.link}));}
        catch(error){if(error?.code!=="UNMAPPED_VIDEO"&&error?.status!==404)acquisitionUnavailable=true;}
        if(!results.length){
-         const caption="🎵 "+primary.title+(primary.artist?" — "+primary.artist:"")+"\n"+primary.link+"\n\n"+(acquisitionUnavailable?"Não foi possível verificar o arquivo agora.":"Áudio indisponível para envio. Abra o link para ouvir.");
+         const caption="🎵 "+primary.title+(primary.artist?" — "+primary.artist:"")+"\n"+primary.link+"\n\n"+(acquisitionUnavailable?"Serviço de áudio temporariamente indisponível.":"Áudio indisponível para envio. Abra o link para ouvir.");
          if(typeof renderPreview==="function"&&await renderPreview(ctx,primary,caption))return;
          return reply(ctx,caption);
        }
