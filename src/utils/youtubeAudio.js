@@ -196,6 +196,27 @@ function formatarMiB(bytes) {
         : "na";
 }
 
+function resumirStderr(value) {
+    return String(value || "")
+        .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
+        .replace(/https?:\/\/[^\s"'<>]+/gi, value => {
+            try {
+                const url = new URL(value);
+                url.username = "";
+                url.password = "";
+                url.search = url.search ? "?[parâmetros ocultos]" : "";
+                url.hash = "";
+                return url.toString();
+            } catch {
+                return "[URL omitida]";
+            }
+        })
+        .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 1200);
+}
+
 async function lerTextoDiagnostico(fileSystem, caminho) {
     try {
         return String(await fileSystem.readFile(caminho, "utf8")).trim();
@@ -501,10 +522,11 @@ function criarServicoYtDlp({
             return resultado;
         } catch (error) {
             if (timerAmostragem) clearInterval(timerAmostragem);
+            const stderr = resumirStderr(error?.stderr);
             registrarEtapa(
                 etapa,
                 "erro",
-                `code=${String(error?.code ?? "-")} signal=${String(error?.signal ?? "-")} killed=${Boolean(error?.killed)}`
+                `code=${String(error?.code ?? "-")} signal=${String(error?.signal ?? "-")} killed=${Boolean(error?.killed)}${stderr ? ` stderr=${JSON.stringify(stderr)}` : ""}`
             );
             throw error;
         }
