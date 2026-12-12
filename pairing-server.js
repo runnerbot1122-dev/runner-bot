@@ -14,6 +14,11 @@ app.get('/api/health', (req, res) => {
     res.json({ status: 'ok', service: 'runner-bot-api' });
 });
 
+app.get('/api/ready', (req, res) => {
+    const ready = manager.remoteReady?.() === true;
+    res.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'not_ready' });
+});
+
 app.get('/api/stats', (req, res) => {
     let active = 0;
     try {
@@ -32,6 +37,7 @@ app.get('/api/stats', (req, res) => {
 });
 
 app.post('/api/pair', async (req, res) => {
+    if (process.env.RUNNER_AUTH_STORE === 'supabase') return res.status(403).json({ error: 'Pareamento desativado neste modo.' });
     try {
         const raw = req.body?.number;
         if (!raw || typeof raw !== 'string') {
