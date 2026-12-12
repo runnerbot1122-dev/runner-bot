@@ -232,3 +232,25 @@ test("on-demand outage retains catalog link without retrying acquisition",async 
  assert.ok(messages.at(-1).includes(externalTrack.external_url));
  assert.equal(f.paths.length,3);assert.equal(f.counts().posts,0);
 });
+
+test("metadata-only preview keeps original video link and never creates a download menu",async t=>{
+ const f=await server(t,{empty:true,youtubeResults:[externalTrack],unmapped:true});
+ const replies=[],previews=[];
+ const ctx={chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>replies.push(text)};
+ await createFlow({clientFactory:()=>f.client,onDemandEnabled:true,saveTubeEnabled:false}).search(ctx,()=>assert.fail("no download menu"),async(_,item,caption)=>{
+   previews.push(item);
+   assert.equal(item.link,externalTrack.external_url);
+   assert.ok(caption.includes(item.link));
+   assert.match(caption,/não está disponível no Media Engine/);
+   return true;
+ });
+ assert.equal(previews.length,1);assert.equal(replies.length,1);
+ assert.equal(f.counts().posts,0);
+});
+test("missing preview image falls back to the same metadata text",async t=>{
+ const f=await server(t,{empty:true,youtubeResults:[externalTrack],unmapped:true});
+ const replies=[];
+ await createFlow({clientFactory:()=>f.client,onDemandEnabled:true,saveTubeEnabled:false}).search({chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>replies.push(text)},()=>assert.fail("no download menu"),async()=>false);
+ assert.equal(replies.length,2);assert.ok(replies.at(-1).includes(externalTrack.external_url));
+ assert.equal(f.counts().posts,0);
+});
