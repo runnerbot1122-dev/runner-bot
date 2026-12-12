@@ -18,7 +18,7 @@ function createFlow({clientFactory=createClient,onDemandEnabled=process.env.RUNN
    if(e?.code==="CONFIG"||e?.status===401)return "❌ Serviço de mídia ainda não configurado.";
    return "❌ Não consegui concluir a operação de mídia agora.";
  }
- async function search(ctx,render){
+ async function search(ctx,render,renderPreview){
    const q=(Array.isArray(ctx.args)?ctx.args:[]).join(" ").trim();
    if(!q||q.length>200)return reply(ctx,"🎵 Uso: "+ctx.prefix+"play nome da faixa (até 200 caracteres).");
    if(!ctx.chat||!ctx.sender||!ctx.sock)return reply(ctx,"❌ Contexto inválido.");
@@ -48,7 +48,11 @@ function createFlow({clientFactory=createClient,onDemandEnabled=process.env.RUNN
              }else if(error.status!==404)throw error;
            }
          }
-         if(!results.length)return reply(ctx,"🎵 Resultado de pesquisa no YouTube:\n"+first.title+(first.artist?" — "+first.artist:"")+"\n"+first.link+"\n\n"+unavailableMessage);
+         if(!results.length){
+           const caption="🎵 Resultado de pesquisa no YouTube:\n"+first.title+(first.artist?" — "+first.artist:"")+"\n"+first.link+"\n\n"+unavailableMessage;
+           if(typeof renderPreview==="function"&&await renderPreview(ctx,first,caption))return;
+           return reply(ctx,caption);
+         }
        }else{
          let suggestions=[];try{suggestions=await client.metadata(q);}catch{}
          const lines=(onDemandEnabled?suggestions.slice(0,1):suggestions).map(t=>("• "+t.title+(t.artist?" — "+t.artist:"")));
