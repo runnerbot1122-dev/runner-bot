@@ -12,7 +12,7 @@ function vaultMode(env=process.env){
  return {id,namespace:"baileys:"+id};
 }
 
-async function openManagedVaultAuth({namespace,baileys,vault=createSessionVault(),onFatal=()=>process.exit(1),setIntervalFn=setInterval,clearIntervalFn=clearInterval}){
+async function openManagedVaultAuth({namespace,baileys,allowCreate=false,vault=createSessionVault(),onFatal=()=>process.exit(1),setIntervalFn=setInterval,clearIntervalFn=clearInterval}){
  const lease=await vault.acquire(namespace);
  let auth=null,closed=false,fatal=false,renewing=false,renewTimer,guardTimer,closeTask;
  function clearTimers(){
@@ -38,9 +38,9 @@ async function openManagedVaultAuth({namespace,baileys,vault=createSessionVault(
  try{
    renewTimer=setIntervalFn(renew,20000);
    guardTimer=setIntervalFn(()=>{if(!closed&&!fatal){try{check();}catch{}}},1000);
-   auth=await openSegmentedAuth({vault:lease,namespace,baileys,onFailure:abort});
+   auth=await openSegmentedAuth({vault:lease,namespace,baileys,onFailure:abort,allowCreate:allowCreate===true});
    check();
-   if(auth.state.creds.registered!==true)throw Error("AUTH_SESSION_UNREGISTERED");
+   if(auth.state.creds.registered!==true&&allowCreate!==true)throw Error("AUTH_SESSION_UNREGISTERED");
  }catch(e){
    clearTimers();
    if(!fatal){try{await auth?.close();}catch{}try{await lease.release();}catch{}}
