@@ -45,7 +45,7 @@ async function openSegmentedAuth({vault,namespace,baileys,onFailure=()=>{}}){
  }
  function keyName(type,id){
    if(!safePart(type)||!safePart(id))throw failure("AUTH_KEY_INVALID");
-   return "key:"+type+":"+id;
+   return "key:"+type.length+":"+type+":"+id;
  }
  async function hydrate(names){
    const missing=Array.from(new Set(names)).filter(n=>!cache.has(n));
