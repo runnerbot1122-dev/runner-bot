@@ -1,6 +1,6 @@
 "use strict";
 const {createSessionVault}=require("../utils/sessionVault");
-const {openVaultAuth}=require("./vaultAuthState");
+const {openSegmentedAuth}=require("./vaultAuthSegmented");
 
 function vaultMode(env=process.env){
  const mode=env.RUNNER_AUTH_STORE||"local";
@@ -38,7 +38,7 @@ async function openManagedVaultAuth({namespace,baileys,vault=createSessionVault(
  try{
    renewTimer=setIntervalFn(renew,20000);
    guardTimer=setIntervalFn(()=>{if(!closed&&!fatal){try{check();}catch{}}},1000);
-   auth=await openVaultAuth({vault:lease,namespace,baileys,allowCreate:false,onFailure:abort});
+   auth=await openSegmentedAuth({vault:lease,namespace,baileys,onFailure:abort});
    check();
    if(auth.state.creds.registered!==true)throw Error("AUTH_SESSION_UNREGISTERED");
  }catch(e){
