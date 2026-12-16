@@ -92,10 +92,10 @@ async function openSegmentedAuth({vault,namespace,baileys,onFailure=()=>{}}){
          normalized[type]=Object.create(null);
          for(const [id,value] of Object.entries(entries)){
            if(!safePart(id))throw failure("AUTH_KEY_INVALID");
-           normalized[type][id]=value===undefined?null:value;
+           normalized[type][id]=value===undefined?null:clone(value);
          }
        }
-       updates=clone(normalized);
+       updates=normalized;
      }catch(e){return Promise.reject(stop(e));}
      return enqueue(async()=>{
        if(!updates||typeof updates!=="object"||Array.isArray(updates))throw failure("AUTH_KEY_INVALID");
