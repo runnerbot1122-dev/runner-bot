@@ -19,7 +19,7 @@ function fixture({registered=true,missing=false}={}){
    async release(){calls.push("release");active=false;return true;}
  };
  return {calls,timers,expire(){active=false;},failRenew(){failRenew=true;},fatalCount:()=>fatal,
-   open:()=>openManagedVaultAuth({namespace:"fixture",baileys,vault:{acquire:async()=>lease},onFatal:()=>fatal++,
+   open:(options={})=>openManagedVaultAuth({namespace:"fixture",baileys,...options,vault:{acquire:async()=>lease},onFatal:()=>fatal++,
     setIntervalFn:(fn,ms)=>{timers.set(ms,fn);return ms;},clearIntervalFn:ms=>timers.delete(ms)})};
 }
 test("local mode stays default and remote mode requires exactly one configured session",()=>{
@@ -61,4 +61,14 @@ test("missing or revoked credentials do not generate a new account",async()=>{
    assert.deepEqual(f.calls,["release"]);
    assert.equal(f.timers.size,0);
  }
+});
+
+test("explicit initialization retains lease and persists fresh synthetic state",async()=>{
+ const f=fixture({missing:true});
+ const a=await f.open({allowCreate:true,baileys:{...baileys,initAuthCreds:()=>({registered:false,synthetic:true})}});
+ assert.equal(a.state.creds.registered,false);
+ assert.deepEqual(f.calls,["write"]);
+ await a.close();
+ assert.deepEqual(f.calls,["write","release"]);
+ assert.equal(f.timers.size,0);
 });
