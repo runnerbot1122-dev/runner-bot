@@ -72,7 +72,7 @@ function restoreSnapshot(storageDir,bytes){
 async function openSettingsVault({namespace,storageDir,vault=createSessionVault(),onFatal=()=>process.exit(1),setIntervalFn=setInterval,clearIntervalFn=clearInterval}){
  const lease=await vault.acquire(namespace);
  let timer,renewTimer,guardTimer,closed=false,fatal=false,closing=false,tail=Promise.resolve(),scheduled=false;
- let revision,previous;
+ let revision,previous,closeTask;
  function clear(){for(const t of [timer,renewTimer,guardTimer])if(t!==undefined)clearIntervalFn(t);}
  function abort(){if(!fatal){fatal=true;clear();onFatal("SETTINGS_VAULT_FATAL");}}
  function check(){if(fatal||closed)throw fault("SETTINGS_STOPPED");lease.assertActive();}
@@ -109,13 +109,16 @@ async function openSettingsVault({namespace,storageDir,vault=createSessionVault(
    try{await lease.release();}catch{}
    throw e;
  }
- async function close(){
-   if(closing||closed)return;
+ function close(){
+   if(closeTask)return closeTask;
    closing=true;clear();
-   await tail;
-   if(fatal)return;
-   try{await flush();await lease.release();closed=true;}catch(e){abort();throw e;}
+   closeTask=(async()=>{
+     await tail;
+     if(fatal)return;
+     try{await flush();await lease.release();closed=true;}catch(e){abort();throw e;}
+   })();
+   return closeTask;
  }
- return {flush:()=>queue(flush),close,assertActive:check};
+ return {flush:()=>closing||closed?Promise.reject(fault("SETTINGS_STOPPED")):queue(flush),close,assertActive:check};
 }
 module.exports={FILES,readSnapshot,restoreSnapshot,openSettingsVault};
