@@ -11,20 +11,21 @@ function createSessionVault({url=process.env.SUPABASE_URL,apiKey=process.env.SUP
  if(typeof apiKey!=="string"||!/^sb_secret_[A-Za-z0-9_-]{20,}$/.test(apiKey))throw err("VAULT_API_KEY_INVALID");
  const crypto=createVaultCrypto(key);
  const endpoint=base.origin+"/rest/v1/runner_session_vault";
- async function request(method,params,body,rpc=null){
+ const itemsEndpoint=base.origin+"/rest/v1/runner_session_items";
+ async function request(method,params,body,rpc=null,{resource=endpoint,maxRows=1,maxResponse=MAX_ENVELOPE+4096}={}){
    const headers={apikey:apiKey,Accept:"application/json","Content-Type":"application/json",Prefer:"return=representation"};
    let response;
    try{
-     response=await fetchImpl((rpc?base.origin+"/rest/v1/rpc/"+rpc:endpoint)+"?"+new URLSearchParams(params),{method,headers,...(body!==undefined?{body:JSON.stringify(body)}:{}),redirect:"error",signal:AbortSignal.timeout(15000)});
+     response=await fetchImpl((rpc?base.origin+"/rest/v1/rpc/"+rpc:resource)+"?"+new URLSearchParams(params),{method,headers,...(body!==undefined?{body:JSON.stringify(body)}:{}),redirect:"error",signal:AbortSignal.timeout(15000)});
    }catch{throw err("VAULT_NETWORK");}
    if(!response.ok){await response.body?.cancel().catch(()=>{});throw err(response.status===409?"VAULT_CONFLICT":"VAULT_HTTP_"+response.status);}
    if(!response.body)throw err("VAULT_RESPONSE");
    const reader=response.body.getReader(),parts=[];let size=0,done=false;
    try{
-     for(;;){const p=await reader.read();if(p.done){done=true;break;}size+=p.value.length;if(size>MAX_ENVELOPE+4096)throw err("VAULT_RESPONSE_SIZE");parts.push(Buffer.from(p.value));}
+     for(;;){const p=await reader.read();if(p.done){done=true;break;}size+=p.value.length;if(size>maxResponse)throw err("VAULT_RESPONSE_SIZE");parts.push(Buffer.from(p.value));}
      const rows=JSON.parse(Buffer.concat(parts).toString("utf8"));
-     if(rpc){if(typeof rows!=="boolean"&&!Number.isSafeInteger(rows))throw err("VAULT_RESPONSE");}
-     else if(!Array.isArray(rows)||rows.length>1)throw err("VAULT_RESPONSE");
+     if(rpc){if(rpc==="runner_vault_item_batch"){if(!Array.isArray(rows)||rows.length>32)throw err("VAULT_RESPONSE");}else if(typeof rows!=="boolean"&&!Number.isSafeInteger(rows))throw err("VAULT_RESPONSE");}
+     else if(!Array.isArray(rows)||rows.length>maxRows)throw err("VAULT_RESPONSE");
      return rows;
    }catch(e){throw e?.code?e:err("VAULT_RESPONSE");}
    finally{if(!done)await reader.cancel().catch(()=>{});reader.releaseLock();}
@@ -51,7 +52,7 @@ function createSessionVault({url=process.env.SUPABASE_URL,apiKey=process.env.SUP
  }
  async function acquire(namespace){
    const slot=crypto.slot(namespace),holder=randomUUID();
-   const call=(name,extra={})=>request("POST",{}, {p_slot:slot,p_holder:holder,...extra},name);
+   const call=(name,extra={},options={})=>request("POST",{}, {p_slot:slot,p_holder:holder,...extra},name,options);
    let deadline=performance.now()+70000;
    if(await call("runner_lease_claim")!==true)throw err("VAULT_LEASE_BUSY");
    let ended=false,lost=false;
@@ -83,6 +84,64 @@ function createSessionVault({url=process.env.SUPABASE_URL,apiKey=process.env.SUP
        return result;
      });
    }
+   function itemName(key){
+     if(typeof key!=="string"||!key||key.length>1024||/[\x00-\x1f\x7f]/.test(key))throw err("VAULT_ITEM_INVALID");
+     return crypto.slot("item:"+namespace+":"+key);
+   }
+   function validateEntries(entries){
+     if(!Array.isArray(entries)||!entries.length||entries.length>32)throw err("VAULT_BATCH_INVALID");
+     const ids=new Set();
+     const prepared=entries.map(e=>{
+       const item=itemName(e?.key);
+       if(ids.has(item))throw err("VAULT_BATCH_INVALID");
+       ids.add(item);return {item,entry:e};
+     });
+     return prepared;
+   }
+   async function readItems(name,keys){
+     validateNamespace(name);
+     const prepared=validateEntries(keys.map(key=>({key})));
+     return serialized(async()=>{
+       const items=prepared.map(x=>x.item);
+       const rows=await request("GET",{
+         slot:"eq."+slot,item:"in.("+items.join(",")+")",select:"slot,item,revision,envelope",limit:String(prepared.length)
+       },undefined,null,{resource:itemsEndpoint,maxRows:prepared.length,maxResponse:8*1024*1024});
+       const byId=new Map(prepared.map(x=>[x.item,x.entry.key]));
+       const out=new Map();
+       for(const row of rows){
+         const key=byId.get(row?.item);
+         if(row?.slot!==slot||key===undefined||out.has(key)||!Number.isInteger(row.revision)||row.revision<1)throw err("VAULT_RESPONSE");
+         out.set(key,{revision:row.revision,bytes:crypto.open(row.item,row.revision,row.envelope)});
+       }
+       return out;
+     });
+   }
+   async function writeItems(name,entries){
+     validateNamespace(name);
+     const prepared=validateEntries(entries);
+     let bytesTotal=0;
+     const batch=prepared.map(({item,entry})=>{
+       const expected=entry.expectedRevision;
+       if(!Number.isInteger(expected)||expected<0||expected>=2147483647)throw err("VAULT_REVISION_INVALID");
+       const envelope=crypto.seal(item,expected+1,entry.bytes);
+       bytesTotal+=envelope.length;
+       return {item,expected,envelope};
+     });
+     if(bytesTotal>6*1024*1024)throw err("VAULT_BATCH_SIZE");
+     return serialized(async()=>{
+       const rows=await call("runner_vault_item_batch",{p_items:batch},{maxResponse:16384});
+       if(!Array.isArray(rows)||rows.length!==prepared.length)throw err("VAULT_RESPONSE");
+       const out=new Map();
+       for(let index=0;index<rows.length;index++){
+         const row=rows[index],key=prepared.find(x=>x.item===row?.item)?.entry.key;
+         if(key===undefined||out.has(key)||!Number.isInteger(row.revision)||row.revision<1)throw err("VAULT_RESPONSE");
+         const expected=prepared.find(x=>x.item===row.item).entry.expectedRevision;
+         if(row.revision!==expected+1)throw err("VAULT_RESPONSE");
+         out.set(key,row.revision);
+       }
+       return out;
+     });
+   }
    function fencedRead(name){validateNamespace(name);return serialized(()=>read(name));}
    async function release(){
      if(ended)return false;
@@ -91,7 +150,7 @@ function createSessionVault({url=process.env.SUPABASE_URL,apiKey=process.env.SUP
      return (await call("runner_lease_release"))===true;
    }
    check();
-   return {read:fencedRead,write:fencedWrite,renew,release,assertActive:check};
+   return {read:fencedRead,write:fencedWrite,readItems,writeItems,renew,release,assertActive:check};
  }
  return {read,write,acquire};
 }
