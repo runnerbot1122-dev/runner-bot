@@ -24,7 +24,7 @@ function createSessionVault({url=process.env.SUPABASE_URL,apiKey=process.env.SUP
    try{
      for(;;){const p=await reader.read();if(p.done){done=true;break;}size+=p.value.length;if(size>maxResponse)throw err("VAULT_RESPONSE_SIZE");parts.push(Buffer.from(p.value));}
      const rows=JSON.parse(Buffer.concat(parts).toString("utf8"));
-     if(rpc){if(rpc==="runner_vault_item_batch"){if(!Array.isArray(rows)||rows.length>32)throw err("VAULT_RESPONSE");}else if(typeof rows!=="boolean"&&!Number.isSafeInteger(rows))throw err("VAULT_RESPONSE");}
+     if(rpc){if(rpc==="runner_vault_item_batch"){if(!Array.isArray(rows)||rows.length>128)throw err("VAULT_RESPONSE");}else if(typeof rows!=="boolean"&&!Number.isSafeInteger(rows))throw err("VAULT_RESPONSE");}
      else if(!Array.isArray(rows)||rows.length>maxRows)throw err("VAULT_RESPONSE");
      return rows;
    }catch(e){throw e?.code?e:err("VAULT_RESPONSE");}
@@ -88,8 +88,8 @@ function createSessionVault({url=process.env.SUPABASE_URL,apiKey=process.env.SUP
      if(typeof key!=="string"||!key||key.length>1024||/[\x00-\x1f\x7f]/.test(key))throw err("VAULT_ITEM_INVALID");
      return crypto.slot("item:"+namespace+":"+key);
    }
-   function validateEntries(entries){
-     if(!Array.isArray(entries)||!entries.length||entries.length>32)throw err("VAULT_BATCH_INVALID");
+   function validateEntries(entries,max=32){
+     if(!Array.isArray(entries)||!entries.length||entries.length>max)throw err("VAULT_BATCH_INVALID");
      const ids=new Set();
      const prepared=entries.map(e=>{
        const item=itemName(e?.key);
@@ -118,7 +118,7 @@ function createSessionVault({url=process.env.SUPABASE_URL,apiKey=process.env.SUP
    }
    async function writeItems(name,entries){
      validateNamespace(name);
-     const prepared=validateEntries(entries);
+     const prepared=validateEntries(entries,128);
      let bytesTotal=0;
      const batch=prepared.map(({item,entry})=>{
        const expected=entry.expectedRevision;
