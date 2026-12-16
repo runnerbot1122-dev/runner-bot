@@ -83,7 +83,20 @@ async function openSegmentedAuth({vault,namespace,baileys,onFailure=()=>{}}){
    },
    set(data){
      let updates;
-     try{assertOpen();updates=clone(data);}catch(e){return Promise.reject(stop(e));}
+     try{
+       assertOpen();
+       if(!data||typeof data!=="object"||Array.isArray(data))throw failure("AUTH_KEY_INVALID");
+       const normalized=Object.create(null);
+       for(const [type,entries] of Object.entries(data)){
+         if(!safePart(type)||!entries||typeof entries!=="object"||Array.isArray(entries))throw failure("AUTH_KEY_INVALID");
+         normalized[type]=Object.create(null);
+         for(const [id,value] of Object.entries(entries)){
+           if(!safePart(id))throw failure("AUTH_KEY_INVALID");
+           normalized[type][id]=value===undefined?null:value;
+         }
+       }
+       updates=clone(normalized);
+     }catch(e){return Promise.reject(stop(e));}
      return enqueue(async()=>{
        if(!updates||typeof updates!=="object"||Array.isArray(updates))throw failure("AUTH_KEY_INVALID");
        const desired=new Map();
