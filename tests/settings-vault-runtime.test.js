@@ -62,3 +62,15 @@ test("symlinked database file is rejected",t=>{
  fs.symlinkSync(path.join(f.dir,"users.json"),path.join(f.dir,"groups.json"));
  assert.throws(()=>readSnapshot(f.dir),{code:"SETTINGS_FILE_INVALID"});
 });
+
+test("concurrent close calls share completion and late flush cannot interrupt shutdown",async t=>{
+ const f=fixture(t),a=await f.open();
+ fs.writeFileSync(path.join(f.dir,"users.json"),'{"test":{"xp":45}}');
+ const first=a.close(),second=a.close();
+ assert.equal(first,second);
+ await assert.rejects(a.flush(),{code:"SETTINGS_STOPPED"});
+ await Promise.all([first,second]);
+ assert.deepEqual(f.calls,["write","release"]);
+ assert.equal(f.fatal(),0);
+ assert.equal(JSON.parse(f.row().bytes).files["users.json"].test.xp,45);
+});
