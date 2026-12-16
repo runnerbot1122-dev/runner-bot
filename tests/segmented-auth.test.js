@@ -113,3 +113,25 @@ test("reads and writes share one serialized queue",async()=>{
  assert.equal((await a.state.keys.get("session",["one"])).one,"second");
  await a.close();
 });
+
+test("explicit fresh initialization persists once and never overwrites existing state",async()=>{
+ const f=fixture({missing:true});
+ let created=0;
+ const codec={...baileys,initAuthCreds(){created++;return {registered:false,synthetic:true};}};
+ const options={vault:f.vault,namespace:"synthetic",baileys:codec,allowCreate:true};
+ const a=await openSegmentedAuth(options);
+ assert.equal(a.state.creds.registered,false);
+ assert.equal(f.writes,1);
+ await a.close();
+ const b=await openSegmentedAuth(options);
+ assert.equal(b.state.creds.synthetic,true);
+ assert.equal(created,1);
+ assert.equal(f.writes,1);
+ await b.close();
+});
+test("fresh initialization fails on persistence conflict",async()=>{
+ const f=fixture({missing:true});
+ f.fail();
+ await assert.rejects(openSegmentedAuth({vault:f.vault,namespace:"synthetic",baileys:{...baileys,initAuthCreds:()=>({registered:false})},allowCreate:true}),{code:"VAULT_CONFLICT"});
+ assert.equal(f.rows.size,0);
+});
