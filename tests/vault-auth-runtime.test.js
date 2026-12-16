@@ -8,13 +8,14 @@ const baileys={
  proto:{Message:{AppStateSyncKeyData:{fromObject:v=>v}}}
 };
 function fixture({registered=true,missing=false}={}){
- let row=missing?null:{revision:1,bytes:Buffer.from(JSON.stringify({version:1,creds:{registered},keys:{}}))};
+ const rows=new Map();
+ if(!missing)rows.set("creds",{revision:1,bytes:Buffer.from(JSON.stringify({registered}))});
  const calls=[],timers=new Map();let active=true,failRenew=false,fatal=0;
  const lease={
    assertActive(){if(!active)throw Error("expired");},
    async renew(){calls.push("renew");if(failRenew)throw Error("renew failed");},
-   async read(){return row;},
-   async write(ns,bytes,rev){calls.push("write");assert.equal(rev,row.revision);row={revision:rev+1,bytes};return row.revision;},
+   async readItems(ns,keys){return new Map(keys.filter(k=>rows.has(k)).map(k=>[k,rows.get(k)]));},
+   async writeItems(ns,changes){calls.push("write");const revisions=new Map();for(const ch of changes){const row=rows.get(ch.key);assert.equal(ch.expectedRevision,row?.revision??0);const revision=ch.expectedRevision+1;rows.set(ch.key,{revision,bytes:ch.bytes});revisions.set(ch.key,revision);}return revisions;},
    async release(){calls.push("release");active=false;return true;}
  };
  return {calls,timers,expire(){active=false;},failRenew(){failRenew=true;},fatalCount:()=>fatal,
