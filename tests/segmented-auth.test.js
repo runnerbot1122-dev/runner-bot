@@ -101,3 +101,15 @@ test("synthetic sessions of 10, 25 and 50 MiB do not require monolithic state wr
    await b.close();
  }
 });
+
+test("reads and writes share one serialized queue",async()=>{
+ const f=fixture(),a=await f.open();
+ const first=a.state.keys.set({session:{one:"first"}});
+ const read=a.state.keys.get("session",["one"]);
+ const second=a.state.keys.set({session:{one:"second"}});
+ await first;
+ assert.equal((await read).one,"first");
+ await second;
+ assert.equal((await a.state.keys.get("session",["one"])).one,"second");
+ await a.close();
+});
