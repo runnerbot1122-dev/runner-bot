@@ -3,7 +3,7 @@ const {MAX_PLAINTEXT}=require("../utils/sessionVaultCrypto");
 function failure(code){return Object.assign(new Error(code),{code});}
 function safePart(value){return typeof value==="string"&&value.length>0&&value.length<=512&&!/[\x00-\x1f\x7f]/.test(value)&&!["__proto__","prototype","constructor"].includes(value);}
 const BATCH_LIMIT=128;
-async function openSegmentedAuth({vault,namespace,baileys,onFailure=()=>{}}){
+async function openSegmentedAuth({vault,namespace,baileys,onFailure=()=>{},allowCreate=false}){
  if(!vault||typeof vault.readItems!=="function"||typeof vault.writeItems!=="function")throw failure("AUTH_SEGMENTED_REQUIRED");
  const {BufferJSON,proto}=baileys||{};
  if(typeof BufferJSON?.replacer!=="function"||typeof BufferJSON?.reviver!=="function"||typeof proto?.Message?.AppStateSyncKeyData?.fromObject!=="function")throw failure("AUTH_CODEC_UNAVAILABLE");
@@ -21,8 +21,17 @@ async function openSegmentedAuth({vault,namespace,baileys,onFailure=()=>{}}){
  };
  const clone=value=>decode(encode(value));
  const first=await vault.readItems(namespace,["creds"]);
- const credsRow=first.get("creds");
- if(!credsRow)throw failure("AUTH_STATE_MISSING");
+ let credsRow=first.get("creds");
+ if(!credsRow){
+   if(allowCreate!==true)throw failure("AUTH_STATE_MISSING");
+   if(typeof baileys.initAuthCreds!=="function")throw failure("AUTH_CODEC_UNAVAILABLE");
+   const initial=baileys.initAuthCreds();
+   if(!initial||initial.registered!==false)throw failure("AUTH_STATE_INVALID");
+   const bytes=encode(initial);
+   const revisions=await vault.writeItems(namespace,[{key:"creds",expectedRevision:0,bytes}]);
+   if(revisions.get("creds")!==1)throw failure("AUTH_VAULT_RESPONSE");
+   credsRow={revision:1,bytes};
+ }
  const creds=decode(credsRow.bytes);
  if(!creds||typeof creds!=="object"||Array.isArray(creds)||typeof creds.registered!=="boolean")throw failure("AUTH_STATE_INVALID");
  let credsRevision=credsRow.revision;
