@@ -66,10 +66,9 @@ async function openSegmentedAuth({vault,namespace,baileys,onFailure=()=>{}}){
    async get(type,ids){
      assertOpen();
      if(!safePart(type)||!Array.isArray(ids)||ids.some(id=>!safePart(id)))throw failure("AUTH_KEY_INVALID");
-     await tail;assertOpen();
+     return enqueue(async()=>{
      const names=ids.map(id=>keyName(type,id));
-     try{await hydrate(names);}catch(e){throw stop(e);}
-     assertOpen();
+     await hydrate(names);
      const result=Object.create(null);
      for(let i=0;i<ids.length;i++){
        const value=cache.get(names[i]).value;
@@ -80,6 +79,7 @@ async function openSegmentedAuth({vault,namespace,baileys,onFailure=()=>{}}){
        }
      }
      return result;
+     });
    },
    set(data){
      let updates;
