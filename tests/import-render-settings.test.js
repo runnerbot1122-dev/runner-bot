@@ -8,7 +8,7 @@ const {seedSettings}=require("../scripts/import-render-settings");
 function fixture(t){
  const storageDir=fs.mkdtempSync(path.join(os.tmpdir(),"settings-import-"));
  t.after(()=>fs.rmSync(storageDir,{recursive:true,force:true}));
- for(const name of ["groups.json","users.json","scheduledTasks.json"])fs.writeFileSync(path.join(storageDir,name),"{}");
+ for(const name of ["groups.json","users.json","scheduledTasks.json","block-rules.json","security-groups.json"])fs.writeFileSync(path.join(storageDir,name),"{}");
  let row=null,release=0,writes=0;
  const vault={async acquire(ns){
    assert.equal(ns,"settings:fixture");
