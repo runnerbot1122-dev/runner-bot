@@ -5,7 +5,7 @@ const fs=require("node:fs");
 const os=require("node:os");
 const path=require("node:path");
 const {readSnapshot,restoreSnapshot,openSettingsVault}=require("../src/core/settingsVaultRuntime");
-const seed=Buffer.from(JSON.stringify({version:1,files:{"groups.json":{"test":{prefix:"7"}},"users.json":{"test":{xp:42}},"scheduledTasks.json":{"test":{enabled:true}}}}));
+const seed=Buffer.from(JSON.stringify({version:2,files:{"groups.json":{"test":{prefix:"7"}},"users.json":{"test":{xp:42}},"scheduledTasks.json":{"test":{enabled:true}},"block-rules.json":{users:[],groups:[],groupCommands:{},globalCommands:["fixture"]},"security-groups.json":{groups:{},globalVerified:{},antiPvLevel:1}}}));
 function fixture(t,{missing=false}={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"runner-settings-"));
  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
@@ -21,12 +21,12 @@ function fixture(t,{missing=false}={}){
  };
  return {dir,calls,timers,expire(){active=false;},fatal:()=>fatal,row:()=>row,open:()=>openSettingsVault({namespace:"fixture",storageDir:dir,vault:{acquire:async()=>lease},onFatal:()=>fatal++,setIntervalFn:(fn,ms)=>{timers.set(ms,fn);return ms;},clearIntervalFn:ms=>timers.delete(ms)})};
 }
-test("restore validates and preserves all three settings databases",t=>{
+test("restore validates and preserves all five settings databases",t=>{
  const f=fixture(t);
  restoreSnapshot(f.dir,seed);
  assert.deepEqual(JSON.parse(readSnapshot(f.dir)),JSON.parse(seed));
  assert.throws(()=>restoreSnapshot(f.dir,seed),{code:"SETTINGS_TARGET_NOT_EMPTY"});
- assert.throws(()=>restoreSnapshot(f.dir,Buffer.from('{"version":2}')),{code:"SETTINGS_FORMAT"});
+ assert.throws(()=>restoreSnapshot(f.dir,Buffer.from('{"version":1}')),{code:"SETTINGS_FORMAT"});
 });
 test("settings runtime restores before boot, skips identical state, and saves updates",async t=>{
  const f=fixture(t),a=await f.open();
@@ -73,4 +73,25 @@ test("concurrent close calls share completion and late flush cannot interrupt sh
  assert.deepEqual(f.calls,["write","release"]);
  assert.equal(f.fatal(),0);
  assert.equal(JSON.parse(f.row().bytes).files["users.json"].test.xp,45);
+});
+
+test("additional security settings survive updates and restoration",async t=>{
+ const f=fixture(t),a=await f.open();
+ fs.writeFileSync(path.join(f.dir,"block-rules.json"),JSON.stringify({users:[],groups:[],groupCommands:{},globalCommands:["fixture","sample"]}));
+ fs.writeFileSync(path.join(f.dir,"security-groups.json"),JSON.stringify({groups:{},globalVerified:{},antiPvLevel:2}));
+ await a.close();
+ const saved=JSON.parse(f.row().bytes);
+ assert.equal(saved.version,2);
+ assert.deepEqual(saved.files["block-rules.json"].globalCommands,["fixture","sample"]);
+ assert.equal(saved.files["security-groups.json"].antiPvLevel,2);
+ const restored=fs.mkdtempSync(path.join(os.tmpdir(),"runner-restore-"));
+ t.after(()=>fs.rmSync(restored,{recursive:true,force:true}));
+ restoreSnapshot(restored,f.row().bytes);
+ assert.deepEqual(JSON.parse(readSnapshot(restored)),saved);
+});
+test("missing security configuration blocks the snapshot",t=>{
+ const f=fixture(t);
+ restoreSnapshot(f.dir,seed);
+ fs.unlinkSync(path.join(f.dir,"security-groups.json"));
+ assert.throws(()=>readSnapshot(f.dir),{code:"ENOENT"});
 });
