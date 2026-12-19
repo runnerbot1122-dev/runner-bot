@@ -11,6 +11,26 @@ function readPort(env=process.env){
     if(!Number.isSafeInteger(port)||port<1||port>65535)throw Error("RENDER_PORT_INVALID");
     return port;
 }
+async function verifySettings({vault,namespace,storageDir,readSnapshot,restoreSnapshot}){
+    const row=await vault.read(namespace);
+    if(!row)throw Error("SETTINGS_SNAPSHOT_MISSING");
+    restoreSnapshot(storageDir,row.bytes);
+    if(!readSnapshot(storageDir).equals(row.bytes))throw Error("SETTINGS_VERIFICATION_FAILED");
+    return {revision:row.revision};
+}
+async function verifyConfiguredSettings(){
+    const {mkdtemp,rm}=require("node:fs/promises");
+    const path=require("node:path"),os=require("node:os");
+    const {vaultMode}=require("../src/core/vaultAuthRuntime");
+    const {createSessionVault}=require("../src/utils/sessionVault");
+    const {readSnapshot,restoreSnapshot}=require("../src/core/settingsVaultRuntime");
+    const remote=vaultMode();
+    if(!remote)throw Error("RENDER_REMOTE_AUTH_REQUIRED");
+    const storageDir=await mkdtemp(path.join(os.tmpdir(),"runner-preflight-"));
+    try{
+        return await verifySettings({vault:createSessionVault(),namespace:"settings:"+remote.id,storageDir,readSnapshot,restoreSnapshot});
+    }finally{await rm(storageDir,{recursive:true,force:true});}
+}
 function createPreflightServer(){
     return http.createServer((req,res)=>{
         const path=String(req.url||"").split("?")[0];
@@ -22,10 +42,14 @@ function createPreflightServer(){
         res.end(req.method==="HEAD"?undefined:body);
     });
 }
-function main(){
+async function main(){
     if(readMode()==="live"){
         require("../index");
         return;
+    }
+    if(process.env.RUNNER_AUTH_STORE==="supabase"){
+        await verifyConfiguredSettings();
+        console.log("[RENDER] Settings snapshot restoration verified; no production writes.");
     }
     const server=createPreflightServer();
     server.listen(readPort(),"0.0.0.0",()=>console.log("[RENDER] Preflight online; WhatsApp disabled."));
@@ -42,6 +66,6 @@ function main(){
     process.on("SIGINT",shutdown);
 }
 if(require.main===module){
-    try{main();}catch{console.error("[RENDER] Invalid startup configuration.");process.exit(1);}
+    main().catch(()=>{console.error("[RENDER] Startup or settings verification failed.");process.exit(1);});
 }
-module.exports={readMode,readPort,createPreflightServer};
+module.exports={readMode,readPort,createPreflightServer,verifySettings};
