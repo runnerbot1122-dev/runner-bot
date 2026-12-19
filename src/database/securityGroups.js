@@ -2,8 +2,9 @@ const fs = require('fs');
 const path = require('path');
 const { randomUUID } = require('crypto');
 
-const dir = path.join(__dirname, 'storage');
-const file = process.env.SECURITY_GROUPS_FILE || path.join(dir, 'security-groups.json');
+const remoteStorage = process.env.RUNNER_AUTH_STORE === 'supabase';
+const dir = remoteStorage ? require('../core/settingsStoragePath').getSettingsStoragePath() : path.join(__dirname, 'storage');
+const file = (!remoteStorage && process.env.SECURITY_GROUPS_FILE) || path.join(dir, 'security-groups.json');
 
 function read() {
   if (!fs.existsSync(file)) return { groups: {}, globalVerified: {}, antiPvLevel: 0 };
