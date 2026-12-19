@@ -4,10 +4,10 @@ const path=require("node:path");
 const {randomUUID}=require("node:crypto");
 const {MAX_PLAINTEXT}=require("../utils/sessionVaultCrypto");
 const {createSessionVault}=require("../utils/sessionVault");
-const FILES=Object.freeze(["groups.json","users.json","scheduledTasks.json"]);
+const FILES=Object.freeze(["groups.json","users.json","scheduledTasks.json","block-rules.json","security-groups.json"]);
 function fault(code){return Object.assign(Error(code),{code});}
 function validateDocument(doc){
- if(!doc||doc.version!==1||!doc.files||Object.keys(doc.files).length!==FILES.length)throw fault("SETTINGS_FORMAT");
+ if(!doc||doc.version!==2||!doc.files||Object.keys(doc.files).length!==FILES.length)throw fault("SETTINGS_FORMAT");
  for(const name of FILES){
    const value=doc.files[name];
    if(!value||typeof value!=="object"||Array.isArray(value))throw fault("SETTINGS_FORMAT");
@@ -41,7 +41,7 @@ function readSnapshot(storageDir){
      files[name]=JSON.parse(data.subarray(0,read).toString("utf8"));
    }finally{fs.closeSync(fd);}
  }
- return encode({version:1,files});
+ return encode({version:2,files});
 }
 function restoreSnapshot(storageDir,bytes){
  const {files}=decode(bytes);
