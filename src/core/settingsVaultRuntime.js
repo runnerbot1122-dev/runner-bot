@@ -115,7 +115,7 @@ async function openSettingsVault({namespace,storageDir,vault=createSessionVault(
    closeTask=(async()=>{
      await tail;
      if(fatal)return;
-     try{await flush();await lease.release();closed=true;}catch(e){abort();throw e;}
+     try{await flush();if(await lease.release()!==true)throw fault("SETTINGS_LEASE_RELEASE_FAILED");closed=true;}catch(e){abort();throw e;}
    })();
    return closeTask;
  }
