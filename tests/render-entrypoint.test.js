@@ -49,3 +49,23 @@ test("persistent host local mode requires explicit host selection and remote con
  assert.throws(()=>readMode({...env,RUNNER_SETTINGS_STORE:"local"}),/RENDER_REMOTE_AUTH_REQUIRED/);
  assert.throws(()=>readMode({...env,RUNNER_VAULT_SESSION_ID:""}),/SETTINGS_SESSION_INVALID/);
 });
+
+test("persistent host health distinguishes process liveness and WhatsApp readiness without pairing API",async t=>{
+ const {createHostHealthServer}=require("../scripts/render-entrypoint");
+ let ready=false,throws=false;
+ const server=createHostHealthServer({mode:"live",isReady:()=>{if(throws)throw Error("private");return ready;}});
+ t.after(()=>{server.closeAllConnections();server.close();});
+ server.listen(0,"127.0.0.1");
+ await once(server,"listening");
+ const base="http://127.0.0.1:"+server.address().port;
+ assert.deepEqual(await (await fetch(base+"/api/health")).json(),{status:"ok",mode:"live"});
+ assert.equal((await fetch(base+"/api/ready")).status,503);
+ ready=true;
+ assert.equal((await fetch(base+"/api/ready")).status,200);
+ assert.equal((await fetch(base+"/api/ready",{method:"HEAD"})).status,200);
+ assert.equal((await fetch(base+"/api/pair",{method:"POST"})).status,404);
+ assert.equal((await fetch(base+"/api/stats")).status,404);
+ assert.equal((await fetch(base+"/api/ready",{method:"POST"})).status,405);
+ throws=true;
+ assert.deepEqual(await (await fetch(base+"/api/ready")).json(),{status:"not_ready",mode:"live"});
+});
