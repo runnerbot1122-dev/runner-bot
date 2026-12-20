@@ -22,6 +22,20 @@ async function boot(){
     // Never start the public pairing API in this configuration.
     if(!settings||remote)require("./pairing-server");
     require("./src/core/manager");
+    if(settings&&!remote){
+        const {createHostHealthServer,readPort}=require("./scripts/render-entrypoint");
+        const {estados}=require("./src/core/restartState");
+        const {sessionName}=require("./src/config/config");
+        const health=createHostHealthServer({mode:"live",isReady:()=>{
+            const state=estados.get(sessionName);
+            return state?.status==="open"&&Boolean(state.socket);
+        }});
+        health.on("error",()=>{
+            console.error("[HEALTH] Falha ao iniciar monitoramento.");
+            process.exit(1);
+        });
+        health.listen(readPort(),"0.0.0.0",()=>console.log("[HEALTH] Monitoramento ativo."));
+    }
 }
 boot().catch(()=>{
     console.error("[BOOT] Inicialização interrompida por falha de configuração ou armazenamento.");
