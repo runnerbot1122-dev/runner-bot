@@ -4,7 +4,7 @@ const { randomUUID } = require("crypto");
 
 
 
-const pasta = process.env.RUNNER_AUTH_STORE === "supabase"
+const pasta = require("../core/settingsStoragePath").settingsMode()
     ? require("../core/settingsStoragePath").getSettingsStoragePath()
     : path.join(__dirname,"storage");
 
