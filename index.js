@@ -1,13 +1,15 @@
 require("dotenv").config();
 const {vaultMode}=require("./src/core/vaultAuthRuntime");
+const {settingsMode}=require("./src/core/settingsStoragePath");
 
 async function boot(){
     const remote=vaultMode();
-    if(remote){
+    const settings=settingsMode();
+    if(settings){
         const {prepareSettingsStoragePath}=require("./src/core/settingsStoragePath");
         const {openSettingsVault}=require("./src/core/settingsVaultRuntime");
         await openSettingsVault({
-            namespace:"settings:"+remote.id,
+            namespace:settings.namespace,
             storageDir:prepareSettingsStoragePath(),
             onFatal:()=>{
                 console.error("[SETTINGS] Falha na persistência; encerrando processo.");
@@ -16,7 +18,9 @@ async function boot(){
         });
         console.log("[SETTINGS] Configurações restauradas.");
     }
-    require("./pairing-server");
+    // A host with persistent local auth and remote settings uses the existing console only.
+    // Never start the public pairing API in this configuration.
+    if(!settings||remote)require("./pairing-server");
     require("./src/core/manager");
 }
 boot().catch(()=>{
