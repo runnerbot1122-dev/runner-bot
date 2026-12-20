@@ -1,5 +1,6 @@
 const { randomUUID } = require("crypto");
 const database = require("../database/database");
+const {lifecycle}=require("./processLifecycle");
 
 const MAX_TASKS_PER_OWNER = 20;
 const MAX_DELAY_MS = 30 * 24 * 60 * 60 * 1000;
@@ -98,6 +99,7 @@ function agendarProximo() {
         clearTimeout(timer);
         timer = null;
     }
+    if(lifecycle.stopping)return;
     const vencimento = proximoVencimento();
     if (vencimento === null) return;
     const atraso = Math.max(0, Math.min(vencimento - agora(), 2 ** 31 - 1));
@@ -110,13 +112,14 @@ function agendarProximo() {
     }, atraso);
 }
 
-async function processarTarefas() {
+const processarTarefas = lifecycle.track(async function processarTarefas() {
     if (processing) return;
     processing = true;
     try {
         const agoraAtual = agora();
         const banco = tarefas();
         for (const tarefa of Object.values(banco)) {
+            if(lifecycle.stopping)break;
             if (tarefa?.status !== "pending") continue;
             const tentativaEm = Number(tarefa.nextAttemptAt || tarefa.dueAt);
             if (!Number.isFinite(tentativaEm) || tentativaEm > agoraAtual) continue;
@@ -153,7 +156,7 @@ ${numero ? `@${numero}, ` : ""}você me pediu para lembrar:
         processing = false;
         agendarProximo();
     }
-}
+});
 
 function registerSession(sessionId, sock) {
     if (!sessionId || !sock) return;
