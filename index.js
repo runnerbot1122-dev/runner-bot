@@ -1,6 +1,7 @@
 require("dotenv").config();
 const {vaultMode}=require("./src/core/vaultAuthRuntime");
 const {settingsMode}=require("./src/core/settingsStoragePath");
+const {lifecycle,createShutdown,bootErrorCode}=require("./src/core/processLifecycle");
 
 async function boot(){
     const remote=vaultMode();
@@ -8,7 +9,7 @@ async function boot(){
     if(settings){
         const {prepareSettingsStoragePath}=require("./src/core/settingsStoragePath");
         const {openSettingsVault}=require("./src/core/settingsVaultRuntime");
-        await openSettingsVault({
+        const settingsRuntime=await openSettingsVault({
             namespace:settings.namespace,
             storageDir:prepareSettingsStoragePath(),
             onFatal:()=>{
@@ -16,6 +17,12 @@ async function boot(){
                 process.exit(1);
             }
         });
+        if(!remote){
+            const shutdown=createShutdown({lifecycle,closeSettings:()=>settingsRuntime.close()});
+            process.on("SIGTERM",shutdown);
+            process.on("SIGINT",shutdown);
+            process.on("SIGHUP",shutdown);
+        }
         console.log("[SETTINGS] Configurações restauradas.");
     }
     // A host with persistent local auth and remote settings uses the existing console only.
@@ -28,7 +35,7 @@ async function boot(){
         const {sessionName}=require("./src/config/config");
         const health=createHostHealthServer({mode:"live",isReady:()=>{
             const state=estados.get(sessionName);
-            return state?.status==="open"&&Boolean(state.socket);
+            return !lifecycle.stopping&&state?.status==="open"&&Boolean(state.socket);
         }});
         health.on("error",()=>{
             console.error("[HEALTH] Falha ao iniciar monitoramento.");
@@ -37,7 +44,7 @@ async function boot(){
         health.listen(readPort(),"0.0.0.0",()=>console.log("[HEALTH] Monitoramento ativo."));
     }
 }
-boot().catch(()=>{
-    console.error("[BOOT] Inicialização interrompida por falha de configuração ou armazenamento.");
+boot().catch(error=>{
+    console.error("[BOOT] Inicialização interrompida: "+bootErrorCode(error));
     process.exit(1);
 });
