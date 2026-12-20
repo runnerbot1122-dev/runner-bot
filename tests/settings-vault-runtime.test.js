@@ -95,3 +95,12 @@ test("missing security configuration blocks the snapshot",t=>{
  fs.unlinkSync(path.join(f.dir,"security-groups.json"));
  assert.throws(()=>readSnapshot(f.dir),{code:"ENOENT"});
 });
+
+test("configuration storage can be selected independently from local authentication",()=>{
+ const {settingsMode}=require("../src/core/settingsStoragePath");
+ assert.equal(settingsMode({}),null);
+ assert.deepEqual(settingsMode({RUNNER_AUTH_STORE:"local",RUNNER_SETTINGS_STORE:"supabase",RUNNER_VAULT_SESSION_ID:"fixture"}),{id:"fixture",namespace:"settings:fixture"});
+ assert.deepEqual(settingsMode({RUNNER_AUTH_STORE:"supabase",RUNNER_VAULT_SESSION_ID:"fixture"}),{id:"fixture",namespace:"settings:fixture"});
+ assert.throws(()=>settingsMode({RUNNER_SETTINGS_STORE:"supabase"}),/SETTINGS_SESSION_INVALID/);
+ assert.throws(()=>settingsMode({RUNNER_AUTH_STORE:"supabase",RUNNER_SETTINGS_STORE:"local"}),/SETTINGS_REMOTE_REQUIRED/);
+});
