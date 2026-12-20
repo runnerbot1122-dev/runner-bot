@@ -104,3 +104,37 @@ test("configuration storage can be selected independently from local authenticat
  assert.throws(()=>settingsMode({RUNNER_SETTINGS_STORE:"supabase"}),/SETTINGS_SESSION_INVALID/);
  assert.throws(()=>settingsMode({RUNNER_AUTH_STORE:"supabase",RUNNER_SETTINGS_STORE:"local"}),/SETTINGS_REMOTE_REQUIRED/);
 });
+
+const {createLifecycle,createShutdown,bootErrorCode}=require("../src/core/processLifecycle");
+test("shutdown drains active work, saves final settings and releases lease once",async t=>{
+ const f=fixture(t),runtime=await f.open(),lifecycle=createLifecycle();
+ let finish,late=0;
+ const active=lifecycle.track(async()=>{
+   await new Promise(resolve=>{finish=resolve;});
+   fs.writeFileSync(path.join(f.dir,"users.json"),'{"test":{"xp":99}}');
+ });
+ const work=active();
+ await Promise.resolve();
+ const exits=[],logs=[];
+ const shutdown=createShutdown({lifecycle,closeSettings:()=>runtime.close(),exit:code=>exits.push(code),log:s=>logs.push(s)});
+ const first=shutdown();
+ assert.equal(first,shutdown());
+ assert.equal(lifecycle.stopping,true);
+ await lifecycle.track(()=>late++)();
+ assert.equal(late,0);
+ assert.deepEqual(f.calls,[]);
+ finish();await work;await first;
+ assert.deepEqual(f.calls,["write","release"]);
+ assert.equal(JSON.parse(f.row().bytes).files["users.json"].test.xp,99);
+ assert.deepEqual(exits,[0]);
+ assert.equal(logs.length,1);
+});
+test("shutdown failure exits nonzero and boot diagnostics omit arbitrary error details",async()=>{
+ const exits=[],logs=[],lifecycle=createLifecycle();
+ await createShutdown({lifecycle,closeSettings:async()=>{throw Error("fixture private detail");},exit:code=>exits.push(code),log:s=>logs.push(s)})();
+ assert.deepEqual(exits,[1]);
+ assert.equal(logs.some(s=>s.includes("private detail")),false);
+ assert.equal(bootErrorCode({code:"VAULT_LEASE_BUSY"}),"VAULT_LEASE_BUSY");
+ assert.equal(bootErrorCode(Error("SETTINGS_SNAPSHOT_MISSING")),"SETTINGS_SNAPSHOT_MISSING");
+ assert.equal(bootErrorCode(Error("arbitrary internal detail")),"BOOT_FAILED");
+});
