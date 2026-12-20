@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { randomUUID } = require('crypto');
 
-const remoteStorage = process.env.RUNNER_AUTH_STORE === 'supabase';
+const remoteStorage = Boolean(require('../core/settingsStoragePath').settingsMode());
 const dir = remoteStorage ? require('../core/settingsStoragePath').getSettingsStoragePath() : path.join(__dirname, 'storage');
 const file = (!remoteStorage && process.env.SECURITY_GROUPS_FILE) || path.join(dir, 'security-groups.json');
 
