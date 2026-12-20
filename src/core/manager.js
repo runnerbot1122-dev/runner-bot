@@ -6,6 +6,7 @@ const path = require("path");
 const iniciarConexao = require("./connection");
 const config = require("../config/config");
 const { obterEstado } = require("./restartState");
+const {lifecycle}=require("./processLifecycle");
 const atualizarYtdlp = require("../utils/atualizarYtdlp"); // 🤖 NOVO: Importação do auto-update
 
 const TEMPO_RECONEXAO = 5000;
@@ -64,6 +65,7 @@ function fecharSocket(sock, contexto) {
 }
 
 function agendarConexao(id, tipo) {
+    if(lifecycle.stopping)return;
     const estado = obterEstado(id);
 
     if (tipo === "auto" && estado.deslogado) return;
@@ -183,6 +185,7 @@ function tratarFechamento(id, geracao, sock, loggedOut) {
 }
 
 function criarBot(id, opcoes = {}) {
+    if(lifecycle.stopping)return Promise.resolve(null);
     try{assertPollSession(id);}catch(error){return Promise.reject(error);}
     const estado = obterEstado(id);
 
@@ -293,6 +296,7 @@ function criarBot(id, opcoes = {}) {
 }
 
 function reiniciarBot(id) {
+    if(lifecycle.stopping)return Promise.resolve(null);
     try{assertPollSession(id);}catch(error){return Promise.reject(error);}
     console.log("Solicitado restart:", id);
 
