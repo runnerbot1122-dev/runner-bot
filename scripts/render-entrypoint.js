@@ -35,17 +35,22 @@ async function verifyConfiguredSettings(){
         return await verifySettings({vault:createSessionVault(),namespace:remote.namespace,storageDir,readSnapshot,restoreSnapshot});
     }finally{await rm(storageDir,{recursive:true,force:true});}
 }
-function createPreflightServer(){
+function createHostHealthServer({mode="preflight",isReady=()=>false}={}){
     return http.createServer((req,res)=>{
         const path=String(req.url||"").split("?")[0];
         const known=path==="/api/health"||path==="/api/ready";
         const allowed=req.method==="GET"||req.method==="HEAD";
-        const status=!known?404:!allowed?405:path==="/api/health"?200:503;
-        const body=JSON.stringify({status:status===200?"ok":status===503?"not_ready":"error",mode:"preflight"});
+        let ready=false;
+        if(mode==="live"&&known&&allowed&&path==="/api/ready"){
+            try{ready=isReady()===true;}catch{}
+        }
+        const status=!known?404:!allowed?405:path==="/api/health"||ready?200:503;
+        const body=JSON.stringify({status:status===200?"ok":status===503?"not_ready":"error",mode});
         res.writeHead(status,{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Length":Buffer.byteLength(body)});
         res.end(req.method==="HEAD"?undefined:body);
     });
 }
+function createPreflightServer(){return createHostHealthServer();}
 async function main(){
     if(readMode()==="live"){
         if(process.env.RUNNER_AUTH_STORE==="local"&&(!process.stdin.isTTY||!process.stdout.isTTY))throw Error("LOCAL_CONSOLE_REQUIRED");
@@ -73,4 +78,4 @@ async function main(){
 if(require.main===module){
     main().catch(()=>{console.error("[RENDER] Startup or settings verification failed.");process.exit(1);});
 }
-module.exports={readMode,readPort,createPreflightServer,verifySettings};
+module.exports={readMode,readPort,createPreflightServer,createHostHealthServer,verifySettings};
