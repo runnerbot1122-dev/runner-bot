@@ -16,6 +16,7 @@ const messageStore = require("../database/messageStore");
 const { enviarAntideleteParaDono } = require("../utils/antideleteSender");
 const { getSoundStickerKit, serializarClip } = require("../utils/soundStickerKit");
 const scheduler = require("./scheduler");
+const {lifecycle}=require("./processLifecycle");
 const {vaultMode,openManagedVaultAuth}=require("./vaultAuthRuntime");
 
 const pareamentosSolicitados = new Set();
@@ -281,7 +282,7 @@ async function iniciarConexao(id, cicloVida = {}){
         catch (erro) { registrarErroListener("Falha ao salvar credenciais", erro); }
     });
 
-    sock.ev.on("group-participants.update", async (update) => {
+    sock.ev.on("group-participants.update", lifecycle.track(async (update) => {
         console.log("[DIAG-PARTICIPANTES] Evento recebido:", {
             id: update?.id,
             action: update?.action,
@@ -294,9 +295,9 @@ async function iniciarConexao(id, cicloVida = {}){
         } catch (erro) {
             registrarErroListener("Falha ao processar participantes", erro);
         }
-    });
+    }));
 
-    sock.ev.on("group.join-request", async (update) => {
+    sock.ev.on("group.join-request", lifecycle.track(async (update) => {
     try {
         const { id, participant, action } = update;
         if (action !== "created") return;
@@ -328,9 +329,9 @@ async function iniciarConexao(id, cicloVida = {}){
     } catch (e) {
         console.error("[JOIN-REQUEST] Erro:", e.message);
     }
-});
+}));
 
-    sock.ev.on("messages.update", async (updates) => {
+    sock.ev.on("messages.update", lifecycle.track(async (updates) => {
         nativePollBinding?.updates(updates);
         if (JSON.stringify(updates).includes("call")) {
             console.log("[ESPIAO UPDATE] Chegou algo com 'call':", JSON.stringify(updates, null, 2));
@@ -349,9 +350,9 @@ async function iniciarConexao(id, cicloVida = {}){
                 }
             }
         }
-    });
+    }));
 
-    sock.ev.on("messages.upsert", async (update) => {
+    sock.ev.on("messages.upsert", lifecycle.track(async (update) => {
         try {
             const messages = update?.messages;
             const type = update?.type;
@@ -489,7 +490,7 @@ async function iniciarConexao(id, cicloVida = {}){
         } catch (erro) {
             registrarErroListener("Falha ao processar mensagem", erro);
         }
-    });
+    }));
 
     let remoteClosing=false;
     sock.ev.on("connection.update", (update)=>{
