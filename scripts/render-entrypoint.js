@@ -3,7 +3,11 @@ const http=require("node:http");
 function readMode(env=process.env){
     const mode=env.RUNNER_RENDER_MODE||"preflight";
     if(mode!=="preflight"&&mode!=="live")throw Error("RENDER_MODE_INVALID");
-    if(mode==="live"&&env.RUNNER_AUTH_STORE!=="supabase")throw Error("RENDER_REMOTE_AUTH_REQUIRED");
+    if(mode==="live"&&env.RUNNER_AUTH_STORE!=="supabase"){
+        const localConsole=env.RUNNER_HOST==="latamhost"&&env.RUNNER_AUTH_STORE==="local"&&env.RUNNER_SETTINGS_STORE==="supabase";
+        if(!localConsole)throw Error("RENDER_REMOTE_AUTH_REQUIRED");
+        require("../src/core/settingsStoragePath").settingsMode(env);
+    }
     return mode;
 }
 function readPort(env=process.env){
@@ -21,14 +25,14 @@ async function verifySettings({vault,namespace,storageDir,readSnapshot,restoreSn
 async function verifyConfiguredSettings(){
     const {mkdtemp,rm}=require("node:fs/promises");
     const path=require("node:path"),os=require("node:os");
-    const {vaultMode}=require("../src/core/vaultAuthRuntime");
+    const {settingsMode}=require("../src/core/settingsStoragePath");
     const {createSessionVault}=require("../src/utils/sessionVault");
     const {readSnapshot,restoreSnapshot}=require("../src/core/settingsVaultRuntime");
-    const remote=vaultMode();
+    const remote=settingsMode();
     if(!remote)throw Error("RENDER_REMOTE_AUTH_REQUIRED");
     const storageDir=await mkdtemp(path.join(os.tmpdir(),"runner-preflight-"));
     try{
-        return await verifySettings({vault:createSessionVault(),namespace:"settings:"+remote.id,storageDir,readSnapshot,restoreSnapshot});
+        return await verifySettings({vault:createSessionVault(),namespace:remote.namespace,storageDir,readSnapshot,restoreSnapshot});
     }finally{await rm(storageDir,{recursive:true,force:true});}
 }
 function createPreflightServer(){
@@ -44,10 +48,11 @@ function createPreflightServer(){
 }
 async function main(){
     if(readMode()==="live"){
+        if(process.env.RUNNER_AUTH_STORE==="local"&&(!process.stdin.isTTY||!process.stdout.isTTY))throw Error("LOCAL_CONSOLE_REQUIRED");
         require("../index");
         return;
     }
-    if(process.env.RUNNER_AUTH_STORE==="supabase"){
+    if(require("../src/core/settingsStoragePath").settingsMode()){
         await verifyConfiguredSettings();
         console.log("[RENDER] Settings snapshot restoration verified; no production writes.");
     }
