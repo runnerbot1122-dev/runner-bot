@@ -41,3 +41,11 @@ test("preflight refuses missing or mismatched restored configuration",async()=>{
  await assert.rejects(verifySettings({...options,vault:{read:async()=>null}}),/SETTINGS_SNAPSHOT_MISSING/);
  await assert.rejects(verifySettings({...options,vault:{read:async()=>({revision:1,bytes:Buffer.from("fixture")})}}),/SETTINGS_VERIFICATION_FAILED/);
 });
+
+test("persistent host local mode requires explicit host selection and remote configuration store",()=>{
+ const env={RUNNER_RENDER_MODE:"live",RUNNER_HOST:"latamhost",RUNNER_AUTH_STORE:"local",RUNNER_SETTINGS_STORE:"supabase",RUNNER_VAULT_SESSION_ID:"fixture"};
+ assert.equal(readMode(env),"live");
+ assert.throws(()=>readMode({...env,RUNNER_HOST:"render"}),/RENDER_REMOTE_AUTH_REQUIRED/);
+ assert.throws(()=>readMode({...env,RUNNER_SETTINGS_STORE:"local"}),/RENDER_REMOTE_AUTH_REQUIRED/);
+ assert.throws(()=>readMode({...env,RUNNER_VAULT_SESSION_ID:""}),/SETTINGS_SESSION_INVALID/);
+});
