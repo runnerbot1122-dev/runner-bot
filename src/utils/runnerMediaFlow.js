@@ -2,34 +2,12 @@
 
 const { randomUUID } = require("node:crypto");
 const { createClient } = require("./runnerMediaClient");
-const { buscarEBaixarAudio } = require("./youtubeAudio");
 
 const TYPES = { audio: "mp3", document: "mp3", video: "mp4" };
 const TOKEN = /^[a-f0-9]{32}$/;
 
-async function baixarAudioExterno(link) {
-    const faixa = await buscarEBaixarAudio(link);
-    if (!faixa || !Buffer.isBuffer(faixa.audioBuffer) || faixa.audioBuffer.length === 0) {
-        throw Object.assign(new Error("O serviço não retornou um MP3 válido"), {
-            code: "PLAY_MP3_INVALID"
-        });
-    }
-
-    return {
-        buffer: faixa.audioBuffer,
-        format: "mp3",
-        mimetype: "audio/mpeg",
-        fileName: faixa.fileName,
-        title: faixa.title,
-        artist: faixa.artist,
-        thumbnailUrl: faixa.thumbnailUrl
-    };
-}
-
 function createFlow({
     clientFactory = createClient,
-    externalAudioEnabled = true,
-    downloadExternal = baixarAudioExterno,
     now = Date.now,
     ttlMs = 300000,
     maxMenus = 500,
@@ -103,65 +81,14 @@ function createFlow({
 
         try {
             const client = clientFactory();
-            let results = await client.search(query);
-
-            if (!results.length) {
-                // Só procura no catálogo do YouTube quando não há faixa na biblioteca local.
-                let external = [];
-                try {
-                    if (typeof client.youtubeMetadata === "function") {
-                        external = await client.youtubeMetadata(query);
-                    }
-                } catch {}
-
-                if (external.length) {
-                    const first = external[0];
-                    let unavailableMessage = "O arquivo não está disponível para envio pelo bot.";
-
-                    if (typeof client.resolveExternal === "function") {
-                        try {
-                            results = await client.resolveExternal(first.link);
-                        } catch (error) {
-                            if (error.code === "UNMAPPED_VIDEO") {
-                                if (externalAudioEnabled) {
-                                    results = [{
-                                        title: first.title,
-                                        artist: first.artist,
-                                        externalLink: first.link,
-                                        formats: ["mp3"]
-                                    }];
-                                } else {
-                                    unavailableMessage = "O download externo de áudio está desativado neste bot.";
-                                }
-                            } else if (error.status !== 404) {
-                                throw error;
-                            }
-                        }
-                    }
-
-                    if (!results.length) {
-                        return reply(
-                            ctx,
-                            "🎵 Resultado de pesquisa no YouTube:\n" +
-                            first.title + (first.artist ? " — " + first.artist : "") +
-                            "\n" + first.link + "\n\n" + unavailableMessage
-                        );
-                    }
-                } else {
-                    let suggestions = [];
-                    try {
-                        suggestions = await client.metadata(query);
-                    } catch {}
-                    const lines = suggestions.map(track =>
-                        "• " + track.title + (track.artist ? " — " + track.artist : "")
-                    );
-                    return reply(
-                        ctx,
-                        "Nenhum arquivo autorizado disponível na biblioteca. A pesquisa de metadados não fornece áudio." +
-                        (lines.length ? "\n\nResultados de catálogo:\n" + lines.join("\n") : "")
-                    );
-                }
-            }
+            const external = await client.youtubeMetadata(query);
+            if (!external.length) return reply(ctx, "🎵 Nenhum resultado encontrado. Refine a pesquisa.");
+            const first = external[0];
+            const results = [{
+                id: first.id, title: first.title, artist: first.artist,
+                videoLink: first.link, thumbnail: first.thumbnail,
+                duration_ms: first.duration_ms, formats: ["mp3"]
+            }];
 
             const track = results[0];
             sweep();
@@ -217,9 +144,7 @@ function createFlow({
         active++;
         try {
             await reply(ctx, "⏳ Preparando a mídia...");
-            const arquivo = menu.track.externalLink
-                ? await downloadExternal(menu.track.externalLink)
-                : await clientFactory().convert(menu.track.id, TYPES[type]);
+            const arquivo = await clientFactory().downloadAudio(menu.track.id);
             const titulo = String(arquivo.title || menu.track.title || "runner-media");
             const nomeSeguro = titulo
                 .replace(/[\\/:*?"<>|\r\n\x00-\x1f]/g, "_")
