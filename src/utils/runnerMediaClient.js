@@ -12,7 +12,7 @@ class MediaError extends Error {
 function baseUrl(value){
  let u;try{u=new URL(value);}catch{throw new MediaError("CONFIG");}
  if(!["http:","https:"].includes(u.protocol)||u.username||u.password||u.search||u.hash||u.pathname!=="/"||
-   !(/^[a-z0-9-]+\.railway\.internal$/i.test(u.hostname)||["localhost","127.0.0.1","[::1]"].includes(u.hostname)))throw new MediaError("CONFIG");
+   !(/^[a-z0-9-]+\.railway\.internal$/i.test(u.hostname)||["localhost","127.0.0.1","[::1]"].includes(u.hostname)||(u.protocol==="https:"&&!u.port&&/^[a-z0-9-]+\.up\.railway\.app$/i.test(u.hostname))))throw new MediaError("CONFIG");
  return u.origin;
 }
 async function boundedBody(response,max){
@@ -31,10 +31,10 @@ function createClient({url=process.env.RUNNER_MEDIA_URL,key=process.env.RUNNER_M
  const base=baseUrl(url);
  if(typeof key!=="string"||key.length<32||/\s/.test(key))throw new MediaError("CONFIG");
  if(!Number.isSafeInteger(maxBytes)||maxBytes<1||maxBytes>MAX_BYTES||!Number.isSafeInteger(maxPolls)||maxPolls<1||maxPolls>5)throw new MediaError("CONFIG");
- async function request(path,{method="GET",body,expected=200,binary=false,timeoutMs=20000}={}){
+ async function request(path,{method="GET",body,expected=200,binary=false,timeoutMs=binary?60000:20000}={}){
    let response;
    try{
-     response=await fetchImpl(base+path,{method,headers:{"x-api-key":key,Accept:binary?"application/octet-stream":"application/json",...(body?{"Content-Type":"application/json"}:{})},...(body?{body:JSON.stringify(body)}:{}),redirect:"error",signal:AbortSignal.timeout(binary?60000:timeoutMs)});
+     response=await fetchImpl(base+path,{method,headers:{"x-api-key":key,Accept:binary?"application/octet-stream":"application/json",...(body?{"Content-Type":"application/json"}:{})},...(body?{body:JSON.stringify(body)}:{}),redirect:"error",signal:AbortSignal.timeout(timeoutMs)});
      if(response.status!==expected){await response.body?.cancel().catch(()=>{});throw new MediaError("HTTP_"+response.status,response.status);}
      return binary?response:JSON.parse((await boundedBody(response,1024*1024)).toString("utf8"));
    }catch(e){throw e instanceof MediaError?e:new MediaError("NETWORK_OR_RESPONSE");}
@@ -79,7 +79,7 @@ function createClient({url=process.env.RUNNER_MEDIA_URL,key=process.env.RUNNER_M
      if(!match||t.source!=="YouTube"||t.delivery_available!==false||typeof t.title!=="string"||!t.title.trim())throw new MediaError("RESPONSE");
      const link="https://www.youtube.com/watch?v="+match[1];
      if(t.external_url!==link)throw new MediaError("RESPONSE");
-     return {title:t.title.replace(/[\x00-\x1f\x7f]/g," ").slice(0,200),artist:typeof t.channel==="string"?t.channel.replace(/[\x00-\x1f\x7f]/g," ").slice(0,160):"",link,source:"YouTube"};
+     return {id:match[1],title:t.title.replace(/[\x00-\x1f\x7f]/g," ").slice(0,200),artist:typeof t.channel==="string"?t.channel.replace(/[\x00-\x1f\x7f]/g," ").slice(0,160):"",link,source:"YouTube",duration_ms:Number.isSafeInteger(t.duration_ms)&&t.duration_ms>=0?t.duration_ms:null,thumbnail:"https://i.ytimg.com/vi/"+match[1]+"/hqdefault.jpg"};
    });
  }
  function checkedJob(data,format,id){
@@ -108,6 +108,18 @@ function createClient({url=process.env.RUNNER_MEDIA_URL,key=process.env.RUNNER_M
      return {buffer:bytes,mimetype:type,format};
    }catch(e){await response.body?.cancel().catch(()=>{});throw e instanceof MediaError?e:new MediaError("DOWNLOAD_FAILED");}
  }
- return {search,metadata,youtubeMetadata,resolveExternal,resolveQuery,convert};
+ async function downloadAudio(videoId){
+   if(typeof videoId!=="string"||!/^[A-Za-z0-9_-]{11}$/.test(videoId))throw new MediaError("QUERY");
+   const response=await request("/v1/media/audio",{method:"POST",body:{videoId},binary:true,timeoutMs:150000});
+   try{
+     const type=response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+     const sha=response.headers.get("x-content-sha256");
+     if(type!==MIME.mp3||!SHA.test(sha||""))throw new MediaError("INTEGRITY");
+     const bytes=await boundedBody(response,Math.min(maxBytes,12*1024*1024));
+     if(!timingSafeEqual(createHash("sha256").update(bytes).digest(),Buffer.from(sha,"hex")))throw new MediaError("INTEGRITY");
+     return {buffer:bytes,mimetype:type,format:"mp3"};
+   }catch(e){await response.body?.cancel().catch(()=>{});throw e instanceof MediaError?e:new MediaError("DOWNLOAD_FAILED");}
+ }
+ return {search,metadata,youtubeMetadata,resolveExternal,resolveQuery,convert,downloadAudio};
 }
 module.exports={createClient,MediaError};
