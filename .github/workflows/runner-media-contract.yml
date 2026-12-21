@@ -1,0 +1,17 @@
+name: Runner Media direct client checks
+on:
+  push:
+    branches: ['feat/runner-media-direct-client']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/runner-media-direct-client.test.js
