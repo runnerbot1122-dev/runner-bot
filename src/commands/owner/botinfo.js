@@ -67,7 +67,8 @@ const uptime =
 
 // Opt-in pilot: keep the established botinfo card untouched.
 const nativeVariant = ctx.args?.length === 2 && String(ctx.args[0]).toLowerCase() === "tabela" ? ({nativa:"classic",unificada:"unified"})[String(ctx.args[1]).toLowerCase()] : undefined;
-if (nativeVariant === "classic" || nativeVariant === "unified" || (ctx.args?.length === 1 && String(ctx.args[0]).toLowerCase() === "tabela")) {
+const tableImage = ctx.args?.length === 2 && String(ctx.args[0]).toLowerCase() === "tabela" && String(ctx.args[1]).toLowerCase() === "imagem";
+if (tableImage || nativeVariant === "classic" || nativeVariant === "unified" || (ctx.args?.length === 1 && String(ctx.args[0]).toLowerCase() === "tabela")) {
     const {authorizeNativeTable}=require("../../utils/aiNativeTableAuthorization");
     if (!authorizeNativeTable(ctx)) {
         await ctx.reply("O modo tabela é exclusivo do dono.");
@@ -93,7 +94,9 @@ if (nativeVariant === "classic" || nativeVariant === "unified" || (ctx.args?.len
             ["Tempo online",uptime+" minutos"]
         ]
     };
-    if(nativeVariant === "classic" || nativeVariant === "unified"){
+    if(tableImage){
+        await require("../../utils/aiTableImage").sendTableImage(ctx,table);
+    }else if(nativeVariant === "classic" || nativeVariant === "unified"){
         await require("../../utils/aiNativeTableTransport").submitNativeTable(ctx,table,{variant:nativeVariant});
     }else{
         await require("../../utils/aiRichTable").sendRichTable(ctx,table);

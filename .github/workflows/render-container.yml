@@ -1,7 +1,9 @@
 name: Render container smoke test
 on:
+  pull_request:
+    branches: [main]
   push:
-    branches: [feat/render-free-migration]
+    branches: [main, feat/render-free-migration]
     paths:
       - Dockerfile.render
       - Dockerfile.render.dockerignore
