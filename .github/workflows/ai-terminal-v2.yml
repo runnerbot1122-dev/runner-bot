@@ -51,12 +51,29 @@ jobs:
           AI_PROJECT_SNAPSHOT_CI: '1'
         run: node --test tests/ai-project-workspace.test.js
       - name: Provision development container image
+        shell: bash
         run: |
-          # Preserve the local names used by the isolated test fixtures.
-          docker pull public.ecr.aws/docker/library/node:20-bookworm-slim
-          docker tag public.ecr.aws/docker/library/node:20-bookworm-slim node:20-bookworm-slim
-          docker pull public.ecr.aws/docker/library/python:3.12-slim-bookworm
-          docker tag public.ecr.aws/docker/library/python:3.12-slim-bookworm python:3.12-slim-bookworm
+          set -euo pipefail
+          # Use the same official image tags and preserve the fixture's local names.
+          # Retry transient registry failures, then use the other official distribution endpoint.
+          provision() {
+            local image="$1" registry source attempt
+            for registry in public.ecr.aws/docker/library docker.io/library; do
+              source="$registry/$image"
+              for attempt in 1 2 3; do
+                if timeout 60s docker pull "$source"; then
+                  docker tag "$source" "$image"
+                  docker image inspect "$image" >/dev/null
+                  return 0
+                fi
+                if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 5))"; fi
+              done
+            done
+            echo "::error::Could not obtain official development image $image from either registry"
+            return 1
+          }
+          provision node:20-bookworm-slim
+          provision python:3.12-slim-bookworm
       - name: Worker infrastructure preflight
         env:
           AI_DEV_CONTAINER_RUNNER: '1'
