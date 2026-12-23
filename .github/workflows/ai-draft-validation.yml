@@ -16,7 +16,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v5
         with:
-          node-version: '20'
+          node-version: '24'
       - name: Validate single new command without executing it
         shell: bash
         run: |

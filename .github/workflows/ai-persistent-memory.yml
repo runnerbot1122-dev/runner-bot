@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: '20'
+          node-version: '24'
       - name: Validate AI modules
         run: |
           for file in src/utils/aiMemory.js src/utils/aiConversation.js src/core/handler.js src/commands/ia/{conversa,modoia,memoriaia,limparia,statusia}.js; do

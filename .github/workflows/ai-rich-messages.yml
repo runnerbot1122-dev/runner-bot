@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: '20'
+          node-version: '24'
       - name: Validate syntax
         run: |
           for file in src/utils/aiRichMessages.js src/utils/aiCommandHelp.js src/commands/owner/npminfo.js src/commands/menu/menu.js src/commands/owner/devhost.js src/commands/owner/devgithub.js src/commands/owner/devupdate.js tests/ai-rich-messages.test.js; do

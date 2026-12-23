@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: '20'
+          node-version: '24'
       - name: Validate syntax
         run: |
           for file in src/utils/aiHostingStatus.js src/commands/owner/devhost.js src/utils/aiCommandRegistry.js src/utils/aiFunctionCalling.js tests/ai-hosting-integration.test.js; do
