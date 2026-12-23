@@ -20,10 +20,6 @@ O cabeçalho interativo volta a usar a imagem padrão existente `assets/menus/do
 
 O fluxo mantém prioridade absoluta para o primeiro resultado local disponível. Somente quando não há mídia local, consulta /v1/catalog/youtube?limit=1, com filtro de conteúdo configurado no servidor. Se houver resultado, mostra título, canal e link oficial do YouTube e informa que o arquivo não está disponível para envio. Se a rota não estiver configurada, falhar ou retornar vazio, mantém a pesquisa informativa MusicBrainz. Não cria jobs, menus de formato ou download para resultados externos. A ativação real depende da variável YOUTUBE_DATA_API_KEY na engine. Teste também a resposta completed do cache, que evita polling. Não altera o fluxo de entrega nem as sessões.
 
-## social-dl 2.4.5 — ytmp3
+## Remoção do adaptador experimental
 
-O play preserva a biblioteca autorizada, o catálogo oficial e o primeiro resultado. O novo adaptador usa a interface documentada youtubeMp3Save de social-dl/ytmp3, sem a credencial SaveTube. O envio externo permanece desativado por padrão: exige ativação operacional explícita e IDs de gravações com autorização de aquisição e redistribuição. A autorização é revalidada antes do envio. O processo recebe apenas ambiente mínimo, acesso restrito aos arquivos temporários e ao pacote e não recebe permissão para criar subprocessos. Nenhum contorno de bloqueios ou acesso a cookies é configurado. Se a função precisar de permissões adicionais, deve falhar, não ampliar permissões automaticamente.
-
-O arquivo retornado é validado e, se necessário, normalizado localmente para MP3 usando FFmpeg. O limite é 32 MiB e 30 minutos. Áudio e documento são os formatos externos; vídeo permanece disponível para registros autorizados da engine. O adaptador SaveTube antigo não é chamado pelo play.
-
-A documentação pública consultada descreve a interface; o CI verifica o pacote exato 2.4.5 sem rede durante a importação e executa testes com áudio sintético. Não habilitar o provedor real até concluir a revisão de segurança e um teste com gravação própria/licenciada. A ausência de credencial SaveTube não garante que a fonte esteja disponível.
+A tentativa com social-dl 2.4.5 foi encerrada. O pacote, workers SaveTube/ytmp3 e testes exclusivos do adaptador foram removidos da consolidação. O fluxo atual do Runner Media Engine e o utilitário youtubeAudio.js foram preservados, sem ativar novas rotas de aquisição. O histórico permanece nas branches antigas. Execute os testes de contrato em Node.js 24 com FFmpeg e FFprobe disponíveis.

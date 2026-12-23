@@ -26,3 +26,7 @@
 | experiment/savetube-config, experiment/social-dl-143-smoke, experiment/social-dl-authorized-source, test/ytmp3-live-provider | Experimentos preservados; não incorporar automaticamente |
 
 Nenhuma branch histórica deve ser apagada antes de confirmar ancestralidade, conteúdo equivalente e ausência de referências por hospedagens/CI. Não ativar deploy, pareamento ou migração de dados como parte da consolidação. As configurações e credenciais permanecem fora do Git.
+
+## Atualização de dependências — 2026-12-23
+
+Removida a dependência indisponível social-dl 2.4.5 e seus adaptadores experimentais. O CI do código atual será executado em Node.js 24. O histórico não foi reescrito.
