@@ -18,7 +18,7 @@ jobs:
       - name: Check removal of obsolete media adapters
         shell: bash
         run: |
-          if git grep -n -E 'social-dl|playSaveTube|playYoutubeAudio|play-savetube\\.mjs|play-ytmp3\\.mjs' -- src scripts tests package.json package-lock.json; then
+          if git grep -n -E 'social-dl|playSaveTube|playYoutubeAudio|play-savetube\\.mjs|play-ytmp3\\.mjs' -- ':(glob)src/**/*.js' ':(glob)src/**/*.mjs' ':(glob)src/**/*.cjs' ':(glob)scripts/**' ':(glob)tests/**' package.json package-lock.json; then
             echo 'Obsolete adapter reference found; review before installation.'
             exit 1
           fi

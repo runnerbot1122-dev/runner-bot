@@ -26,9 +26,16 @@ async function baixarAudioExterno(link) {
     };
 }
 
+function authorizedExternal(link) {
+    const match = typeof link === "string" && /^https:\/\/www\.youtube\.com\/watch\?v=([A-Za-z0-9_-]{11})$/.exec(link);
+    return Boolean(match && String(process.env.RUNNER_MEDIA_AUTHORIZED_VIDEO_IDS || "").split(/[\s,]+/).includes(match[1]));
+}
+
 function createFlow({
     clientFactory = createClient,
-    externalAudioEnabled = true,
+    onDemandEnabled = process.env.RUNNER_MEDIA_ON_DEMAND === "true",
+    externalAudioEnabled = process.env.RUNNER_MEDIA_EXTERNAL_AUDIO_ENABLED === "true",
+    authorizeExternal = authorizedExternal,
     downloadExternal = baixarAudioExterno,
     now = Date.now,
     ttlMs = 300000,
@@ -92,7 +99,7 @@ function createFlow({
         return "❌ Não consegui concluir a operação de mídia agora.";
     }
 
-    async function search(ctx, render) {
+    async function search(ctx, render, renderPreview) {
         const query = (Array.isArray(ctx.args) ? ctx.args : []).join(" ").trim();
         if (!query || query.length > 200) {
             return reply(ctx, "🎵 Uso: " + ctx.prefix + "play nome da faixa (até 200 caracteres).");
@@ -103,64 +110,74 @@ function createFlow({
 
         try {
             const client = clientFactory();
-            let results = await client.search(query);
-
-            if (!results.length) {
-                // Só procura no catálogo do YouTube quando não há faixa na biblioteca local.
-                let external = [];
+            let results = [], external = [], acquisitionUnavailable = false;
+            async function discover() {
                 try {
-                    if (typeof client.youtubeMetadata === "function") {
-                        external = await client.youtubeMetadata(query);
+                    return typeof client.youtubeMetadata === "function" ? await client.youtubeMetadata(query) : [];
+                } catch { return []; }
+            }
+
+            // On-demand mode resolves only the first catalog result; do not substitute unrelated cached media.
+            if (onDemandEnabled) {
+                await reply(ctx, "🔎 Buscando a faixa no serviço de mídia...");
+                external = await discover();
+            }
+            if (!external.length) {
+                results = await client.search(query);
+                if (!results.length && onDemandEnabled && typeof client.resolveQuery === "function") {
+                    try { results = await client.resolveQuery(query); }
+                    catch (error) {
+                        if (error.status !== 503) throw error;
+                        acquisitionUnavailable = true;
                     }
-                } catch {}
+                }
+                if (!results.length && !onDemandEnabled) external = await discover();
+            }
 
-                if (external.length) {
-                    const first = external[0];
-                    let unavailableMessage = "O arquivo não está disponível para envio pelo bot.";
-
-                    if (typeof client.resolveExternal === "function") {
-                        try {
-                            results = await client.resolveExternal(first.link);
-                        } catch (error) {
-                            if (error.code === "UNMAPPED_VIDEO") {
-                                if (externalAudioEnabled) {
-                                    results = [{
-                                        title: first.title,
-                                        artist: first.artist,
-                                        externalLink: first.link,
-                                        formats: ["mp3"]
-                                    }];
+            if (!results.length && external.length) {
+                const first = external[0];
+                let unavailable = onDemandEnabled ? "Áudio indisponível para envio." : "O arquivo não está disponível para envio pelo bot.";
+                if (typeof client.resolveExternal === "function") {
+                    try {
+                        results = (await client.resolveExternal(first.link)).map(track => ({ ...track, videoLink: first.link }));
+                    } catch (error) {
+                        if (error.code === "UNMAPPED_VIDEO") {
+                            if (!onDemandEnabled && externalAudioEnabled) {
+                                if (await authorizeExternal(first.link)) {
+                                    results = [{ title: first.title, artist: first.artist, externalLink: first.link, formats: ["mp3"] }];
                                 } else {
-                                    unavailableMessage = "O download externo de áudio está desativado neste bot.";
+                                    unavailable = "O resultado não possui autorização para envio.";
                                 }
-                            } else if (error.status !== 404) {
-                                throw error;
+                            } else if (!onDemandEnabled) {
+                                unavailable = "O download de áudio externo está desativado neste bot.";
                             }
+                        } else if (error.status === 503 && onDemandEnabled) {
+                            unavailable = "O serviço de mídia está temporariamente indisponível.";
+                        } else if (error.status !== 404) {
+                            throw error;
                         }
                     }
-
-                    if (!results.length) {
-                        return reply(
-                            ctx,
-                            "🎵 Resultado de pesquisa no YouTube:\n" +
-                            first.title + (first.artist ? " — " + first.artist : "") +
-                            "\n" + first.link + "\n\n" + unavailableMessage
-                        );
-                    }
-                } else {
-                    let suggestions = [];
-                    try {
-                        suggestions = await client.metadata(query);
-                    } catch {}
-                    const lines = suggestions.map(track =>
-                        "• " + track.title + (track.artist ? " — " + track.artist : "")
-                    );
-                    return reply(
-                        ctx,
-                        "Nenhum arquivo autorizado disponível na biblioteca. A pesquisa de metadados não fornece áudio." +
-                        (lines.length ? "\n\nResultados de catálogo:\n" + lines.join("\n") : "")
-                    );
                 }
+                if (!results.length) {
+                    const caption = "🎵 Resultado de pesquisa no YouTube:\n" + first.title +
+                        (first.artist ? " — " + first.artist : "") + "\n" + first.link + "\n\n" + unavailable;
+                    if (typeof renderPreview === "function") {
+                        try { if (await renderPreview(ctx, first, caption)) return; } catch {}
+                    }
+                    return reply(ctx, caption);
+                }
+            }
+            if (!results.length) {
+                let suggestions = [];
+                try { suggestions = await client.metadata(query); } catch {}
+                const lines = (onDemandEnabled ? suggestions.slice(0, 1) : suggestions).map(track =>
+                    "• " + track.title + (track.artist ? " — " + track.artist : "")
+                );
+                return reply(ctx,
+                    (acquisitionUnavailable ? "O serviço de mídia está temporariamente indisponível." :
+                    "Nenhum arquivo autorizado disponível na biblioteca. A pesquisa de metadados não fornece áudio.") +
+                    (lines.length ? "\n\nResultados de catálogo:\n" + lines.join("\n") : "")
+                );
             }
 
             const track = results[0];
@@ -216,6 +233,9 @@ function createFlow({
         menus.delete(token);
         active++;
         try {
+            if (menu.track.externalLink && (!externalAudioEnabled || onDemandEnabled || !(await authorizeExternal(menu.track.externalLink)))) {
+                return await reply(ctx, "❌ Mídia indisponível ou sem autorização atual.");
+            }
             await reply(ctx, "⏳ Preparando a mídia...");
             const arquivo = menu.track.externalLink
                 ? await downloadExternal(menu.track.externalLink)

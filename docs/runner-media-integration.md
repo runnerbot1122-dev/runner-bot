@@ -23,3 +23,7 @@ O fluxo mantém prioridade absoluta para o primeiro resultado local disponível.
 ## Remoção do adaptador experimental
 
 A tentativa com social-dl 2.4.5 foi encerrada. O pacote, workers SaveTube/ytmp3 e testes exclusivos do adaptador foram removidos da consolidação. O fluxo atual do Runner Media Engine e o utilitário youtubeAudio.js foram preservados, sem ativar novas rotas de aquisição. O histórico permanece nas branches antigas. Execute os testes de contrato em Node.js 24 com FFmpeg e FFprobe disponíveis.
+
+## Modos de pesquisa
+
+O modo de biblioteca é o padrão. O modo on-demand (`RUNNER_MEDIA_ON_DEMAND=true`) consulta primeiro o catálogo e utiliza os endpoints existentes da engine, sem recorrer ao adaptador legado. A entrega externa local permanece desativada por padrão e, quando habilitada, exige autorização explícita verificada na pesquisa e antes da entrega. Nenhum modo é ativado por este commit nas hospedagens.
