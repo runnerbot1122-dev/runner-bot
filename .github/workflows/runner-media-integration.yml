@@ -14,7 +14,14 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: '24'
+      - name: Check removal of obsolete media adapters
+        shell: bash
+        run: |
+          if git grep -n -E 'social-dl|playSaveTube|playYoutubeAudio|play-savetube\\.mjs|play-ytmp3\\.mjs' -- src scripts tests package.json package-lock.json; then
+            echo 'Obsolete adapter reference found; review before installation.'
+            exit 1
+          fi
       - name: Install production dependencies from the lockfile
         run: npm ci --no-audit --no-fund
       - run: node --check src/commands/member/play.js && node --check src/commands/member/play_opcao.js && node --check src/commands/member/aliases_play_audio.js && node --check src/commands/member/baixar_audio.js
