@@ -34,7 +34,24 @@ try {
       gitEntries[0][1].resolved !== 'git+ssh://git@github.com/zqdevelopers/zq_baileys_helper.git#3c82153fdc1c07eef2f342fb3c80b8b32839e4ee')
     throw new Error('Dependencia Git inesperada; instalacao interrompida');
   console.log('[CHECK] npm 12: dependencia Git direta confirmada');
-  run('npm',['ci','--allow-git=root','--no-audit','--no-fund']);
+  const manifestPath = path.join(dir,'package.json');
+  const originalManifest = fs.readFileSync(manifestPath,'utf8');
+  const canvas = lock.packages['node_modules/canvas'];
+  if (!canvas || canvas.version !== '3.2.3' || canvas.resolved !== 'https://registry.npmjs.org/canvas/-/canvas-3.2.3.tgz')
+    throw new Error('Versao inesperada do Canvas; instalacao interrompida');
+  if (pkg.allowScripts && Object.keys(pkg.allowScripts).length)
+    throw new Error('Politica de scripts existente; revisar antes de alterar');
+  // Only the exact Canvas version is approved, only in this isolated candidate.
+  pkg.allowScripts = {'canvas@3.2.3':true};
+  try {
+    fs.writeFileSync(manifestPath, JSON.stringify(pkg,null,2)+'\n');
+    console.log('[CHECK] Canvas 3.2.3: script de instalacao autorizado');
+    run('npm',['ci','--allow-git=root','--foreground-scripts','--no-audit','--no-fund']);
+    if (!fs.existsSync(path.join(dir,'node_modules/canvas/build/Release/canvas.node')))
+      throw new Error('Canvas nao gerou canvas.node; conferir logs de prebuild-install/node-gyp');
+  } finally {
+    fs.writeFileSync(manifestPath,originalManifest);
+  }
   run('node',['--input-type=module','-e',"import {createCanvas} from 'canvas'; import sharp from 'sharp'; await import('@whiskeysockets/baileys'); createCanvas(2,2); await sharp({create:{width:2,height:2,channels:3,background:'white'}}).png().toBuffer(); console.log('BAILEYS_CANVAS_SHARP_OK');"]);
   console.log('[CHECK] ALTARE_INSTALL_OK');
 } catch(e) { console.error('[CHECK] ALTARE_INSTALL_FAILED:', e.message); }
