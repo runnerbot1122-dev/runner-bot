@@ -293,7 +293,7 @@ async function handler(sock, m, opcoes = {}) {
             "";
 
         // Ordinary PDF captions enter only the isolated verified-owner media route.
-        const naturalDocumentCaption = !texto && process.env.BOT_DEV_ORCHESTRATOR==="true"
+        const naturalDocumentCaption = !texto && require("../utils/aiMediaRuntime").mediaEnabled()
             ? require("../utils/aiDocument").documentCaption(m.message) : "";
         if(naturalDocumentCaption)texto=naturalDocumentCaption;
 
@@ -597,7 +597,7 @@ async function handler(sock, m, opcoes = {}) {
 
         // Ordinary owner voice notes may reach the isolated conversational route.
         const naturalVoiceCandidate = !texto && !buttonId && !interactiveId && !previewMenuId &&
-            process.env.BOT_DEV_ORCHESTRATOR==="true" && permissoes.owner===true &&
+            require("../utils/aiMediaRuntime").mediaEnabled() && permissoes.owner===true &&
             Boolean(require("../utils/aiVoiceConversation").directVoice(m));
         if (!texto && !buttonId && !previewMenuId && !richMenuId && !isStatusMentionForReturn && !isCallLogForReturn && !naturalVoiceCandidate) return;
 
@@ -702,7 +702,10 @@ async function handler(sock, m, opcoes = {}) {
             if(!botOff){
                 const {authorizeConsole}=require("../utils/aiConsoleAuthorization");
                 const authorized=await authorizeConsole({...ctx,isCommand:false,isInternal:false},getPermissions);
-                if(authorized)await require("../utils/aiVoiceConversation").processVoiceConversation({...authorized,naturalOwnerVerified:true});
+                if(authorized){
+                    const handled=await require("../utils/aiVoiceConversation").processVoiceConversation({...authorized,naturalOwnerVerified:true});
+                    if(!handled)console.info("[IA:voice] stage=selection code=VOICE_MODE_INACTIVE");
+                }else console.info("[IA:voice] stage=selection code=OWNER_VERIFICATION_FAILED");
             }
             return;
         }
@@ -830,7 +833,7 @@ async function handler(sock, m, opcoes = {}) {
             if (naturalAllowed) {
                 const { processNaturalMessage } = require("../utils/aiNaturalConversation");
                 let naturalContext={...ctx,text:texto,isCommand:naturalCommand,isInternal:mensagemInterna,naturalOwnerVerified:false};
-                if(process.env.BOT_DEV_ORCHESTRATOR==="true"&&ctx.isOwner){
+                if(require("../utils/aiMediaRuntime").mediaEnabled()&&ctx.isOwner){
                     const { authorizeConsole }=require("../utils/aiConsoleAuthorization");
                     const authorized=await authorizeConsole(naturalContext,getPermissions);
                     naturalContext=authorized?{...authorized,naturalOwnerVerified:true}:{...naturalContext,isOwner:false,isMaster:false};
