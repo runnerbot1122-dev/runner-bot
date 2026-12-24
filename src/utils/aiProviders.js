@@ -1,4 +1,5 @@
 const axios = require("axios");
+const {providerReason}=require("./aiProviderErrorReason");
 
 const DEFAULT_TIMEOUT = 60000;
 const MAX_OUTPUT = 700;
@@ -40,7 +41,9 @@ function classify(error, provider) {
                         : status >= 500 ? "upstream_error" : "provider_error";
     const retryable = !["unauthorized","provider_error","model_not_found","invalid_request"].includes(code);
     const detail = error?.response?.data?.error?.message || error?.response?.data?.message || error?.message || code;
-    return new AIProviderError(`${provider}: ${detail}`.slice(0, 240), { provider, status, code, retryable });
+    const result=new AIProviderError(`${provider}: ${detail}`.slice(0, 240), { provider, status, code, retryable });
+    if(provider==="gemini"){const reason=providerReason(error);if(reason)result.providerReason=reason;}
+    return result;
 }
 
 async function request(config, provider) {

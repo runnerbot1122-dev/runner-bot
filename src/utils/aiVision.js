@@ -72,7 +72,8 @@ function diagnostic(error,phase){
     const raw=error?.status??error?.response?.status??error?.output?.statusCode;
     const status=Number.isInteger(raw)&&raw>=100&&raw<=599?raw:null;
     const code=SAFE_CODES.has(error?.code)?error.code:"unknown_error";
-    return {phase:["download","prepare","provider","delivery"].includes(phase)?phase:"unknown",code,status};
+    const reason=require("./aiProviderErrorReason").safeReason(error?.providerReason);
+    return {phase:["download","prepare","provider","delivery"].includes(phase)?phase:"unknown",code,status,...(reason?{providerReason:reason}:{})};
 }
 async function stage(phase,run){
     try{return await run();}
