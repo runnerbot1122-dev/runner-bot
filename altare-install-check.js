@@ -25,7 +25,16 @@ try {
   const head = spawnSync('git',['rev-parse','HEAD'],{cwd:dir,env,encoding:'utf8'});
   if (head.status !== 0 || head.stdout.trim() !== sha) throw new Error('Commit incorreto; nenhum arquivo sera sobrescrito');
   console.log('[CHECK] Commit confirmado:',sha);
-  run('npm',['ci','--no-audit','--no-fund']);
+  // npm 12 defaults to allow-git=none. Opt in only to the verified direct dependency.
+  const pkg = JSON.parse(fs.readFileSync(path.join(dir,'package.json'),'utf8'));
+  const lock = JSON.parse(fs.readFileSync(path.join(dir,'package-lock.json'),'utf8'));
+  const gitEntries = Object.entries(lock.packages).filter(([k,v])=>/^(git|github:)/.test(v.resolved||''));
+  if (pkg.dependencies.zqbaileys_helper !== 'github:zqdevelopers/zq_baileys_helper' ||
+      gitEntries.length !== 1 || gitEntries[0][0] !== 'node_modules/zqbaileys_helper' ||
+      gitEntries[0][1].resolved !== 'git+ssh://git@github.com/zqdevelopers/zq_baileys_helper.git#3c82153fdc1c07eef2f342fb3c80b8b32839e4ee')
+    throw new Error('Dependencia Git inesperada; instalacao interrompida');
+  console.log('[CHECK] npm 12: dependencia Git direta confirmada');
+  run('npm',['ci','--allow-git=root','--no-audit','--no-fund']);
   run('node',['--input-type=module','-e',"import {createCanvas} from 'canvas'; import sharp from 'sharp'; await import('@whiskeysockets/baileys'); createCanvas(2,2); await sharp({create:{width:2,height:2,channels:3,background:'white'}}).png().toBuffer(); console.log('BAILEYS_CANVAS_SHARP_OK');"]);
   console.log('[CHECK] ALTARE_INSTALL_OK');
 } catch(e) { console.error('[CHECK] ALTARE_INSTALL_FAILED:', e.message); }
