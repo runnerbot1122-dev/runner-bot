@@ -111,7 +111,7 @@ async function render(ctx, track, types, token, count) {
         ? "N/A"
         : Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
     const text = fonteNYX(
-        "🎵 *YOUTUBE AUDIO*\n\n📄 *Título:* " + track.title +
+        "🎵 *E'z Mayoral AUDIO*\n\n📄 *Título:* " + track.title +
         "\n👤 *Autor:* " + track.artist +
         "\n⏱️ *Duração:* " + duration +
         "\n📁 *" + (track.videoLink || track.externalLink ? "YouTube" : "Biblioteca autorizada") + "*\n" +
@@ -192,7 +192,7 @@ async function renderPreview(ctx, track, caption) {
 }
 
 module.exports = {
-    name: ["play", "ytplay", "playmusic"],
+    name: ["play", "song", "ytplay", "playmusic"],
     description: "Pesquisa faixas no YouTube e baixa áudio via youtubeAudio",
     execute: ctx => flow.search(ctx, render, renderPreview)
 };
