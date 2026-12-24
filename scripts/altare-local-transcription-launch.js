@@ -16,8 +16,14 @@ function readPrivate(name,allowed){
  if(Object.keys(cfg).some(k=>!allowed.includes(k)))throw Error('PRIVATE_CONFIG_UNKNOWN_KEY');
  return cfg;
 }
-const oldCommit='d848e200bb7d0798cce84e02070675c180e6005b', targetCommit='caf7e54e250bd284f8a25c9e0bd20f309f8a7997';
-const changedPaths=['src/utils/aiLocalWhisper.js','src/utils/aiVoiceConversation.js','tests/ai-local-whisper.test.js'];
+const targetCommit='94b5494632d5147a1a316d9d731adb080c88827f';
+const playPaths=['src/commands/member/play.js','src/commands/member/play_opcao.js','src/utils/runnerMediaFlow.js'];
+const launcherPaths=['scripts/altare-local-transcription-launch.js','scripts/altare-whisper-preflight-launch.js'];
+const audioPaths=['src/utils/aiLocalWhisper.js','src/utils/aiVoiceConversation.js','tests/ai-local-whisper.test.js'];
+const expectedChanges={
+ 'd848e200bb7d0798cce84e02070675c180e6005b':[...launcherPaths,...playPaths,...audioPaths],
+ 'caf7e54e250bd284f8a25c9e0bd20f309f8a7997':[...launcherPaths,...playPaths]
+};
 function updateCommand(cmd,args,capture=false){
  const env=Object.fromEntries(['PATH','HOME','USER','LANG','LC_ALL','TMPDIR'].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
  Object.assign(env,{CI:'true',GIT_TERMINAL_PROMPT:'0'});
@@ -31,9 +37,10 @@ function verifyRegistered(){
 }
 function updateCandidate(){
  const current=updateCommand('git',['rev-parse','HEAD'],true);
- if(current!==oldCommit&&current!==targetCommit)throw Error('CANDIDATE_MISMATCH');
- if(current===targetCommit)return;
- console.log('[UPDATE] Instalando correcoes de midia; sessao preservada.');
+ if(current===targetCommit){console.log('[UPDATE] ALTARE_LOCAL_TRANSCRIPTION_UPDATE_OK');return;}
+ const changedPaths=expectedChanges[current];
+ if(!changedPaths)throw Error('CANDIDATE_MISMATCH');
+ console.log('[UPDATE] Instalando snapshot da main; sessao preservada.');
  updateCommand('git',['fetch','--depth=1','https://github.com/runnerbot1122-dev/runner-bot.git',targetCommit]);
  if(updateCommand('git',['rev-parse','FETCH_HEAD'],true)!==targetCommit)throw Error('FETCH_MISMATCH');
  if(updateCommand('git',['diff','--name-only',oldCommit,targetCommit],true).split('\n').sort().join('\n')!==[...changedPaths].sort().join('\n'))throw Error('UNEXPECTED_CHANGED_FILES');
@@ -42,12 +49,14 @@ function updateCandidate(){
  try{
    updateCommand(process.execPath,['--check','src/utils/aiLocalWhisper.js']);
    updateCommand(process.execPath,['--check','src/utils/aiVoiceConversation.js']);
+   for(const p of playPaths)updateCommand(process.execPath,['--check',p]);
    updateCommand(process.execPath,['--test','tests/ai-local-whisper.test.js','tests/ai-vision.test.js','tests/ai-audio.test.js','tests/ai-voice-conversation.test.js','tests/ai-voice-tts.test.js','tests/runner-media.test.js','tests/altare-boot-options.test.js']);
  }catch(e){
-   updateCommand('git',['checkout','--detach',oldCommit]);
+   updateCommand('git',['checkout','--detach',current]);
    throw Error('UPDATE_TEST_FAILED_ROLLED_BACK');
  }
  console.log('[UPDATE] ALTARE_LOCAL_TRANSCRIPTION_UPDATE_OK');
+ console.log('[UPDATE] MAIN_SNAPSHOT_OK '+targetCommit);
 }
 function localPreflight(){
  const safeEnv={PATH:process.env.PATH||'/usr/bin:/bin',LANG:'C'};
