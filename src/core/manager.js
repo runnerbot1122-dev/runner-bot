@@ -12,6 +12,8 @@ const atualizarYtdlp = require("../utils/atualizarYtdlp"); // 🤖 NOVO: Importa
 const TEMPO_RECONEXAO = 5000;
 const {vaultMode}=require("./vaultAuthRuntime");
 const remoteAuth=vaultMode();
+const {altareBootOptions}=require("./altareBootOptions");
+const altareBoot=altareBootOptions(process.env,config.sessionName);
 
 const {selectPollCanaryBoot}=require("./pollCanaryBoot");
 const pollBoot=selectPollCanaryBoot({sessionsDir:path.join(__dirname,"..","sessions")});
@@ -21,6 +23,9 @@ if(pollBoot.mode==="blocked"){
     console.warn("[POLL-TEST] Inicialização experimental bloqueada; boot normal sem codec experimental.");
 }
 function assertPollSession(id){
+    if(altareBoot&&id!==altareBoot.id){
+        const error=Error("ALTARE_SESSION_MISMATCH");error.pairingConfiguration=true;throw error;
+    }
     if(remoteAuth&&id!==remoteAuth.id){
         const error=Error("AUTH_SESSION_ID_MISMATCH");error.pairingConfiguration=true;throw error;
     }
@@ -206,7 +211,7 @@ function criarBot(id, opcoes = {}) {
         .then(() => iniciarConexao(id, {
             geracao,
             // 🆕 Repassa as opções de pareamento para o connection.js
-            numeroPareamento: opcoes.pairingNumber,
+            numeroPareamento: altareBoot ? altareBoot.pairingNumber : opcoes.pairingNumber,
             aoReceberCodigo: opcoes.aoReceberCodigo,
             aoFalhar: opcoes.aoFalhar,
             registrarSocket(sock, geracaoCallback = geracao) {
@@ -347,7 +352,10 @@ async function carregarSessoesSalvas() {
 }
 
 // Remote auth never scans local directories or starts the default session.
-if(remoteAuth){
+if(altareBoot){
+    console.log("[ALTARE] Inicialização local restrita a uma sessão.");
+    criarBot(altareBoot.id).catch(()=>console.error("[ALTARE] Falha ao iniciar sessão local."));
+}else if(remoteAuth){
     console.log("[AUTH] Inicialização remota restrita a uma sessão.");
     criarBot(remoteAuth.id).catch(()=>console.error("[AUTH] Falha ao iniciar sessão remota."));
 }else if(restrictedPollSession!==null){
