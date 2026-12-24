@@ -24,7 +24,7 @@ function selectVoice(ctx,config,active){
     if(!["owner","all"].includes(config?.mode)||!(config.explicit===true||active))return null;
     return directVoice(ctx.message);
 }
-function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMode,limiter=allow,download,ask=(prompt,bytes,options)=>require("./aiProviders").askGeminiAudio(prompt,bytes,options),contextStore=multimodal,presence=withTyping,ttsEnabled=()=>process.env.BOT_VOICE_TTS!=="false",synthesize=text=>require("./aiVoiceTts").synthesizeVoice(text),log=info=>console.warn("[IA:voice]",JSON.stringify(info))}={}){
+function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMode,limiter=allow,download,ask=(prompt,bytes,options)=>require("./aiProviders").askGeminiAudio(prompt,bytes,options),contextStore=multimodal,presence=withTyping,ttsEnabled=()=>process.env.BOT_VOICE_TTS!=="false",synthesize=text=>require("./aiVoiceTts").synthesizeVoice(text),log=info=>console.warn("[IA:voice]",JSON.stringify(info)),localEnabled=()=>process.env.BOT_LOCAL_TRANSCRIPTION==="true",transcribe=bytes=>require("./aiLocalWhisper").transcribe(bytes)}={}){
     let active=0;
     return async ctx=>{
         if(!allowedOwnerChat(ctx)||ctx.naturalOwnerVerified!==true||!directVoice(ctx.message))return false;
@@ -36,10 +36,19 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
         active++;
         let phase="download";
         try{
-            const voiceEnabled=ttsEnabled(ctx);
-            const task=contextStore.begin(ctx);
+            const local=localEnabled(ctx);
+            const voiceEnabled=!local&&ttsEnabled(ctx);
+            const task=local?null:contextStore.begin(ctx);
             await presence(ctx,async()=>{
                 const bytes=await collectAudio(node,{download});
+                if(local){
+                    phase="local_transcription";
+                    const transcript=await transcribe(bytes);
+                    if(typeof transcript!=="string"||!transcript.trim())throw Object.assign(Error("audio_empty"),{code:"audio_empty"});
+                    phase="delivery";
+                    await send("🎙️ Transcrição local:\n"+transcript.trim().slice(0,4000));
+                    return;
+                }
                 phase="provider";
                 const prompt=voiceEnabled?PROMPT+" Prefira respostas faladas concisas, com até 800 caracteres, quando suficiente para responder com precisão.":PROMPT;
                 const result=await ask(prompt,bytes,{history:serializeHistory(task?.history)});
@@ -68,9 +77,9 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
                 contextStore.complete(task,"voice","Mensagem de voz do usuário (sem transcrição armazenada)",text);
             },{type:voiceEnabled?"recording":"composing",maxMs:120000});
         }catch(error){
-            log(diagnostic(error,phase));
+            log(phase==="local_transcription"?{...diagnostic(error,"provider"),phase:"local_transcription"}:diagnostic(error,phase));
             const errors={audio_limit:"O áudio excede 1 MB ou 60 segundos.",audio_format:"Não consegui ler este formato de áudio.",audio_container:"Não reconheci o formato do arquivo de voz.",audio_decode:"Não consegui decodificar este áudio.",audio_timeout:"O download do áudio demorou demais.",model_not_found:"O modelo Gemini configurado não está disponível.",rate_limit:"O limite temporário da IA foi atingido.",upstream_error:"O Gemini está temporariamente indisponível, mesmo após novas tentativas. Tente novamente mais tarde.",not_configured:"Gemini não está configurado."};
-            if(phase!=="delivery")await send(Object.hasOwn(errors,error?.code)?errors[error.code]:"Não consegui responder ao áudio agora.");
+            if(phase!=="delivery")await send(Object.hasOwn(errors,error?.code)?errors[error.code]:phase==="local_transcription"?"Não consegui transcrever o áudio localmente agora.":"Não consegui responder ao áudio agora.");
         }finally{active--;}
         return true;
     };
