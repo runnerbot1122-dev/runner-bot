@@ -292,6 +292,11 @@ async function handler(sock, m, opcoes = {}) {
             m.message.videoMessage?.caption ||
             "";
 
+        // Ordinary PDF captions enter only the isolated verified-owner media route.
+        const naturalDocumentCaption = !texto && require("../utils/aiMediaRuntime").mediaEnabled()
+            ? require("../utils/aiDocument").documentCaption(m.message) : "";
+        if(naturalDocumentCaption)texto=naturalDocumentCaption;
+
         let interactiveId = null;
 
         const paramsJson = m.message.interactiveResponseMessage?.nativeFlowResponseMessage?.paramsJson;
@@ -309,6 +314,12 @@ async function handler(sock, m, opcoes = {}) {
         if (!interactiveId && interactiveButtonId) {
             interactiveId = interactiveButtonId;
         }
+
+        // Reserve preview buttons for the isolated developer console; never route them to installed commands.
+        const previewMenuId = typeof interactiveId==="string"&&interactiveId.startsWith("draft_preview|") ? interactiveId : null;
+        if (previewMenuId && !require("../utils/aiDraftMenu").parsePreviewAction(previewMenuId)) return;
+        const richMenuId = typeof interactiveId==="string"&&interactiveId.startsWith("rich_menu|") ? interactiveId : null;
+        if(richMenuId&&!require("../utils/aiRichMenu").parseAction(richMenuId))return;
 
         if (interactiveId && interactiveId.startsWith("ytsearch_audio|")) {
             const urlVideo = interactiveId.split("|")[1];
@@ -561,6 +572,13 @@ async function handler(sock, m, opcoes = {}) {
             }
         }
 
+        // A button action is treated exactly like a typed command; all normal permission checks still apply.
+        const draftMenuAction = require("../utils/aiDraftMenu").parseMenuAction(interactiveId);
+        if (draftMenuAction) {
+            texto = `${prefixoPrincipal}${draftMenuAction.command} ${draftMenuAction.action}`;
+            prefixoUsado = prefixoPrincipal;
+        }
+
         if (interactiveId && menusNativos.includes(interactiveId)) {
             texto = `${prefixoPrincipal}${interactiveId}`;
             prefixoUsado = prefixoPrincipal;
@@ -577,11 +595,15 @@ async function handler(sock, m, opcoes = {}) {
         const isStatusMentionForReturn = Boolean(m.message.groupStatusMentionMessage || m.message.messageContextInfo?.groupStatusMentionMessage);
         const isCallLogForReturn = Boolean(m.message.call || m.message.callLogMesssage || m.message.callMessage);
 
-        if (!texto && !buttonId && !isStatusMentionForReturn && !isCallLogForReturn) return;
+        // Ordinary owner voice notes may reach the isolated conversational route.
+        const naturalVoiceCandidate = !texto && !buttonId && !interactiveId && !previewMenuId &&
+            require("../utils/aiMediaRuntime").mediaEnabled() && permissoes.owner===true &&
+            Boolean(require("../utils/aiVoiceConversation").directVoice(m));
+        if (!texto && !buttonId && !previewMenuId && !richMenuId && !isStatusMentionForReturn && !isCallLogForReturn && !naturalVoiceCandidate) return;
 
         const { logMensagem } = require("../utils/logs");
         const mensagemConteudo = desembrulharConteudo(m.message);
-        const tipoMensagem = mensagemConteudo.imageMessage ? "Imagem" : mensagemConteudo.videoMessage ? "Vídeo" : mensagemConteudo.audioMessage ? "Áudio" : obterFigurinhaMensagem(m.message) ? "Figurinha" : mensagemConteudo.documentMessage ? "Documento" : (buttonId || templateButtonId) ? "Botão" : "Texto";
+        const tipoMensagem = mensagemConteudo.imageMessage ? "Imagem" : mensagemConteudo.videoMessage ? "Vídeo" : mensagemConteudo.audioMessage ? "Áudio" : obterFigurinhaMensagem(m.message) ? "Figurinha" : mensagemConteudo.documentMessage ? "Documento" : (buttonId || templateButtonId || interactiveId) ? "Botão" : "Texto";
         logMensagem({ usuario: m.pushName || "Desconhecido", remetente: remetente.split("@")[0], chat: chat.endsWith("@g.us") ? "Grupo" : "Privado", tipo: tipoMensagem, conteudo: "[conteúdo omitido por privacidade]" });
 
         const lid = identidade.lid;
@@ -649,6 +671,8 @@ async function handler(sock, m, opcoes = {}) {
             isMaster: isMaster(remetente) || isMaster(identidade.jid) || isMaster(identidade.lid),
             isAdmin: permissoes.admin, isGroup: chat.endsWith("@g.us"),
             reply(conteudo) { return sendNYX.sendCommandReply(this, conteudo); },
+            replyMenu(menu) { return require("../utils/aiDraftMenu").sendDraftMenu(this, menu); },
+            replyMedia(media) { return require("../utils/aiDraftMedia").sendDraftMedia(this, media); },
             replyNYX(texto, modo = "user") { return replyNYX(this, texto, modo); },
             react(emoji) {
                 const valor = String(emoji || "").trim();
@@ -659,6 +683,50 @@ async function handler(sock, m, opcoes = {}) {
             },
             delete() { return sock.sendMessage(chat, { delete: { remoteJid: chat, fromMe: m.key.fromMe, id: m.key.id, participant: m.key.participant } }); }
         };
+
+        if(naturalDocumentCaption){
+            if(!botOff&&!mensagemInterna&&!ehComando&&ctx.isOwner){
+                const {authorizeConsole}=require("../utils/aiConsoleAuthorization");
+                const authorized=await authorizeConsole({...ctx,isCommand:false,isInternal:false},getPermissions);
+                if(authorized){
+                    const documentContext={...authorized,naturalOwnerVerified:true};
+                    if(require("../utils/aiDocument").selectDocument(documentContext)){
+                        await require("../utils/aiNaturalConversation").processNaturalMessage(documentContext);
+                    }
+                }
+            }
+            return;
+        }
+
+        if(naturalVoiceCandidate){
+            if(!botOff){
+                const {authorizeConsole}=require("../utils/aiConsoleAuthorization");
+                const authorized=await authorizeConsole({...ctx,isCommand:false,isInternal:false},getPermissions);
+                if(authorized){
+                    const handled=await require("../utils/aiVoiceConversation").processVoiceConversation({...authorized,naturalOwnerVerified:true});
+                    if(!handled)console.info("[IA:voice] stage=selection code=VOICE_MODE_INACTIVE");
+                }else console.info("[IA:voice] stage=selection code=OWNER_VERIFICATION_FAILED");
+            }
+            return;
+        }
+
+        if(richMenuId){
+            if(process.env.BOT_DEV_ORCHESTRATOR==="true"&&!botOff&&ctx.isOwner){
+                const {authorizeConsole}=require("../utils/aiConsoleAuthorization");
+                const authorized=await authorizeConsole(ctx,getPermissions);
+                if(authorized)await require("../utils/aiRichMenu").richMenu.select({...authorized,naturalOwnerVerified:true},richMenuId);
+            }
+            return;
+        }
+
+        if(previewMenuId){
+            if(process.env.BOT_DEV_CONSOLE==="true"&&!botOff&&ctx.isOwner){
+                const {authorizeConsole}=require("../utils/aiConsoleAuthorization");
+                const authorized=await authorizeConsole({...ctx,text:"",previewMenuId},getPermissions);
+                if(authorized)await require("../utils/aiConsoleRouter").processConsoleMessage(authorized);
+            }
+            return;
+        }
 
         if (buttonId === "runner_menu") { await sendCategoriesMenu(ctx); return; }
 
@@ -709,16 +777,70 @@ async function handler(sock, m, opcoes = {}) {
             if (textoLower.startsWith("t ")) texto = `${prefixoPrincipal}totag ${texto.slice(2)}`;
         }
 
-        if (!prefixoUsado && texto.trim()) {
-            const { processContinuousMessage } = require("../utils/aiConversation");
-            const respondeuNoModoIA = await processContinuousMessage({
-                sock,
-                message: m,
-                chat,
-                sender: remetente,
-                text: texto
-            });
-            if (respondeuNoModoIA) return;
+        // Preserve all explicit commands, unprefixed shortcuts and group permissions.
+        const naturalToken = texto.trim().toLowerCase().split(/\s+/)[0];
+        const naturalCommand = mensagemEhComandoPrefixado || atalhoSemPrefixo ||
+            isPrefixCommand(texto, todosPrefixos) || naturalToken === "prefixo" ||
+            (ctx.isGroup && security.getNoPrefixList(chat).includes(naturalToken));
+        // Native baseline: reserve the namespace before the conversational AI.
+        if(process.env.BOT_DEV_POLL_NATIVE_BASELINE==="true" && !botOff && !mensagemInterna && textoBruto && !ctx.isGroup){
+            const {getNative,recognizesNative}=require("../utils/aiPollNativeBaseline");
+            const nativeContext={...ctx,text:textoBruto};
+            if(recognizesNative(nativeContext)){
+                const baseline=getNative(sock);
+                if(ctx.isOwner&&baseline){
+                    const {authorizeConsole}=require("../utils/aiConsoleAuthorization");
+                    const authorized=await authorizeConsole(nativeContext,getPermissions);
+                    if(authorized){
+                        const response=await baseline.handle(authorized);
+                        if(response!==null)await sock.sendMessage(authorized.chat,{text:response});
+                    }
+                }
+                return;
+            }
+        }
+        // Fixed synthetic poll acceptance commands; no arbitrary content or destinations.
+        if(process.env.BOT_DEV_POLL_ACCEPTANCE==="true" && !botOff && !mensagemInterna && textoBruto && ctx.isOwner && !ctx.isGroup){
+            const canary=require("../utils/aiPollCanary").getCanary(sock);
+            const canaryContext={...ctx,text:textoBruto};
+            if(canary?.recognizes(canaryContext)){
+                const {authorizeConsole}=require("../utils/aiConsoleAuthorization");
+                const authorized=await authorizeConsole(canaryContext,getPermissions);
+                if(authorized){
+                    const response=await canary.handle(authorized);
+                    if(response!==null){await authorized.reply(response);return;}
+                }
+            }
+        }
+        // Opt-in console: preserve configured command prefixes and only accept direct text.
+        if (process.env.BOT_DEV_CONSOLE === "true" && !botOff && !mensagemInterna && textoBruto && ctx.isOwner &&
+            (!naturalCommand || texto === ctx.prefix+"console" || texto.startsWith(ctx.prefix+"console "))) {
+            const { processConsoleMessage, requestKind } = require("../utils/aiConsoleRouter");
+            const consoleContext = {...ctx,text:textoBruto};
+            if (requestKind(consoleContext)) {
+                const { authorizeConsole } = require("../utils/aiConsoleAuthorization");
+                const authorized = await authorizeConsole(consoleContext,getPermissions);
+                if (authorized && await processConsoleMessage(authorized)) return;
+            }
+        }
+
+        if (!botOff && !naturalCommand && !mensagemInterna && texto.trim()) {
+            let naturalAllowed = true;
+            if (!ctx.isGroup && !ctx.isOwner) {
+                try { naturalAllowed = require("../database/securityGroups").getAntiPvLevel() === 0; }
+                catch (_) { naturalAllowed = false; }
+            }
+            if (naturalAllowed) {
+                const { processNaturalMessage } = require("../utils/aiNaturalConversation");
+                let naturalContext={...ctx,text:texto,isCommand:naturalCommand,isInternal:mensagemInterna,naturalOwnerVerified:false};
+                if(require("../utils/aiMediaRuntime").mediaEnabled()&&ctx.isOwner){
+                    const { authorizeConsole }=require("../utils/aiConsoleAuthorization");
+                    const authorized=await authorizeConsole(naturalContext,getPermissions);
+                    naturalContext=authorized?{...authorized,naturalOwnerVerified:true}:{...naturalContext,isOwner:false,isMaster:false};
+                }
+                const responded = await processNaturalMessage(naturalContext);
+                if (responded) return;
+            }
         }
 
         if (!prefixoUsado && texto.trim().toLowerCase() !== "prefixo") await applyAutomaticReplies(ctx, texto);

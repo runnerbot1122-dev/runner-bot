@@ -19,3 +19,11 @@ O cabeçalho interativo volta a usar a imagem padrão existente `assets/menus/do
 ## Fallback de pesquisa
 
 O fluxo mantém prioridade absoluta para o primeiro resultado local disponível. Somente quando não há mídia local, consulta /v1/catalog/youtube?limit=1, com filtro de conteúdo configurado no servidor. Se houver resultado, mostra título, canal e link oficial do YouTube e informa que o arquivo não está disponível para envio. Se a rota não estiver configurada, falhar ou retornar vazio, mantém a pesquisa informativa MusicBrainz. Não cria jobs, menus de formato ou download para resultados externos. A ativação real depende da variável YOUTUBE_DATA_API_KEY na engine. Teste também a resposta completed do cache, que evita polling. Não altera o fluxo de entrega nem as sessões.
+
+## Remoção do adaptador experimental
+
+A tentativa com social-dl 2.4.5 foi encerrada. O pacote, workers SaveTube/ytmp3 e testes exclusivos do adaptador foram removidos da consolidação. O fluxo atual do Runner Media Engine e o utilitário youtubeAudio.js foram preservados, sem ativar novas rotas de aquisição. O histórico permanece nas branches antigas. Execute os testes de contrato em Node.js 24 com FFmpeg e FFprobe disponíveis.
+
+## Modos de pesquisa
+
+O modo de biblioteca é o padrão. O modo on-demand (`RUNNER_MEDIA_ON_DEMAND=true`) consulta primeiro o catálogo e utiliza os endpoints existentes da engine, sem recorrer ao adaptador legado. A entrega externa local permanece desativada por padrão e, quando habilitada, exige autorização explícita verificada na pesquisa e antes da entrega. Nenhum modo é ativado por este commit nas hospedagens.

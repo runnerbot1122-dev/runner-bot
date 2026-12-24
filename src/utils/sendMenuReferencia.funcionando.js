@@ -48,11 +48,11 @@ function criarBizNode() {
     };
 }
 
-async function sendMenuReferencia(ctx, imagem, ignorarFundo = false) {
+async function prepareMenuMedia(ctx, imagem, ignorarFundo = false) {
     if (!ignorarFundo) imagem = selecionarImagemPrincipal(imagem);
 
     const arquivo = path.join(process.cwd(), "assets", "menus", imagem);
-    if (!fs.existsSync(arquivo)) return ctx.reply("❌ Imagem do menu não encontrada.");
+    if (!fs.existsSync(arquivo)) throw Error("menu_image_missing");
 
     const cacheKey = criarChaveCache(arquivo);
     const generationAtStart = mediaCacheGeneration.get(cacheKey) || 0;
@@ -71,13 +71,38 @@ async function sendMenuReferencia(ctx, imagem, ignorarFundo = false) {
                 { upload: ctx.sock.waUploadToServer }
             );
         } catch (erro) {
-            if (imagem === "principal-fundo.jpg") return sendMenuReferencia(ctx, "principal.jpg", true);
+            if (imagem === "principal-fundo.jpg") return prepareMenuMedia(ctx, "principal.jpg", true);
             throw erro;
         }
         if (generationAtStart === (mediaCacheGeneration.get(cacheKey) || 0)) {
             mediaCache.set(cacheKey, { imageMessage: media.imageMessage, criadoEm: Date.now() });
         }
     }
+
+    return {media,cacheKey,cacheValido};
+}
+
+function carouselContent({button,media,body,footer},codec=proto) {
+    if(!media?.imageMessage)throw Error("menu_image_missing");
+    const I=codec.Message.InteractiveMessage;
+    const card=I.create({
+        header:I.Header.create({hasMediaAttachment:true,imageMessage:media.imageMessage}),
+        footer:I.Footer.create({text:footer}),
+        nativeFlowMessage:I.NativeFlowMessage.create({buttons:[I.NativeFlowMessage.NativeFlowButton.create(button)],messageParamsJson:"",messageVersion:1})
+    });
+    return {interactiveMessage:I.create({body:I.Body.create({text:body}),carouselMessage:I.CarouselMessage.create({cards:[card]})})};
+}
+function menuRelayNodes(chat){
+    const nodes=[criarBizNode()];
+    if(!chat.endsWith("@g.us"))nodes.unshift({tag:"bot",attrs:{biz_bot:"1"}});
+    return nodes;
+}
+
+async function sendMenuReferencia(ctx, imagem, ignorarFundo = false) {
+    let prepared;
+    try{prepared=await prepareMenuMedia(ctx,imagem,ignorarFundo);}
+    catch(error){if(error?.message==="menu_image_missing")return ctx.reply("❌ Imagem do menu não encontrada.");throw error;}
+    const {media,cacheKey,cacheValido}=prepared;
 
     // =========================================================
     // MENU SIMPLIFICADO E COM FONTES LIMPAS (IGUAL À REFERÊNCIA)
@@ -113,40 +138,9 @@ async function sendMenuReferencia(ctx, imagem, ignorarFundo = false) {
         })
     });
 
-    const card = proto.Message.InteractiveMessage.create({
-        header: proto.Message.InteractiveMessage.Header.create({
-            hasMediaAttachment: true,
-            ...media
-        }),
-        footer: proto.Message.InteractiveMessage.Footer.create({
-            text: `╭━━━✦『 𝙼𝙴𝙽𝚄𝚂 』━━━╮✦\n┃       ─────────────\n┃\n┃ ${getBotEmoji()} ⌁ ✧ 𝙿𝚁𝙴𝙵𝙸𝚇𝙾 » 7\n┃ ${getBotEmoji()} ⌁ ✧ 𝚂𝚃𝙰𝚃𝚄𝚂 » 𝙾𝙽𝙻𝙸𝙽𝙴\n┃ ${getBotEmoji()} ⌁ ✧ 𝙽𝙾𝙼𝙴 » ${require('./botNameStore').getBotName()}\n┃\n╰━━━━『 𝙳𝙴𝚅 𝙴𝚉  』━━━━╯\n       SELECIONE UMA CATEGORIA`
-        }),
-        nativeFlowMessage: proto.Message.InteractiveMessage.NativeFlowMessage.create({
-            buttons: [botaoMenu],
-            messageParamsJson: "",
-            messageVersion: 1
-        })
-    });
-
-    const carouselMessage = proto.Message.InteractiveMessage.CarouselMessage.create({
-        cards: [card]
-    });
-
-    const interactiveMessage = proto.Message.InteractiveMessage.create({
-        body: proto.Message.InteractiveMessage.Body.create({ text: getBotEmoji() }),
-        carouselMessage
-    });
-
-    const mensagem = generateWAMessageFromContent(
-        ctx.chat,
-        { interactiveMessage },
-        { userJid: ctx.sock.user.id }
-    );
-
-    const additionalNodes = [criarBizNode()];
-    if (!ctx.chat.endsWith("@g.us")) {
-        additionalNodes.unshift({ tag: "bot", attrs: { biz_bot: "1" } });
-    }
+    const content=carouselContent({button:botaoMenu,media,body:getBotEmoji(),footer:`╭━━━✦『 𝙼𝙴𝙽𝚄𝚂 』━━━╮✦\n┃       ─────────────\n┃\n┃ ${getBotEmoji()} ⌁ ✧ 𝙿𝚁𝙴𝙵𝙸𝚇𝙾 » 7\n┃ ${getBotEmoji()} ⌁ ✧ 𝚂𝚃𝙰𝚃𝚄𝚂 » 𝙾𝙽𝙻𝙸𝙽𝙴\n┃ ${getBotEmoji()} ⌁ ✧ 𝙽𝙾𝙼𝙴 » ${require('./botNameStore').getBotName()}\n┃\n╰━━━━『 𝙳𝙴𝚅 𝙴𝚉  』━━━━╯\n       SELECIONE UMA CATEGORIA`});
+    const mensagem=generateWAMessageFromContent(ctx.chat,content,{userJid:ctx.sock.user.id});
+    const additionalNodes=menuRelayNodes(ctx.chat);
 
     try {
         await ctx.sock.relayMessage(
@@ -166,4 +160,7 @@ sendMenuReferencia.invalidateImageCache = function (arquivo) {
     return mediaCache.delete(cacheKey);
 };
 
+sendMenuReferencia.carouselContent=carouselContent;
+sendMenuReferencia.menuRelayNodes=menuRelayNodes;
+sendMenuReferencia.prepareListMedia=async ctx=>(await prepareMenuMedia(ctx,"principal.jpg")).media;
 module.exports = sendMenuReferencia;

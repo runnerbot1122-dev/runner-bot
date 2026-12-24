@@ -16,6 +16,8 @@ const messageStore = require("../database/messageStore");
 const { enviarAntideleteParaDono } = require("../utils/antideleteSender");
 const { getSoundStickerKit, serializarClip } = require("../utils/soundStickerKit");
 const scheduler = require("./scheduler");
+const {lifecycle}=require("./processLifecycle");
+const {vaultMode,openManagedVaultAuth}=require("./vaultAuthRuntime");
 
 const pareamentosSolicitados = new Set();
 const numerosPareamento = new Map();
@@ -23,6 +25,9 @@ const leiturasNumeroPareamento = new Map();
 
 // 🛡️ FILTRO ANTI-DUPLICAÇÃO GLOBAL
 const mensagensProcessadas = new Set();
+// The experimental codec is process-wide. Never start another session in a patched process.
+const connectionSessionIds = new Set();
+let pollCanarySession = null;
 
 function erroConfiguracaoPareamento(mensagem){
     const erro = new Error(mensagem);
@@ -171,6 +176,10 @@ function registrarErroListener(contexto, erro) {
 }
 
 async function iniciarConexao(id, cicloVida = {}){
+    if(pollCanarySession!==null&&pollCanarySession!==id){
+        throw erroConfiguracaoPareamento("Modo experimental de enquete exige processo de sessão única; reinicie sem o modo para abrir outras sessões");
+    }
+    connectionSessionIds.add(id);
     try {
         // Carrega o kit uma única vez e aplica o patch no mesmo Baileys usado pelo socket.
         await getSoundStickerKit();
@@ -185,15 +194,51 @@ async function iniciarConexao(id, cicloVida = {}){
     const { version } = await fetchLatestWaWebVersion({});
     console.log("Versão WhatsApp:", version);
 
-    const { state, saveCreds } = await useMultiFileAuthState(`src/sessions/${id}`);
+    const remote=vaultMode();
+    if(remote&&remote.id!==id)throw erroConfiguracaoPareamento("AUTH_SESSION_ID_MISMATCH");
+    let managed=null;
+    if(remote){
+        try{
+            managed=await openManagedVaultAuth({
+                namespace:remote.namespace,
+                baileys:require("@whiskeysockets/baileys"),
+                onFatal:()=>{
+                    console.error("[AUTH] Falha de persistência ou bloqueio; encerrando processo.");
+                    process.exit(1);
+                }
+            });
+        }catch(error){
+            if(["AUTH_STATE_MISSING","AUTH_SESSION_UNREGISTERED","AUTH_STATE_INVALID","VAULT_KEY_INVALID","VAULT_URL_INVALID","VAULT_API_KEY_INVALID","AUTH_CODEC_UNAVAILABLE"].includes(error?.code||error?.message)){
+                throw erroConfiguracaoPareamento("Sessão remota indisponível; requer preparação autorizada.");
+            }
+            throw error;
+        }
+    }
+    const {state,saveCreds}=managed||await useMultiFileAuthState(`src/sessions/${id}`);
+    try {
 
     const groupMetadataCache = new Map();
+    let pollCanary = null;
+    if(process.env.BOT_DEV_POLL_ACCEPTANCE === "true" && process.env.BOT_DEV_POLL_TEST_SESSION === id){
+        try{
+            if(connectionSessionIds.size!==1)throw Error("multi_session_process");
+            pollCanary=require("../utils/aiPollCanary").configureConnection({id,state,baileys:require("@whiskeysockets/baileys")});
+            if(pollCanary)pollCanarySession=id;
+        }catch(error){
+            // Only predefined diagnostic codes are safe to log; never log credentials,
+            // JIDs, environment values, stack traces, or raw exception text.
+            const known=new Set(["multi_session_process","invalid_canary_config","invalid_test_accounts","canary_requires_existing_test_sender","canary_config_changed_restart_required","codec_version_unverified","codec_unavailable","offline_only"]);
+            const reason=known.has(error?.message)?error.message:"unexpected_canary_initialization_error";
+            console.warn("[POLL-TEST] Modo experimental indisponível; nenhuma enquete de teste habilitada. Motivo: "+reason);
+        }
+    }
 
     const sock = makeWASocket({
         auth: state,
         logger: Pino({ level: "silent" }),
         browser: ["Ubuntu", "Chrome", "20.0.04"],
         version,
+        ...(pollCanary ? {getMessage:pollCanary.getMessage} : {}),
         cachedGroupMetadata: async (jid) => {
             if (groupMetadataCache.has(jid)) {
                 return groupMetadataCache.get(jid);
@@ -211,9 +256,25 @@ async function iniciarConexao(id, cicloVida = {}){
         typeof cicloVida.registrarSocket === "function" &&
         cicloVida.registrarSocket(sock, geracao) === false
     ){
+        if(managed){managed.abort();throw Error("AUTH_SOCKET_OBSOLETE");}
         try{ sock.ws?.close?.(); }
         catch(e){ console.error("Falha ao fechar socket obsoleto:", e.message); }
         return sock;
+    }
+
+    const pollCanaryBinding=pollCanary?.bind(sock);
+    let nativePollBinding=null;
+    if(process.env.BOT_DEV_POLL_NATIVE_BASELINE==="true" && process.env.BOT_DEV_POLL_ACCEPTANCE!=="true" && process.env.BOT_DEV_POLL_TEST_SESSION===id){
+        try{
+            const baseline=require("../utils/aiPollNativeBaseline").configureNative({id,state,baileys:require("@whiskeysockets/baileys"),report:phase=>console.log("[POLL-BASE] "+phase)});
+            nativePollBinding=baseline?.bind(sock);
+            if(nativePollBinding)console.log("[POLL-BASE] Controle nativo preparado; codec experimental desativado.");
+        }catch{
+            console.warn("[POLL-BASE] Controle nativo indisponível.");
+        }
+    }
+    if(nativePollBinding){
+        sock.ev.on("message-receipt.update",list=>nativePollBinding.receipts(list));
     }
 
     sock.ev.on("creds.update", async (...args) => {
@@ -221,7 +282,7 @@ async function iniciarConexao(id, cicloVida = {}){
         catch (erro) { registrarErroListener("Falha ao salvar credenciais", erro); }
     });
 
-    sock.ev.on("group-participants.update", async (update) => {
+    sock.ev.on("group-participants.update", lifecycle.track(async (update) => {
         console.log("[DIAG-PARTICIPANTES] Evento recebido:", {
             id: update?.id,
             action: update?.action,
@@ -234,9 +295,9 @@ async function iniciarConexao(id, cicloVida = {}){
         } catch (erro) {
             registrarErroListener("Falha ao processar participantes", erro);
         }
-    });
+    }));
 
-    sock.ev.on("group.join-request", async (update) => {
+    sock.ev.on("group.join-request", lifecycle.track(async (update) => {
     try {
         const { id, participant, action } = update;
         if (action !== "created") return;
@@ -268,9 +329,10 @@ async function iniciarConexao(id, cicloVida = {}){
     } catch (e) {
         console.error("[JOIN-REQUEST] Erro:", e.message);
     }
-});
+}));
 
-    sock.ev.on("messages.update", async (updates) => {
+    sock.ev.on("messages.update", lifecycle.track(async (updates) => {
+        nativePollBinding?.updates(updates);
         if (JSON.stringify(updates).includes("call")) {
             console.log("[ESPIAO UPDATE] Chegou algo com 'call':", JSON.stringify(updates, null, 2));
         }
@@ -288,9 +350,9 @@ async function iniciarConexao(id, cicloVida = {}){
                 }
             }
         }
-    });
+    }));
 
-    sock.ev.on("messages.upsert", async (update) => {
+    sock.ev.on("messages.upsert", lifecycle.track(async (update) => {
         try {
             const messages = update?.messages;
             const type = update?.type;
@@ -428,38 +490,65 @@ async function iniciarConexao(id, cicloVida = {}){
         } catch (erro) {
             registrarErroListener("Falha ao processar mensagem", erro);
         }
-    });
+    }));
 
+    let remoteClosing=false;
     sock.ev.on("connection.update", (update)=>{
         const { connection, lastDisconnect } = update;
         console.log("STATUS:", update.connection);
 
         if(connection === "open"){
+            if(managed){
+                if(remoteClosing)return;
+                try{managed.assertActive();}catch{return;}
+            }
             let aceito = true;
             if(typeof cicloVida.aoAbrir === "function"){
                 aceito = cicloVida.aoAbrir(sock, geracao) !== false;
             }
             if(aceito){
+                pollCanaryBinding?.open();
+                nativePollBinding?.open();
                 scheduler.registerSession(id, sock);
                 logger.success(`${id} conectado`);
             }
         }
 
         if(connection === "close"){
+            pollCanaryBinding?.close();
+            nativePollBinding?.close();
             console.log("ERRO CONEXÃO:", lastDisconnect?.error);
             const erro = lastDisconnect?.error?.output?.statusCode;
             const loggedOut = erro === DisconnectReason.loggedOut;
             scheduler.unregisterSession(id, sock);
             if(loggedOut) logger.error("Sessão deslogada.");
             else logger.info("Reconectando sessão...");
-            if(typeof cicloVida.aoFechar === "function"){
-                cicloVida.aoFechar({ socket: sock, geracao, statusCode: erro, loggedOut });
-            }
+            const notify=()=>{
+                if(typeof cicloVida.aoFechar === "function"){
+                    cicloVida.aoFechar({ socket: sock, geracao, statusCode: erro, loggedOut });
+                }
+            };
+            if(managed){
+                if(remoteClosing)return;
+                remoteClosing=true;
+                (async()=>{
+                    if(loggedOut){
+                        state.creds.registered=false;
+                        await saveCreds();
+                    }
+                    await managed.close();
+                    notify();
+                })().catch(()=>managed.abort());
+            }else notify();
         }
     });
 
     await solicitarPareamento(id, sock, state, cicloVida, geracao);
     return sock;
+    }catch(error){
+        if(managed)managed.abort();
+        throw error;
+    }
 }
 
 module.exports = iniciarConexao;

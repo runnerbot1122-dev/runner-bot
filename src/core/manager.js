@@ -6,9 +6,35 @@ const path = require("path");
 const iniciarConexao = require("./connection");
 const config = require("../config/config");
 const { obterEstado } = require("./restartState");
+const {lifecycle}=require("./processLifecycle");
 const atualizarYtdlp = require("../utils/atualizarYtdlp"); // 🤖 NOVO: Importação do auto-update
 
 const TEMPO_RECONEXAO = 5000;
+const {vaultMode}=require("./vaultAuthRuntime");
+const remoteAuth=vaultMode();
+const {altareBootOptions}=require("./altareBootOptions");
+const altareBoot=altareBootOptions(process.env,config.sessionName);
+
+const {selectPollCanaryBoot}=require("./pollCanaryBoot");
+const pollBoot=selectPollCanaryBoot({sessionsDir:path.join(__dirname,"..","sessions")});
+const restrictedPollSession=pollBoot.mode==="single"?pollBoot.id:null;
+if(pollBoot.mode==="blocked"){
+    process.env.BOT_DEV_POLL_ACCEPTANCE="false";
+    console.warn("[POLL-TEST] Inicialização experimental bloqueada; boot normal sem codec experimental.");
+}
+function assertPollSession(id){
+    if(altareBoot&&id!==altareBoot.id){
+        const error=Error("ALTARE_SESSION_MISMATCH");error.pairingConfiguration=true;throw error;
+    }
+    if(remoteAuth&&id!==remoteAuth.id){
+        const error=Error("AUTH_SESSION_ID_MISMATCH");error.pairingConfiguration=true;throw error;
+    }
+    if(restrictedPollSession!==null&&id!==restrictedPollSession){
+        const error=Error("Modo experimental exige uma única sessão");
+        error.pairingConfiguration=true;
+        throw error;
+    }
+}
 
 // A referência do socket vive no estado por sessão; este objeto mantém a API
 // de leitura usada pelo restante do projeto sem criar um segundo mapa.
@@ -44,6 +70,7 @@ function fecharSocket(sock, contexto) {
 }
 
 function agendarConexao(id, tipo) {
+    if(lifecycle.stopping)return;
     const estado = obterEstado(id);
 
     if (tipo === "auto" && estado.deslogado) return;
@@ -134,6 +161,7 @@ function tratarFechamento(id, geracao, sock, loggedOut) {
         estado.reinicioAposTentativa = false;
         estado.reinicioManualAtivo = false;
 
+        if(remoteAuth){estado.deslogado=true;return;}
         // 🆕 LIMPEZA AUTOMÁTICA DA SESSÃO CORROMPIDA (Erro 401)
         try {
             const sessionPath = path.join(__dirname, "..", "sessions", id);
@@ -162,6 +190,8 @@ function tratarFechamento(id, geracao, sock, loggedOut) {
 }
 
 function criarBot(id, opcoes = {}) {
+    if(lifecycle.stopping)return Promise.resolve(null);
+    try{assertPollSession(id);}catch(error){return Promise.reject(error);}
     const estado = obterEstado(id);
 
     if (estado.tentativa) return estado.tentativa;
@@ -181,7 +211,7 @@ function criarBot(id, opcoes = {}) {
         .then(() => iniciarConexao(id, {
             geracao,
             // 🆕 Repassa as opções de pareamento para o connection.js
-            numeroPareamento: opcoes.pairingNumber,
+            numeroPareamento: altareBoot ? altareBoot.pairingNumber : opcoes.pairingNumber,
             aoReceberCodigo: opcoes.aoReceberCodigo,
             aoFalhar: opcoes.aoFalhar,
             registrarSocket(sock, geracaoCallback = geracao) {
@@ -271,6 +301,8 @@ function criarBot(id, opcoes = {}) {
 }
 
 function reiniciarBot(id) {
+    if(lifecycle.stopping)return Promise.resolve(null);
+    try{assertPollSession(id);}catch(error){return Promise.reject(error);}
     console.log("Solicitado restart:", id);
 
     const estado = obterEstado(id);
@@ -319,16 +351,28 @@ async function carregarSessoesSalvas() {
     }
 }
 
-// Inicia as sessões salvas
-carregarSessoesSalvas().catch(erro => {
-    console.error("Falha ao carregar sessões salvas:", erro.message);
-});
-
-// Mantém o boot original do bot principal, caso o .env esteja configurado
-if (config.sessionName) {
-    criarBot(config.sessionName).catch((erro) => {
-        console.error("Falha ao iniciar bot principal:", erro.message);
+// Remote auth never scans local directories or starts the default session.
+if(altareBoot){
+    console.log("[ALTARE] Inicialização local restrita a uma sessão.");
+    criarBot(altareBoot.id).catch(()=>console.error("[ALTARE] Falha ao iniciar sessão local."));
+}else if(remoteAuth){
+    console.log("[AUTH] Inicialização remota restrita a uma sessão.");
+    criarBot(remoteAuth.id).catch(()=>console.error("[AUTH] Falha ao iniciar sessão remota."));
+}else if(restrictedPollSession!==null){
+    console.log("[POLL-TEST] Boot restrito a uma sessão previamente registrada.");
+    criarBot(restrictedPollSession).catch(erro=>{
+        console.error("[POLL-TEST] Falha ao iniciar sessão experimental.");
     });
+}else{
+    // Original normal startup.
+    carregarSessoesSalvas().catch(erro => {
+        console.error("Falha ao carregar sessões salvas:", erro.message);
+    });
+    if(config.sessionName){
+        criarBot(config.sessionName).catch(erro=>{
+            console.error("Falha ao iniciar bot principal:",erro.message);
+        });
+    }
 }
 
 // 🤖 NOVO: Inicia a checagem de atualização do yt-dlp em background (não trava o bot)
@@ -339,5 +383,6 @@ setTimeout(() => {
 module.exports = {
     bots,
     criarBot,
-    reiniciarBot
+    reiniciarBot,
+    remoteReady(){return Boolean(remoteAuth&&obterEstado(remoteAuth.id).status==="open"&&obterEstado(remoteAuth.id).socket);}
 };

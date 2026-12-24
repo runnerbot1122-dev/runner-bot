@@ -65,6 +65,45 @@ const uptime =
 
 
 
+// Opt-in pilot: keep the established botinfo card untouched.
+const nativeVariant = ctx.args?.length === 2 && String(ctx.args[0]).toLowerCase() === "tabela" ? ({nativa:"classic",unificada:"unified"})[String(ctx.args[1]).toLowerCase()] : undefined;
+const tableImage = ctx.args?.length === 2 && String(ctx.args[0]).toLowerCase() === "tabela" && String(ctx.args[1]).toLowerCase() === "imagem";
+if (tableImage || nativeVariant === "classic" || nativeVariant === "unified" || (ctx.args?.length === 1 && String(ctx.args[0]).toLowerCase() === "tabela")) {
+    const {authorizeNativeTable}=require("../../utils/aiNativeTableAuthorization");
+    if (!authorizeNativeTable(ctx)) {
+        await ctx.reply("O modo tabela é exclusivo do dono.");
+        return;
+    }
+    const {settings}=require("../../utils/aiChatbot");
+    const mode=settings.get(ctx).mode;
+    const labels={owner:"Dono",all:"Todos",tag:"Menção",off:"Desativado"};
+    const safe=(v,max=100)=>String(v??"Não informado").replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu," ").trim().slice(0,max)||"Não informado";
+    const table={
+        title:"Informações do bot",
+        headers:["Configuração","Valor"],
+        rows:[
+            ["Nome",safe(getBotName())],
+            ["Estado","Online"],
+            ["Versão",safe(config.version)],
+            ["Prefixo",safe(ctx.prefix)],
+            ["Chatbot",labels[mode]||"Não informado"],
+            ["Usuários cadastrados",usuarios],
+            ["Grupos cadastrados",grupos],
+            ["Heap utilizado",memoria+" MB"],
+            ["Node.js",process.version],
+            ["Tempo online",uptime+" minutos"]
+        ]
+    };
+    if(tableImage){
+        await require("../../utils/aiTableImage").sendTableImage(ctx,table);
+    }else if(nativeVariant === "classic" || nativeVariant === "unified"){
+        await require("../../utils/aiNativeTableTransport").submitNativeTable(ctx,table,{variant:nativeVariant});
+    }else{
+        await require("../../utils/aiRichTable").sendRichTable(ctx,table);
+    }
+    return;
+}
+
 await ctx.replyNYX(
 
 {

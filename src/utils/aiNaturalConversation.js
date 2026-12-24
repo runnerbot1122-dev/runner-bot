@@ -1,0 +1,117 @@
+"use strict";
+const { settings,allow,createRouter }=require("./aiChatbot");
+const { getMode,askConversation }=require("./aiConversation");
+const { getBotName }=require("./botNameStore");
+const {withTyping}=require("./aiTypingPresence");
+const {context:multimodal,isFollowup,answerFollowup}=require("./aiMultimodalContext");
+const {createNaturalDeveloper}=require("./aiNaturalDeveloper");
+const naturalDeveloper=createNaturalDeveloper({enabled:()=>process.env.BOT_DEV_CONSOLE==="true"&&process.env.BOT_DEV_CODE_AGENT==="true"&&process.env.BOT_DEV_NATURAL_CODE==="true",groupEnabled:()=>process.env.BOT_DEV_GROUP_RUNTIME==="true",botName:getBotName,dispatch:ctx=>require("./aiConsoleRouter").processConsoleMessage(ctx)});
+const cache=new Map();
+async function stickerBytes(style){
+    if(!cache.has(style)){
+        const eyes=style==="silencio"
+            ? '<path d="M75 108h40m26 0h40" stroke="#382c25" stroke-width="9" stroke-linecap="round"/>'
+            : '<path d="M75 95l40 9m26 0 40-9" stroke="#382c25" stroke-width="9" stroke-linecap="round"/><ellipse cx="97" cy="117" rx="8" ry="10"/><ellipse cx="160" cy="117" rx="8" ry="10"/>';
+        const mouth=style==="silencio"?'<path d="M103 166h50" stroke="#382c25" stroke-width="9" stroke-linecap="round"/>':'<path d="M100 171q30 12 58-14" fill="none" stroke="#382c25" stroke-width="9" stroke-linecap="round"/>';
+        const svg='<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 256 256"><circle cx="128" cy="128" r="104" fill="#ffd462" stroke="#b98221" stroke-width="5"/>'+eyes+mouth+'</svg>';
+        const bytes=await require("sharp")(Buffer.from(svg)).webp({quality:80}).toBuffer();
+        cache.set(style,bytes);
+    }
+    return cache.get(style);
+}
+async function sendSticker(ctx,style){
+    await ctx.sock.sendMessage(ctx.chat,{sticker:await stickerBytes(style)},{quoted:ctx.message});
+}
+async function answer(ctx,provider){
+    return withTyping(ctx,()=>answerWithPresence(ctx,provider));
+}
+async function answerWithPresence(ctx,provider){
+    try{
+        const task=multimodal.begin(ctx);
+        // Image prompts never reach the command planner or persistent conversation history.
+        const vision=require("./aiVision");
+        if(vision.selectImage(ctx)){
+            try{
+                const result=await vision.analyzeImage(ctx);
+                await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
+                multimodal.complete(task,"image",ctx.text,result.text);
+            }catch(error){
+                const errors={vision_limit:"Imagem acima do limite de análise (4 MB).",vision_format:"Não consegui ler esta imagem. Envie JPEG, PNG ou WebP estático.",vision_timeout:"O download da imagem demorou demais.",vision_busy:"Já existem análises em andamento. Tente novamente.",not_configured:"Gemini não está configurado para análise de imagens.",unauthorized:"A autenticação do Gemini falhou.",rate_limit:"O limite de solicitações do Gemini foi atingido.",timeout:"A análise da imagem demorou demais.",invalid_request:"O Gemini recusou a solicitação de análise.",model_not_found:"O modelo Gemini configurado não está disponível."};
+                const info=error?.visionDiagnostic||vision.diagnostic(error,"delivery");
+                console.warn("[IA:vision]",JSON.stringify(info));
+                await ctx.sock.sendMessage(ctx.chat,{text:errors[error?.code]||"Não consegui analisar a imagem agora."},{quoted:ctx.message});
+            }
+            return;
+        }
+        // Voice notes are data only and never enter the developer or memory pipeline.
+        const audio=require("./aiAudio");
+        if(audio.selectAudio(ctx)){
+            try{
+                const result=await audio.analyzeAudio(ctx);
+                await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
+                multimodal.complete(task,"audio",ctx.text,result.text);
+            }catch(error){
+                const errors={audio_limit:"Áudio acima do limite de 1 MB ou 60 segundos.",audio_format:"Não consegui ler este formato de áudio.",audio_container:"Não reconheci o formato do arquivo de voz.",audio_decode:"Não consegui decodificar este áudio.",vision_format:"Não consegui acessar a mídia no WhatsApp.",audio_timeout:"O download do áudio demorou demais.",audio_busy:"Já existem análises de áudio em andamento. Tente novamente.",not_configured:"Gemini não está configurado para análise de áudio."};
+                console.warn("[IA:audio]",Object.hasOwn(errors,error?.code)?error.code:"provider_error");
+                await ctx.sock.sendMessage(ctx.chat,{text:errors[error?.code]||"Não consegui analisar o áudio agora."},{quoted:ctx.message});
+            }
+            return;
+        }
+        // PDF requests are isolated from developer tools and persistent history.
+        const document=require("./aiDocument");
+        if(document.selectDocument(ctx)){
+            try{
+                const result=await document.analyzeDocument(ctx);
+                await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
+                multimodal.complete(task,"document",ctx.text,result.text);
+            }catch(error){
+                const errors={document_limit:"O PDF excede o limite de 1 MB.",document_format:"Não consegui ler o arquivo. Envie um PDF válido.",vision_format:"Não consegui acessar o arquivo no WhatsApp.",document_timeout:"O download do PDF demorou demais.",document_busy:"Já existem análises de documentos em andamento. Tente novamente.",not_configured:"Gemini não está configurado para análise de documentos.",rate_limit:"O limite temporário de solicitações do Gemini foi atingido.",upstream_error:"O Gemini está temporariamente indisponível para análise do PDF.",timeout:"A análise do PDF demorou demais.",model_not_found:"O modelo Gemini configurado não está disponível."};
+                console.warn("[IA:document]",JSON.stringify(vision.diagnostic(error,"provider")));
+                await ctx.sock.sendMessage(ctx.chat,{text:errors[error?.code]||"Não consegui analisar o documento agora."},{quoted:ctx.message});
+            }
+            return;
+        }
+        // Video analysis is isolated from the developer and memory pipelines.
+        const video=require("./aiVideo");
+        if(video.selectVideo(ctx)){
+            try{
+                const result=await video.analyzeVideo(ctx);
+                await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
+                multimodal.complete(task,"video",ctx.text,result.text);
+            }catch(error){
+                const errors={video_limit:"O vídeo excede o limite de 4 MB ou 60 segundos.",video_format:"Não consegui ler o vídeo. Envie um MP4 comum.",vision_format:"Não consegui acessar o vídeo no WhatsApp.",video_timeout:"O download do vídeo demorou demais.",video_busy:"Já existe uma análise de vídeo em andamento. Tente novamente.",not_configured:"Gemini não está configurado para análise de vídeos."};
+                console.warn("[IA:video]",Object.hasOwn(errors,error?.code)?error.code:"provider_error");
+                await ctx.sock.sendMessage(ctx.chat,{text:errors[error?.code]||"Não consegui analisar o vídeo agora."},{quoted:ctx.message});
+            }
+            return;
+        }
+        // Explicit local help uses the existing native menu, without calling a model.
+        const directText=ctx.message?.message?.conversation||ctx.message?.message?.extendedTextMessage?.text;
+        if(typeof directText==="string"&&directText.trim()===ctx.text.trim()&&await require("./aiRichMenu").richMenu.open(ctx))return;
+        // Contextual media follow-ups are data-only, never routed to developer tools.
+        if(isFollowup(task,ctx.text)){
+            const result=await answerFollowup(task,ctx.text);
+            await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
+            multimodal.complete(task,"text",ctx.text,result.text);
+            return;
+        }
+        if(await naturalDeveloper(ctx))return;
+        // Informational choices use a single isolated model call, never the developer agent.
+        if(await require("./aiRichResponse").richResponse(ctx))return;
+        const result=await askConversation({...ctx,provider,text:String(ctx.text).trim().slice(0,4000),fallback:["openrouter","nvidia"],agentContext:ctx});
+        if(result.toolDelivered)return;
+        // Natural messages retain ordinary typography and quote the actual user.
+        await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
+        if(result.contextSafe===true&&result.provider==="gemini"&&!result.diagnostic&&!result.toolDelivered)multimodal.complete(task,"text",ctx.text,result.text);
+    }catch(error){
+        console.error("[IA:chatbot]",error.code||"internal_error");
+        const text=error.code==="busy"?"Já tô respondendo sua mensagem anterior.":"Não consegui responder agr. Tenta de novo mais tarde.";
+        await ctx.sock.sendMessage(ctx.chat,{text},{quoted:ctx.message});
+    }
+}
+const route=createRouter({settings,allow,botName:getBotName,getMode,answer,sendSticker});
+async function processNaturalMessage(ctx){
+    try{return await route(ctx);}
+    catch(error){console.error("[IA:chatbot]",error.code||"internal_error");return false;}
+}
+module.exports={processNaturalMessage,stickerBytes};

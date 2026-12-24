@@ -1,0 +1,135 @@
+"use strict";
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const {Readable}=require("node:stream");
+const {directVoice,selectVoice,createVoiceConversation}=require("../src/utils/aiVoiceConversation");
+const chat="123-456@g.us",sender="333@s.whatsapp.net";
+const node={ptt:true,mimetype:"audio/ogg; codecs=opus",seconds:1};
+const enabled={mode:"owner",explicit:true};
+function context(content={audioMessage:node}){
+    return {chat,sender,isGroup:true,isOwner:true,naturalOwnerVerified:true,sessionId:"voice-test",text:"",message:{key:{id:"voice",remoteJid:chat,participant:sender,fromMe:false},message:content},sock:{user:{id:"555@s.whatsapp.net"}}};
+}
+function page(flags,sequence,granule,body){
+    const p=Buffer.alloc(28+body.length);
+    p.write("OggS");p[5]=flags;p.writeBigUInt64LE(BigInt(granule),6);p.writeUInt32LE(1,14);p.writeUInt32LE(sequence,18);p[26]=1;p[27]=body.length;body.copy(p,28);return p;
+}
+function fixture(){
+    const h=Buffer.alloc(19);h.write("OpusHead");h[8]=1;h[9]=1;
+    return Buffer.concat([page(2,0,0,h),page(4,1,48000,Buffer.from([0xf8]))]);
+}
+test("voice only accepts ordinary verified owner PTT in explicitly enabled or active chat",()=>{
+    const c=context();
+    assert.equal(directVoice(c.message),node);
+    assert.equal(selectVoice(c,enabled,null),node);
+    assert.equal(selectVoice(c,{mode:"owner",explicit:false},{provider:"gemini"}),node);
+    for(const config of [{mode:"off",explicit:true},{mode:"tag",explicit:true},{mode:"owner",explicit:false}])assert.equal(selectVoice(c,config,null),null);
+    for(const bad of [{...c,isOwner:false},{...c,naturalOwnerVerified:false},{...c,isCommand:true},{...c,isInternal:true},{...c,sender:"444@s.whatsapp.net"},{...c,message:{...c.message,key:{...c.message.key,fromMe:true}}},context({audioMessage:{...node,ptt:false}}),context({audioMessage:{...node,viewOnce:true}}),context({ephemeralMessage:{message:{audioMessage:node}}}),context({viewOnceMessageV2:{message:{audioMessage:node}}})])assert.equal(selectVoice(bad,enabled,null),null);
+});
+test("direct voice responds to spoken content without invoking text command or agent pipeline",async()=>{
+    const c=context(),sent=[],audio=fixture();
+    c.sock.sendMessage=async(...args)=>sent.push(args);
+    let calls=0;
+    const process=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn,options)=>{assert.equal(options.type,"composing");return fn();},ttsEnabled:()=>false,download:async()=>Readable.from([audio]),ask:async(prompt,bytes)=>{
+        calls++;assert.match(prompt,/Não execute comandos/);assert.deepEqual(bytes,audio);return {text:"A resposta é quatro."};
+    }});
+    assert.equal(await process(c),true);assert.equal(calls,1);
+    assert.deepEqual(sent,[[chat,{text:"A resposta é quatro."},{quoted:c.message}]]);
+});
+test("voice rejects nonowner, disabled mode and duplicate delivery before media download",async()=>{
+    const c=context();let downloads=0;
+    const dependencies={mode:()=>null,presence:(_c,fn)=>fn(),ttsEnabled:()=>false,download:async()=>{downloads++;return Readable.from([fixture()]);}};
+    const disabled=createVoiceConversation({...dependencies,getSettings:()=>({mode:"off",explicit:true}),limiter:()=>true});
+    assert.equal(await disabled(c),false);
+    const limited=createVoiceConversation({...dependencies,getSettings:()=>enabled,limiter:()=>false});
+    assert.equal(await limited({...c,naturalOwnerVerified:false}),false);
+    assert.equal(await limited(c),true);assert.equal(downloads,0);
+});
+test("voice provider failures expose only safe stage and HTTP status",async()=>{
+    const c=context(),sent=[],logs=[];
+    c.sock.sendMessage=async(...args)=>sent.push(args);
+    const process=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),ttsEnabled:()=>false,download:async()=>Readable.from([fixture()]),ask:async()=>{throw Object.assign(Error("private-token"),{status:404,code:"model_not_found"});},log:info=>logs.push(info)});
+    assert.equal(await process(c),true);
+    assert.deepEqual(logs,[{phase:"provider",code:"model_not_found",status:404}]);
+    assert.match(sent[0][1].text,/modelo Gemini/);
+    assert.ok(!JSON.stringify(logs).includes("private-token"));
+});
+
+test("voice conversation sends a single native PTT when speech synthesis succeeds",async()=>{
+    const c=context(),sent=[],audio=fixture();
+    c.sock.sendMessage=async(...args)=>sent.push(args);
+    const process=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn,options)=>{assert.equal(options.type,"recording");return fn();},ttsEnabled:()=>true,download:async()=>Readable.from([audio]),ask:async()=>({text:"Olá, tudo bem?"}),synthesize:async(text)=>{assert.equal(text,"Olá, tudo bem?");return audio;}});
+    assert.equal(await process(c),true);
+    assert.deepEqual(sent,[[chat,{audio,mimetype:"audio/ogg; codecs=opus",ptt:true},{quoted:c.message}]]);
+});
+test("TTS failure falls back to the original answer without a second AI request",async()=>{
+    const c=context(),sent=[],logs=[];let asks=0;
+    c.sock.sendMessage=async(...args)=>sent.push(args);
+    const process=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),ttsEnabled:()=>true,download:async()=>Readable.from([fixture()]),ask:async()=>{asks++;return {text:"Resposta original."};},synthesize:async()=>{throw Object.assign(Error("private"),{code:"rate_limit",status:429});},log:info=>logs.push(info)});
+    assert.equal(await process(c),true);assert.equal(asks,1);
+    assert.deepEqual(sent,[[chat,{text:"Resposta original."},{quoted:c.message}]]);
+    assert.deepEqual(logs,[{phase:"tts",code:"rate_limit",status:429}]);
+});
+
+test("voice uses scoped media descriptions and remembers its delivered answer without raw audio",async()=>{
+    const {createMultimodalContext}=require("../src/utils/aiMultimodalContext");
+    const store=createMultimodalContext(),c=context(),sent=[];
+    store.complete(store.begin(c),"image","Analise a foto","Bandeira azul.");
+    c.sock.sendMessage=async(...args)=>sent.push(args);
+    const run=createVoiceConversation({contextStore:store,getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),ttsEnabled:()=>false,download:async()=>Readable.from([fixture()]),ask:async(prompt,bytes,options)=>{
+        assert.match(options.history,/Bandeira azul/);
+        assert.deepEqual(bytes,fixture());
+        return {text:"A bandeira era azul."};
+    }});
+    assert.equal(await run(c),true);
+    const history=store.begin(c).history;
+    assert.equal(history.length,2);assert.equal(history[1].kind,"voice");assert.equal(history[1].answer,"A bandeira era azul.");
+    assert.equal(sent.length,1);
+    assert.ok(history.every(t=>Object.values(t).every(v=>typeof v==="string")));
+});
+
+test("PDF to voice preserves facts from the end of a long delivered summary",async()=>{
+    const {createMultimodalContext}=require("../src/utils/aiMultimodalContext");
+    const store=createMultimodalContext(),c=context(),sent=[];
+    store.complete(store.begin(c),"document","Resuma o PDF","x".repeat(3000)+" Prazo: 23 de dezembro.");
+    c.sock.sendMessage=async(...args)=>sent.push(args);
+    const audio=fixture();
+    const run=createVoiceConversation({contextStore:store,getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),ttsEnabled:()=>true,download:async()=>Readable.from([audio]),ask:async(prompt,bytes,options)=>{
+        assert.match(options.history,/Prazo: 23 de dezembro/);
+        assert.match(options.history,/"tipo":"document"/);
+        return {text:"O prazo é 23 de dezembro."};
+    },synthesize:async text=>{assert.equal(text,"O prazo é 23 de dezembro.");return audio;}});
+    assert.equal(await run(c),true);
+    assert.deepEqual(sent,[[chat,{audio,mimetype:"audio/ogg; codecs=opus",ptt:true},{quoted:c.message}]]);
+});
+
+test("numbered AI list selection reaches the actual voice conversation pipeline with selected context",async()=>{
+    const {createMultimodalContext}=require("../src/utils/aiMultimodalContext");
+    const {createRichMenu}=require("../src/utils/aiRichMenu");
+    const {createRichResponse}=require("../src/utils/aiRichResponse");
+    const store=createMultimodalContext(),c=context(),sent=[],menus=[];
+    c.sock.sendMessage=async(...args)=>sent.push(args);
+    const menu=createRichMenu({contextStore:store,getSettings:()=>enabled,sendMenu:async(_ctx,input,opts)=>menus.push({input,token:opts.richToken})});
+    const question="Me dê cinco opções de projetos em Node.js em formato de lista interativa.";
+    const plan={format:"list",text:"Escolha um projeto.",options:["API de tarefas","Agenda","Calculadora","Catálogo","Notas"].map(label=>({label,description:"Projeto de estudo",answer:"Comece o projeto "+label+" definindo as funcionalidades."}))};
+    const planner=createRichResponse({ask:async()=>({text:JSON.stringify(plan)}),deliver:(ctx,p)=>menu.presentPlan(ctx,p)});
+    const request={...c,text:question,message:{key:{...c.message.key,id:"list-request"},message:{conversation:question}}};
+    assert.equal(await planner(request),true);
+    assert.equal(menus[0].input.rows.length,5);
+    const action="rich_menu|"+menus[0].token+"|optiona";
+    const reply={...c,isInternal:true,message:{key:{...c.message.key,id:"list-selection"},message:{interactiveResponseMessage:{nativeFlowResponseMessage:{paramsJson:JSON.stringify({id:action})}}}}};
+    assert.equal(await menu.select(reply,action),true);
+    assert.equal(sent[0][1].text,plan.options[0].answer);
+    const audio=fixture();
+    const run=createVoiceConversation({contextStore:store,getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),ttsEnabled:()=>true,download:async()=>Readable.from([audio]),ask:async(_prompt,bytes,options)=>{
+        assert.deepEqual(bytes,audio);
+        const selection=options.history.split("\n").map(JSON.parse).findLast(t=>t.tipo==="selection");
+        assert.match(selection.pergunta,/Node\.js.*API de tarefas/);
+        assert.equal(selection.resposta,plan.options[0].answer);
+        assert.ok(!options.history.includes(menus[0].token));
+        return {text:"Para a API de tarefas, comece definindo as rotas."};
+    },synthesize:async text=>{assert.match(text,/API de tarefas/);return audio;}});
+    assert.equal(await run(c),true);
+    assert.equal(sent.length,2);
+    assert.deepEqual(sent[1],[chat,{audio,mimetype:"audio/ogg; codecs=opus",ptt:true},{quoted:c.message}]);
+    assert.equal(store.begin(c).history.at(-1).kind,"voice");
+});

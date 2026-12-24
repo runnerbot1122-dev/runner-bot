@@ -17,11 +17,17 @@ async function server(t,opts={}){
    paths.push(req.url);
    assert.equal(req.headers["x-api-key"],key);
    const json=(status,obj)=>{res.writeHead(status,{"content-type":"application/json"});res.end(JSON.stringify(obj));};
+   if(req.url==="/v1/library/resolve"){
+     assert.equal(req.method,"POST");
+     let raw="";for await(const chunk of req)raw+=chunk;
+     assert.deepEqual(JSON.parse(raw),{q:"song"});
+     return json(opts.resolveStatus||200,{results:opts.acquired?[track]:[],reason:"NO_MATCH"});
+   }
    if(req.url==="/v1/library/external"){
      assert.equal(req.method,"POST");
      let raw="";for await(const chunk of req)raw+=chunk;
      assert.deepEqual(JSON.parse(raw),{videoId:"abcdefghijk"});
-     return json(200,{results:opts.reviewed?[track]:[],...(opts.unmapped?{reason:"UNMAPPED_VIDEO"}:{})});
+     return json(opts.externalStatus||200,{results:opts.reviewed?[track]:[],...(opts.unmapped?{reason:"UNMAPPED_VIDEO"}:{})});
    }
    if(req.url.startsWith("/v1/library?"))return json(200,{results:opts.empty?[]:[track]});
    if(req.url.startsWith("/v1/catalog/youtube?"))return json(opts.youtubeStatus||200,{source:"YouTube",results:opts.youtubeResults||[]});
@@ -105,21 +111,21 @@ const externalTrack={id:"youtube:video:abcdefghijk",title:"Fixture external",cha
 test("external discovery shows first official result, never creates a media job",async t=>{
  const f=await server(t,{empty:true,youtubeResults:[externalTrack]});
  const messages=[];const ctx={chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>messages.push(text)};
- const flow=createFlow({clientFactory:()=>f.client,saveTubeEnabled:true});
+ const flow=createFlow({clientFactory:()=>f.client,externalAudioEnabled:true});
  await flow.search(ctx,()=>assert.fail("must not render format menu"));
  assert.match(messages[0],/YouTube/);assert.match(messages[0],/Fixture external/);assert.match(messages[0],/não está disponível/);
  assert.ok(messages[0].includes(externalTrack.external_url));
  assert.equal(f.counts().posts,0);assert.equal(f.paths.length,3);assert.equal(f.paths[2],"/v1/library/external");assert.match(f.paths[1],/\/v1\/catalog\/youtube\?.*limit=1/);
 });
-test("an unmapped video reports disabled SaveTube and retains the first link",async t=>{
+test("an unmapped video reports disabled ytmp3 and retains the first link",async t=>{
  const f=await server(t,{empty:true,youtubeResults:[externalTrack],unmapped:true});
  const replies=[];
  const ctx={chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>replies.push(text)};
- const flow=createFlow({clientFactory:()=>f.client,saveTubeEnabled:false});
+ const flow=createFlow({clientFactory:()=>f.client,externalAudioEnabled:false});
  await flow.search(ctx,()=>assert.fail("must not offer an unavailable download"));
  assert.equal(replies.length,1);
  assert.ok(replies[0].includes(externalTrack.external_url));
- assert.match(replies[0],/SaveTube está desativado/);
+ assert.match(replies[0],/áudio externo está desativado/);
  assert.equal(f.counts().posts,0);
 });
 test("unconfigured YouTube falls back to MusicBrainz metadata",async t=>{
@@ -158,10 +164,10 @@ test("first external recording resolves to a library job and sends its audio",as
  assert.deepEqual(f.counts(),{posts:1,polls:1});
 });
 
-for(const type of ["audio","document"])test("SaveTube uses the first unmapped result on "+type+" selection",async t=>{
+for(const type of ["audio","document"])test("ytmp3 uses the first unmapped result on "+type+" selection",async t=>{
  const f=await server(t,{empty:true,youtubeResults:[externalTrack],unmapped:true});
  let token,calls=0,sent;
- const flow=createFlow({clientFactory:()=>f.client,saveTubeEnabled:true,downloadExternal:async link=>{
+ const flow=createFlow({clientFactory:()=>f.client,externalAudioEnabled:true,authorizeExternal:link=>link===externalTrack.external_url,downloadExternal:async link=>{
    assert.equal(link,externalTrack.external_url);calls++;
    return {buffer:bytes,mimetype:"audio/mpeg",format:"mp3"};
  }});
@@ -172,4 +178,106 @@ for(const type of ["audio","document"])test("SaveTube uses the first unmapped re
  await flow.choose(pick,async(_,chat,p)=>{sent=p;});
  await flow.choose(pick,()=>assert.fail("duplicate send"));
  assert.equal(calls,1);assert.deepEqual(sent[type],bytes);
+});
+
+
+test("unapproved external result retains its first link without exposing download buttons",async t=>{
+ const f=await server(t,{empty:true,youtubeResults:[externalTrack],unmapped:true});
+ const replies=[];const ctx={chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>replies.push(text)};
+ const flow=createFlow({clientFactory:()=>f.client,externalAudioEnabled:true,authorizeExternal:()=>false,downloadExternal:()=>assert.fail("must not download")});
+ await flow.search(ctx,()=>assert.fail("must not render"));
+ assert.match(replies[0],/não possui autorização/);assert.ok(replies[0].includes(externalTrack.external_url));
+ assert.equal(f.counts().posts,0);
+});
+test("external authorization revoked before a button click prevents download",async t=>{
+ const f=await server(t,{empty:true,youtubeResults:[externalTrack],unmapped:true});
+ let allowed=true,token;const replies=[];
+ const ctx={chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>replies.push(text)};
+ const flow=createFlow({clientFactory:()=>f.client,externalAudioEnabled:true,authorizeExternal:()=>allowed,downloadExternal:()=>assert.fail("must not download")});
+ await flow.search(ctx,async(_,track,types,t)=>{token=t;});
+ assert.ok(token);allowed=false;
+ await flow.choose({...ctx,args:["audio",token]},()=>assert.fail("must not send"));
+ assert.match(replies.at(-1),/sem autorização/);
+});
+
+test("on-demand play resolves one track and sends verified MP3 as document",async t=>{
+ const f=await server(t,{empty:true,acquired:true});
+ const messages=[];const ctx={chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>messages.push(text)};
+ const flow=createFlow({clientFactory:()=>f.client,onDemandEnabled:true,externalAudioEnabled:false});
+ let token,payload;
+ await flow.search(ctx,async(_,item,types,value,count)=>{
+   assert.equal(item.id,id);assert.deepEqual(types,["audio","document"]);assert.equal(count,1);token=value;
+ });
+ assert.ok(token);
+ assert.deepEqual(f.paths,["/v1/catalog/youtube?q=song&limit=1","/v1/library?q=song","/v1/library/resolve"]);
+ await flow.choose({...ctx,args:["document",token]},async(_,chat,sent)=>{payload=sent;});
+ assert.deepEqual(payload.document,bytes);assert.equal(payload.mimetype,"audio/mpeg");assert.equal(payload.fileName,"Runner Test.mp3");
+ assert.deepEqual(f.counts(),{posts:1,polls:1});
+});
+test("on-demand cache hit after catalogue miss avoids acquisition",async t=>{
+ const f=await server(t);let count=0;
+ await createFlow({clientFactory:()=>f.client,onDemandEnabled:true}).search({chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async()=>{}},async()=>{count++;});
+ assert.equal(count,1);assert.deepEqual(f.paths,["/v1/catalog/youtube?q=song&limit=1","/v1/library?q=song"]);
+});
+test("on-demand unavailable does not retry POST or create a conversion job",async t=>{
+ const f=await server(t,{empty:true,resolveStatus:503});
+ const messages=[];
+ await createFlow({clientFactory:()=>f.client,onDemandEnabled:true}).search({chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>messages.push(text)},()=>assert.fail("must not render"));
+ assert.equal(f.paths.length,4);
+ assert.deepEqual(f.paths.slice(0,3),["/v1/catalog/youtube?q=song&limit=1","/v1/library?q=song","/v1/library/resolve"]);assert.ok(f.paths[3].startsWith("/v1/search?"));
+ assert.equal(f.counts().posts,0);assert.match(messages.at(-1),/temporariamente indisponível/);
+});
+test("on-demand no-match retains metadata fallback",async t=>{
+ const f=await server(t,{empty:true,youtubeStatus:503});
+ const messages=[];
+ await createFlow({clientFactory:()=>f.client,onDemandEnabled:true}).search({chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>messages.push(text)},()=>assert.fail("must not render"));
+ assert.match(messages.at(-1),/Metadata/);
+ assert.equal(f.paths[2],"/v1/library/resolve");assert.equal(f.counts().posts,0);
+});
+
+test("on-demand mode excludes the legacy download API",async t=>{
+ const f=await server(t,{empty:true,youtubeResults:[externalTrack],unmapped:true});
+ const messages=[];
+ await createFlow({clientFactory:()=>f.client,onDemandEnabled:true,externalAudioEnabled:true,authorizeExternal:()=>true,downloadExternal:async()=>assert.fail("legacy download")}).search({chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>messages.push(text)},()=>assert.fail("must not render"));
+ assert.match(messages.at(-1),/Áudio indisponível para envio/);
+ assert.ok(messages.at(-1).includes(externalTrack.external_url));
+ assert.equal(f.counts().posts,0);
+});
+test("on-demand outage retains catalog link without retrying acquisition",async t=>{
+ const f=await server(t,{empty:true,externalStatus:503,youtubeResults:[externalTrack]});
+ const messages=[];
+ await createFlow({clientFactory:()=>f.client,onDemandEnabled:true}).search({chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>messages.push(text)},()=>assert.fail("must not render"));
+ assert.match(messages.at(-1),/temporariamente indisponível/);
+ assert.ok(messages.at(-1).includes(externalTrack.external_url));
+ assert.deepEqual(f.paths,["/v1/catalog/youtube?q=song&limit=1","/v1/library/external"]);assert.equal(f.counts().posts,0);
+});
+
+test("metadata-only preview keeps original video link and never creates a download menu",async t=>{
+ const f=await server(t,{empty:true,youtubeResults:[externalTrack],unmapped:true});
+ const replies=[],previews=[];
+ const ctx={chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>replies.push(text)};
+ await createFlow({clientFactory:()=>f.client,onDemandEnabled:true,externalAudioEnabled:false}).search(ctx,()=>assert.fail("no download menu"),async(_,item,caption)=>{
+   previews.push(item);
+   assert.equal(item.link,externalTrack.external_url);
+   assert.ok(caption.includes(item.link));
+   assert.match(caption,/Áudio indisponível para envio/);
+   return true;
+ });
+ assert.equal(previews.length,1);assert.equal(replies.length,1);
+ assert.equal(f.counts().posts,0);
+});
+test("missing preview image falls back to the same metadata text",async t=>{
+ const f=await server(t,{empty:true,youtubeResults:[externalTrack],unmapped:true});
+ const replies=[];
+ await createFlow({clientFactory:()=>f.client,onDemandEnabled:true,externalAudioEnabled:false}).search({chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>replies.push(text)},()=>assert.fail("no download menu"),async()=>false);
+ assert.equal(replies.length,2);assert.ok(replies.at(-1).includes(externalTrack.external_url));
+ assert.equal(f.counts().posts,0);
+});
+
+test("first catalogue result takes priority over unrelated cached audio",async t=>{
+ const f=await server(t,{youtubeResults:[externalTrack],unmapped:true});
+ const replies=[];
+ await createFlow({clientFactory:()=>f.client,onDemandEnabled:true}).search({chat:"c",sender:"s",sock:{},args:["song"],replyNYX:async text=>replies.push(text)},()=>assert.fail("must not send unrelated audio"));
+ assert.deepEqual(f.paths,["/v1/catalog/youtube?q=song&limit=1","/v1/library/external"]);
+ assert.ok(replies.at(-1).includes(externalTrack.external_url));assert.equal(f.counts().posts,0);
 });

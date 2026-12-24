@@ -1,0 +1,20 @@
+name: Render session vault validation
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, feat/render-free-migration]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  vault:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/session-vault.test.js tests/vault-auth-state.test.js tests/vault-auth-runtime.test.js tests/settings-vault-runtime.test.js tests/render-entrypoint.test.js tests/import-render-settings.test.js tests/segmented-auth.test.js tests/segmented-vault-transport.test.js
+
+      - run: node --check src/core/vaultAuthSegmented.js && node --check src/utils/sessionVault.js && node --check src/core/connection.js && node --check src/core/manager.js && node --check pairing-server.js && node --check index.js

@@ -51,3 +51,17 @@ async function prepareCoverHeader({trackId,upload,prepareMedia,createHeader,load
  }
 }
 module.exports={loadCover,prepareCoverHeader,MAX_COVER_BYTES};
+
+async function loadVideoCover(link,{fetchImpl=globalThis.fetch}={}){
+ const match=typeof link==="string"&&/^https:\/\/www\.youtube\.com\/watch\?v=([A-Za-z0-9_-]{11})$/.exec(link);
+ if(!match)return null;
+ try{
+ const res=await fetchImpl("https://i.ytimg.com/vi/"+match[1]+"/hqdefault.jpg",{redirect:"error",signal:AbortSignal.timeout(5000)});
+ if(!res.ok||res.headers.get("content-type")?.split(";")[0]!=="image/jpeg"){await res.body?.cancel();return null;}
+ const reader=res.body.getReader();let total=0;const chunks=[];
+ try{while(true){const p=await reader.read();if(p.done)break;total+=p.value.byteLength;if(total>MAX_COVER_BYTES)return null;chunks.push(Buffer.from(p.value));}}
+ finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+ const b=Buffer.concat(chunks);return b.length>=4&&b[0]===255&&b[1]===216&&b[2]===255&&b.at(-2)===255&&b.at(-1)===217?b:null;
+ }catch{return null;}
+}
+module.exports.loadVideoCover=loadVideoCover;

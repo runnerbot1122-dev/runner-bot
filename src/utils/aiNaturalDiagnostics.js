@@ -1,0 +1,87 @@
+"use strict";
+const {allowed}=require("./aiDeveloperInspector");
+const {snapshot}=require("./aiHostingStatus");
+const {interpretResources}=require("./aiDiagnosticInterpretation");
+const {catalogFor,validateSelection,validateGoal}=require("./aiToolSelection");
+const {createDiagnosticReaders,diagnosticGoal}=require("./aiNaturalToolReaders");
+function normalize(s){return s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\s+/g," ").trim();}
+function hostingGoal(text,botName){
+    if(typeof text!=="string"||Buffer.byteLength(text)>300||/[\r\n\u0000-\u001f]/.test(text))return null;
+    let t=normalize(text).replace(/^(?:ei|oi|opa|e ai|fala)[ ,!:\-]+/,"");
+    const name=normalize(String(botName||""));
+    if(name&&t.startsWith(name)&&/^[ ,!:\-]/.test(t.slice(name.length)))t=t.slice(name.length).replace(/^[ ,!:\-]+/,"");
+    t=t.replace(/^@\d{5,20}[ ,!:\-]+/,"").replace(/[.!?]+$/,"").trim();
+    // Explicit read requests only; never interpret arbitrary prose as permission.
+    if(!/^(?:quero saber|queria saber|me (?:diz|diga|mostra|mostre|informa|informe)|(?:mostra|mostre|consulta|consulte|verifica|verifique|checa|cheque|qual|quanto|como esta|diagnostico|diagnosticar))\b/.test(t))return null;
+    if(/\b(?:nao|nunca|exemplo|hipotetico|simula|simule|reinic\w*|deslig\w*|alter\w*|apag\w*|delet\w*|instal\w*|execut\w*|publique|token|senha|credencial|segredo|chave)\b/.test(t)||/[;{}<>"\x60]/.test(t))return null;
+    if(!/\b(?:servidor|hospedagem|processo|bot|node|nodejs|node\.js|ram|heap|uptime)\b/.test(t))return null;
+    const ids=[];
+    if(/\b(?:memoria|ram|heap|recursos|cpu)\b/.test(t))ids.push("hosting_resources");
+    if(/\bversao\b/.test(t))ids.push("hosting_version");
+    if(/\b(?:uptime|status|tempo ligado|tempo de atividade)\b/.test(t))ids.push("hosting_status");
+    return ids.length?ids:null;
+}
+function createNaturalDiagnostics({registry,readHosting=snapshot,readTool=createDiagnosticReaders(),selectTools,botName=()=>""}={}){
+    let active=0;
+    const busy=new Set();
+    return async function naturalDiagnostics(ctx){
+        const name=botName();
+        const ids=[...new Set([...(hostingGoal(ctx?.text,name)||[]),...(diagnosticGoal(ctx?.text,name)||[])])];
+        const explicitPlan=typeof ctx?.text==="string"&&/^(?:diagnóstico|diagnostico|diagnosticar)\s+(?:completo|do bot|geral|integrado)(?:[.!?])?$/iu.test(ctx.text.trim());
+        if(!ids.length&&!explicitPlan)return null;
+        const reply=text=>({text,provider:"local",diagnostic:true});
+        // The handler independently verifies the origin for this new path.
+        if(!allowed(ctx)||ctx.sender!==ctx.chat||ctx.naturalOwnerVerified!==true)return reply("As consultas de diagnóstico ficam disponíveis no privado do dono.");
+        const key=JSON.stringify([ctx.sessionId,ctx.chat,ctx.sender]);
+        if(active>=2||busy.has(key))return reply("Já existe uma consulta de diagnóstico em andamento.");
+        busy.add(key);active++;
+        try{
+            let steps;
+            const catalog=catalogFor(registry.list(ctx));
+            try{
+                const selection=explicitPlan&&!ids.length?(typeof selectTools==="function"?await selectTools({goal:validateGoal(ctx.text),catalog:structuredClone(catalog)}):{steps:["hosting_status","hosting_resources","github_ci","update"]}):{steps:ids};
+                steps=validateSelection(selection,catalog);
+            }catch{return reply("Não consegui confirmar as ferramentas de diagnóstico disponíveis ou o pedido excede quatro consultas. Nenhuma consulta realizada.");}
+            const hostingOnly=steps.every(s=>s.name==="query_hosting");
+            const lines=[hostingOnly?"Consultei o processo do bot:":"Consultei os dados solicitados:"];
+            let completed=0,findings=0;
+            for(const s of steps){
+                try{
+                    if(!allowed(ctx)||ctx.sender!==ctx.chat||ctx.naturalOwnerVerified!==true||!registry.list(ctx).some(d=>d.name===s.name))throw Error("unavailable");
+                    if(s.name!=="query_hosting"){
+                        const result=await readTool(ctx,s);
+                        if(!Array.isArray(result?.lines)||!result.lines.length||result.lines.length>12||result.lines.some(l=>typeof l!=="string"||l.length>600))throw Error("invalid_result");
+                        lines.push("",s.label+":",...result.lines);
+                        if(result.finding===true)findings++;
+                        completed++;
+                        continue;
+                    }
+                    const view=s.arguments.view;
+                    let result,recovered=false;
+                    try{result=await readHosting(ctx,view);}
+                    catch(e){
+                        // Only these explicit transient OS read errors justify one retry of a pure snapshot.
+                        if(!["EAGAIN","EINTR"].includes(e?.code))throw e;
+                        if(!allowed(ctx)||ctx.naturalOwnerVerified!==true||!registry.list(ctx).some(d=>d.name===s.name))throw Error("unavailable");
+                        result=await readHosting(ctx,view);
+                        recovered=true;
+                    }
+                    if(result?.view!==view||!Array.isArray(result.lines)||!result.lines.length||result.lines.length>10||result.lines.some(l=>typeof l!=="string"||l.length>300))throw Error("invalid_result");
+                    lines.push("",s.label+":",...result.lines);
+                    if(recovered)lines.push("consulta recuperada após falha temporária.");
+                    if(view==="resources")lines.push(...interpretResources(result.evidence));
+                    completed++;
+                }catch{
+                    lines.push("",s.label+": não consegui confirmar esta consulta.");
+                    // Hosting views are independent; missing evidence is not a reason to skip other requested reads.
+                    continue;
+                }
+            }
+            if(!completed)lines[0]=hostingOnly?"Não consegui obter os dados do processo.":"Não consegui obter os dados solicitados.";
+            else if(completed!==steps.length)lines[0]=hostingOnly?"Consegui consultar parte dos dados do processo:":"Consegui consultar parte dos dados solicitados:";
+            if(findings)lines.push("Encontrei "+findings+" verificação(ões) de sintaxe com falha; nenhuma correção aplicada.");
+            return reply(lines.join("\n"));
+        }finally{busy.delete(key);active--;}
+    };
+}
+module.exports={hostingGoal,createNaturalDiagnostics};

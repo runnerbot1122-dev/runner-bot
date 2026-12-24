@@ -12,7 +12,7 @@ class MediaError extends Error {
 function baseUrl(value){
  let u;try{u=new URL(value);}catch{throw new MediaError("CONFIG");}
  if(!["http:","https:"].includes(u.protocol)||u.username||u.password||u.search||u.hash||u.pathname!=="/"||
-   !(/^[a-z0-9-]+\.railway\.internal$/i.test(u.hostname)||["localhost","127.0.0.1","[::1]"].includes(u.hostname)))throw new MediaError("CONFIG");
+   !(/^[a-z0-9-]+\.railway\.internal$/i.test(u.hostname)||["localhost","127.0.0.1","[::1]"].includes(u.hostname)||(u.protocol==="https:"&&!u.port&&/^[a-z0-9-]+\.up\.railway\.app$/i.test(u.hostname))))throw new MediaError("CONFIG");
  return u.origin;
 }
 async function boundedBody(response,max){
@@ -31,10 +31,10 @@ function createClient({url=process.env.RUNNER_MEDIA_URL,key=process.env.RUNNER_M
  const base=baseUrl(url);
  if(typeof key!=="string"||key.length<32||/\s/.test(key))throw new MediaError("CONFIG");
  if(!Number.isSafeInteger(maxBytes)||maxBytes<1||maxBytes>MAX_BYTES||!Number.isSafeInteger(maxPolls)||maxPolls<1||maxPolls>5)throw new MediaError("CONFIG");
- async function request(path,{method="GET",body,expected=200,binary=false,timeoutMs=20000}={}){
+ async function request(path,{method="GET",body,expected=200,binary=false,timeoutMs=binary?60000:20000}={}){
    let response;
    try{
-     response=await fetchImpl(base+path,{method,headers:{"x-api-key":key,Accept:binary?"application/octet-stream":"application/json",...(body?{"Content-Type":"application/json"}:{})},...(body?{body:JSON.stringify(body)}:{}),redirect:"error",signal:AbortSignal.timeout(binary?60000:timeoutMs)});
+     response=await fetchImpl(base+path,{method,headers:{"x-api-key":key,Accept:binary?"application/octet-stream":"application/json",...(body?{"Content-Type":"application/json"}:{})},...(body?{body:JSON.stringify(body)}:{}),redirect:"error",signal:AbortSignal.timeout(timeoutMs)});
      if(response.status!==expected){await response.body?.cancel().catch(()=>{});throw new MediaError("HTTP_"+response.status,response.status);}
      return binary?response:JSON.parse((await boundedBody(response,1024*1024)).toString("utf8"));
    }catch(e){throw e instanceof MediaError?e:new MediaError("NETWORK_OR_RESPONSE");}
@@ -43,6 +43,11 @@ function createClient({url=process.env.RUNNER_MEDIA_URL,key=process.env.RUNNER_M
    if(typeof q!=="string"||!q.trim()||q.trim().length>200)throw new MediaError("QUERY");
    const data=await request("/v1/library?"+new URLSearchParams({q:q.trim()}));
    return parseTracks(data,5);
+ }
+ async function resolveQuery(q){
+   if(typeof q!=="string"||!q.trim()||q.length>200||/[\x00-\x1f\x7f]/.test(q))throw new MediaError("QUERY");
+   const data=await request("/v1/library/resolve",{method:"POST",body:{q:q.trim()},timeoutMs:205000});
+   return parseTracks(data,1);
  }
  async function resolveExternal(link){
    const match=typeof link==='string' && /^https:\/\/www\.youtube\.com\/watch\?v=([A-Za-z0-9_-]{11})$/.exec(link);
@@ -103,6 +108,6 @@ function createClient({url=process.env.RUNNER_MEDIA_URL,key=process.env.RUNNER_M
      return {buffer:bytes,mimetype:type,format};
    }catch(e){await response.body?.cancel().catch(()=>{});throw e instanceof MediaError?e:new MediaError("DOWNLOAD_FAILED");}
  }
- return {search,metadata,youtubeMetadata,resolveExternal,convert};
+ return {search,metadata,youtubeMetadata,resolveExternal,resolveQuery,convert};
 }
 module.exports={createClient,MediaError};

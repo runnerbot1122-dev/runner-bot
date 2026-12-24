@@ -1,0 +1,117 @@
+"use strict";
+const assert=require("node:assert/strict");
+const {TARGETS,allowed:developerAllowed}=require("./aiDeveloperInspector");
+const {VIEWS}=require("./aiGitHubClient");
+const {VIEWS:HOST_VIEWS}=require("./aiHostingStatus");
+const TOOLS=Object.freeze([
+    Object.freeze({name:"check_update",command:"devupdate",category:"owner",developer:true,description:"Consulta versão instalada, candidato main e CI observado. Somente leitura; não atualiza nem reinicia.",schema:{type:"object",properties:{},required:[],additionalProperties:false}}),
+    Object.freeze({name:"query_hosting",command:"devhost",category:"owner",developer:true,description:"Consulta diagnóstico local da hospedagem: status, resources (CPU acumulada e memória do processo), version. Somente leitura no privado do dono.",schema:{type:"object",properties:{view:{type:"string",enum:Object.keys(HOST_VIEWS)}},required:["view"],additionalProperties:false}}),
+    Object.freeze({name:"query_github",command:"devgithub",category:"owner",developer:true,description:"Consulta metadados do repositório GitHub do bot: repo, branches, commits ou ci. Somente leitura, no privado do dono.",schema:{type:"object",properties:{view:{type:"string",enum:Object.keys(VIEWS)}},required:["view"],additionalProperties:false}}),
+    Object.freeze({name:"check_code_syntax",command:"devcheck",category:"owner",developer:true,description:"Executa exclusivamente node --check em cópia temporária de um arquivo revisado, quando o dono pedir verificação de sintaxe. Não executa o código nem testes funcionais.",schema:{type:"object",properties:{target:{type:"string",enum:Object.keys(TARGETS)}},required:["target"],additionalProperties:false}}),
+    Object.freeze({name:"inspect_code",command:"devinspect",category:"owner",developer:true,description:"Inspeciona código local de um comando revisado, apenas quando o dono solicitar explicitamente leitura ou diagnóstico no privado. Não altera código.",schema:{type:"object",properties:{target:{type:"string",enum:Object.keys(TARGETS)}},required:["target"],additionalProperties:false}}),
+    Object.freeze({name:"show_ai_menu",command:"menuia",category:"menu",description:"Envia o menu original das funções de inteligência artificial.",schema:{type:"object",properties:{},required:[],additionalProperties:false}}),
+    Object.freeze({name:"show_bot_info",command:"botinfo",category:"owner",privateOnly:true,description:"Mostra as informações originais do bot no privado do dono.",schema:{type:"object",properties:{},required:[],additionalProperties:false}}),
+    Object.freeze({name:"make_sticker",command:"fig",media:true,description:"Cria figurinha usando apenas imagem, vídeo ou áudio normal anexado ou citado nesta mensagem. Use somente quando solicitado; preserva som quando possível.",schema:{type:"object",properties:{},required:[],additionalProperties:false}}),
+    Object.freeze({name:"show_menu",command:"menu",category:"menu",description:"Envia o menu principal original do bot quando o dono pedir para abrir ou mostrar o menu.",schema:{type:"object",properties:{},required:[],additionalProperties:false}}),
+    Object.freeze({name:"roll_dice",command:"dado",description:"Lança um dado virtual de seis faces para uma brincadeira.",schema:{type:"object",properties:{},required:[],additionalProperties:false}}),
+    Object.freeze({name:"choose_option",command:"sorte",description:"Escolhe aleatoriamente uma opção de uma lista informada pelo usuário, sem dinheiro ou apostas.",schema:{type:"object",properties:{options:{type:"array",items:{type:"string",minLength:1,maxLength:80},minItems:2,maxItems:10}},required:["options"],additionalProperties:false}}),
+    Object.freeze({name:"bot_ping",command:"ping",description:"Executa o comando de teste de resposta do bot; não é um teste de saúde da infraestrutura.",schema:{type:"object",properties:{},required:[],additionalProperties:false}})
+]);
+function fail(code){return Object.assign(Error(code),{code});}
+function plain(value){return value!==null&&typeof value==="object"&&[Object.prototype,null].includes(Object.getPrototypeOf(value));}
+function validate(tool,args){
+    if(!plain(args))throw fail("invalid_arguments");
+    if(tool.name==="query_hosting"){
+        if(Object.keys(args).length!==1||!Object.hasOwn(args,"view")||typeof args.view!=="string"||!Object.hasOwn(HOST_VIEWS,args.view))throw fail("invalid_arguments");
+        return [args.view];
+    }
+    if(tool.name==="query_github"){
+        if(Object.keys(args).length!==1||!Object.hasOwn(args,"view")||typeof args.view!=="string"||!Object.hasOwn(VIEWS,args.view))throw fail("invalid_arguments");
+        return [args.view];
+    }
+    if(tool.name==="inspect_code"||tool.name==="check_code_syntax"){
+        if(Object.keys(args).length!==1||!Object.hasOwn(args,"target")||typeof args.target!=="string"||!Object.hasOwn(TARGETS,args.target))throw fail("invalid_arguments");
+        return [args.target];
+    }
+    if(tool.name==="choose_option"){
+        if(Object.keys(args).length!==1||!Object.hasOwn(args,"options")||!Array.isArray(args.options)||args.options.length<2||args.options.length>10||
+            args.options.some(s=>typeof s!=="string"||!s.trim()||s.length>80||/[\u0000-\u001f\u007f]/.test(s)))throw fail("invalid_arguments");
+        return args.options.map(s=>s.trim());
+    }
+    if(Object.keys(args).length)throw fail("invalid_arguments");
+    return [];
+}
+
+// Never unwrap view-once or disappearing media for AI tools.
+function hasStickerMedia(ctx){
+    const msg=ctx?.message;
+    if(!ctx||!msg?.key||msg.key.remoteJid!==ctx.chat)return false;
+    const root=msg.message;
+    if(!root||typeof root!=="object"||Array.isArray(root))return false;
+    const kinds=["imageMessage","videoMessage","audioMessage"];
+    const allowed=["conversation","extendedTextMessage",...kinds];
+    const inspect=content=>{
+        if(!content||typeof content!=="object"||Array.isArray(content)||Object.keys(content).some(k=>!allowed.includes(k)&&k!=="messageContextInfo"))return false;
+        for(const kind of kinds){
+            const m=content[kind];
+            if(!m)continue;
+            if(m.viewOnce||m.contextInfo?.expiration||m.contextInfo?.ephemeralSettingTimestamp)return false;
+            const bytes=Number(m.fileLength);
+            if(!Number.isSafeInteger(bytes)||bytes<=0||bytes>10*1024*1024)return false;
+            if(kind!=="imageMessage"&&(!Number.isFinite(Number(m.seconds))||Number(m.seconds)<=0||Number(m.seconds)>30))return false;
+        }
+        return true;
+    };
+    if(!inspect(root))return false;
+    const infos=Object.values(root).map(m=>m?.contextInfo).filter(Boolean);
+    if(infos.some(i=>i.expiration||i.ephemeralSettingTimestamp))return false;
+    const quotes=infos.filter(i=>i.quotedMessage);
+    if(quotes.length>1)return false;
+    let quoted;
+    if(quotes.length){
+        const info=quotes[0];
+        if(!info.stanzaId||(info.remoteJid&&info.remoteJid!==ctx.chat)||!inspect(info.quotedMessage))return false;
+        quoted=info.quotedMessage;
+    }
+    // The legacy sticker implementation accepts current image/video and quoted image/video/audio.
+    return !!(root.imageMessage||root.videoMessage||quoted?.imageMessage||quoted?.videoMessage||quoted?.audioMessage);
+}
+
+function createRegistry({loader,runCommand}){
+    assert.equal(typeof loader?.get,"function");
+    assert.equal(typeof runCommand,"function");
+    function available(tool,ctx){
+        if(tool.developer&&!developerAllowed(ctx))return false;
+        if(tool.privateOnly && (ctx.isGroup || !/^[0-9]+@(s\.whatsapp\.net|lid)$/.test(ctx.chat)))return false;
+        if(tool.media && !hasStickerMedia(ctx))return false;
+        const command=loader.get(tool.command);
+        return command?.category===(tool.category||"member")&&typeof command.execute==="function";
+    }
+    return {
+        list(ctx){
+            if(ctx?.isOwner!==true)return [];
+            return TOOLS.filter(tool=>available(tool,ctx)).map(({name,description,schema})=>({name,description,parameters:structuredClone(schema)}));
+        },
+        async execute(ctx,request){
+            // Context must originate from the trusted message handler, never from model arguments.
+            if(ctx?.isOwner!==true)throw fail("forbidden");
+            if(typeof ctx.chat!=="string"||typeof ctx.sender!=="string"||!ctx.message?.key?.id||
+               (ctx.message.key.remoteJid!==undefined&&ctx.message.key.remoteJid!==ctx.chat)||ctx.message.key.fromMe!==false||typeof ctx.prefix!=="string"||!ctx.prefix||
+               !ctx.sock||ctx.isGroup!==ctx.chat.endsWith("@g.us"))throw fail("invalid_context");
+            if(!plain(request)||Object.keys(request).length!==2||!Object.hasOwn(request,"name")||!Object.hasOwn(request,"arguments"))throw fail("invalid_request");
+            const tool=TOOLS.find(t=>t.name===request.name);
+            if(!tool||!available(tool,ctx))throw fail("unknown_tool");
+            const args=validate(tool,request.arguments);
+            // Never merge model-supplied identity, destination or permissions into this context.
+            const commandCtx={...ctx,command:tool.command,args,aiToolCall:true,text:ctx.prefix+tool.command+(args.length?" "+args.join(" "):""),customReactionSent:false,customReactionEmoji:null};
+            const result=await runCommand(commandCtx);
+            return {tool:tool.name,status:["completed","handled_error"].includes(result?.status)?result.status:"unconfirmed"};
+        }
+    };
+}
+let singleton;
+function getRegistry(){
+    if(!singleton)singleton=createRegistry({loader:require("../core/loader"),runCommand:require("../core/commandRunner")});
+    return singleton;
+}
+module.exports={createRegistry,getRegistry,hasStickerMedia};

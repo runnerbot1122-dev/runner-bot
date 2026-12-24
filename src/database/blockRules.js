@@ -2,8 +2,9 @@ const fs = require('fs');
 const path = require('path');
 const { randomUUID } = require('crypto');
 
-const defaultStorageDirectory = path.join(__dirname, 'storage');
-const storageFile = process.env.BLOCK_RULES_FILE || path.join(defaultStorageDirectory, 'block-rules.json');
+const remoteStorage = Boolean(require('../core/settingsStoragePath').settingsMode());
+const defaultStorageDirectory = remoteStorage ? require('../core/settingsStoragePath').getSettingsStoragePath() : path.join(__dirname, 'storage');
+const storageFile = (!remoteStorage && process.env.BLOCK_RULES_FILE) || path.join(defaultStorageDirectory, 'block-rules.json');
 const storageDirectory = path.dirname(storageFile);
 
 function emptyState() {

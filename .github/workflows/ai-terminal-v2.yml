@@ -1,0 +1,206 @@
+name: AI Terminal V2
+on:
+  push:
+    branches: [feat/ai-terminal-v2, feat/baileys-v7-migration]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['24']
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Validate syntax
+        run: |
+          for file in src/utils/aiWorkspace.js src/utils/aiExecutionEngine.js src/utils/aiFileManager.js src/utils/aiDependencyManager.js tests/ai-workspace.test.js tests/ai-execution-engine.test.js tests/ai-file-manager.test.js tests/ai-dependency-manager.test.js scripts/ai-test-runner.js tests/ai-test-runner.test.js src/utils/aiPatchEngine.js tests/ai-patch-engine.test.js src/utils/aiDeveloperConsole.js scripts/ai-console-runner.js tests/ai-developer-console.test.js src/utils/aiConsoleResult.js tests/ai-console-result.test.js src/utils/aiWorkerProtocol.js tests/ai-worker-protocol.test.js tests/ai-python-runtime.test.js src/utils/aiShellConsole.js tests/ai-shell-console.test.js tests/ai-advanced-terminal.test.js scripts/ai-project-workspace.js tests/ai-project-workspace.test.js scripts/ai-project-test-runner.js tests/ai-project-test-runner.test.js src/utils/aiNpmOperations.js tests/ai-npm-operations.test.js scripts/ai-git-operations.js tests/ai-git-operations.test.js scripts/ai-project-terminal.js tests/ai-project-terminal.test.js src/utils/aiProjectTools.js tests/ai-project-tools.test.js src/utils/aiWhatsAppBridge.js tests/ai-whatsapp-bridge.test.js src/utils/aiOwnerChatAccess.js tests/ai-group-runtime.test.js src/utils/aiConsoleRouter.js tests/ai-console-router.test.js src/core/handler.js src/utils/aiWorkerClient.js scripts/ai-worker-server.js scripts/ai-worker-preflight.js tests/ai-worker-transport.test.js src/utils/aiDraftAgent.js tests/ai-draft-agent.test.js src/utils/aiProjectContext.js tests/ai-project-context.test.js src/utils/aiArchitectureReview.js tests/ai-architecture-review.test.js src/utils/aiBugDetection.js tests/ai-bug-detection.test.js tests/ai-draft-repair.test.js src/utils/aiCommandTest.js tests/ai-command-functional.test.js tests/ai-command-build.test.js src/utils/aiConsoleAuthorization.js tests/ai-developer-integration.test.js src/utils/aiPublicationPlanner.js tests/ai-publication-planner.test.js src/utils/aiBranchManager.js tests/ai-branch-manager.test.js src/utils/aiCommitWriter.js tests/ai-commit-writer.test.js src/utils/aiPullRequestWriter.js tests/ai-pull-request-writer.test.js src/utils/aiCIMonitor.js tests/ai-ci-monitor.test.js src/utils/aiPublicationRecovery.js tests/ai-publication-recovery.test.js src/utils/aiDiagnosticPlanner.js tests/ai-diagnostic-planner.test.js src/utils/aiToolSelection.js tests/ai-tool-selection.test.js src/utils/aiNaturalDiagnostics.js tests/ai-natural-diagnostics.test.js src/utils/aiDiagnosticInterpretation.js tests/ai-diagnostic-interpretation.test.js tests/ai-diagnostic-recovery.test.js src/utils/aiNaturalToolReaders.js tests/ai-orchestrator-integration.test.js src/utils/aiMessageCapabilities.js tests/ai-message-capabilities.test.js src/utils/aiAdvancedPolls.js tests/ai-advanced-polls.test.js src/utils/aiPollWireAdapter.js tests/ai-poll-wire-adapter.test.js tests/ai-poll-wire-matrix.test.js tests/ai-poll-plogme-schema.test.js tests/fixtures/ai-poll-codec-compatibility.js tests/fixtures/ai-poll-relay-fixture.js tests/fixtures/ai-poll-relay-loader.mjs tests/fixtures/ai-poll-relay-stub.mjs src/utils/aiPollCodecCandidate.js tests/ai-poll-codec-candidate.test.js src/utils/aiPollDevelopmentTransport.js src/utils/aiPollDevelopmentStore.js tests/ai-poll-development-store.test.js src/utils/aiPollAcceptanceRunner.js scripts/ai-poll-live-acceptance.js tests/ai-poll-acceptance-runner.test.js src/utils/aiPollCanary.js tests/ai-poll-canary.test.js src/core/connection.js; do
+            node --check "$file" || exit 1
+          done
+      - run: npm ci --no-audit --no-fund
+      - name: Prepare isolated test storage and media tools
+        run: |
+          mkdir -p src/database/storage src/sessions
+          for file in groups.json scheduledTasks.json users.json; do
+            test -e "src/database/storage/$file" || printf '{}\n' > "src/database/storage/$file"
+          done
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+      - run: npm test
+      - name: Compare native table schemas offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          curl --fail --silent --show-error --proto '=https' --max-time 45 --max-filesize 2097152 \
+            https://raw.githubusercontent.com/WhiskeySockets/Baileys/ad949a85666cad3447b530e651e501f447e75486/packages/proto/WAProto.proto --output "$work/official.proto"
+          AI_OFFICIAL_BAILEYS_SCHEMA="$work/official.proto" node --test tests/ai-rich-table-official-schema.test.js
+      - name: Validate actual project snapshot
+        env:
+          AI_PROJECT_SNAPSHOT_CI: '1'
+        run: node --test tests/ai-project-workspace.test.js
+      - name: Provision development container image
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Use the same official image tags and preserve the fixture's local names.
+          # Retry transient registry failures, then use the other official distribution endpoint.
+          provision() {
+            local image="$1" registry source attempt
+            for registry in public.ecr.aws/docker/library docker.io/library; do
+              source="$registry/$image"
+              for attempt in 1 2 3; do
+                if timeout 60s docker pull "$source"; then
+                  docker tag "$source" "$image"
+                  docker image inspect "$image" >/dev/null
+                  return 0
+                fi
+                if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 5))"; fi
+              done
+            done
+            echo "::error::Could not obtain official development image $image from either registry"
+            return 1
+          }
+          provision node:20-bookworm-slim
+          provision python:3.12-slim-bookworm
+      - name: Worker infrastructure preflight
+        env:
+          AI_DEV_CONTAINER_RUNNER: '1'
+        run: node scripts/ai-worker-preflight.js
+      - name: Exercise isolated functional test runner
+        env:
+          AI_DEV_CONTAINER_RUNNER: '1'
+        run: node --test --test-concurrency=1 tests/ai-test-runner.test.js tests/ai-developer-console.test.js tests/ai-python-runtime.test.js tests/ai-project-test-runner.test.js tests/ai-project-terminal.test.js tests/ai-worker-transport.test.js tests/ai-command-functional.test.js tests/ai-developer-integration.test.js
+  dependency-provisioning:
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/feat/ai-terminal-v2' || github.ref == 'refs/heads/feat/baileys-v7-migration')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build dependency-only context from exact commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          context="$(mktemp -d)"
+          trap 'rm -rf "$context"' EXIT
+          for file in package.json package-lock.json; do
+            git show "HEAD:$file" > "$context/$file"
+          done
+          git show HEAD:scripts/Dockerfile.ai-dependencies > "$context/Dockerfile"
+          (cd "$context" && sha256sum package.json package-lock.json) > "$RUNNER_TEMP/ai-deps-expected.txt"
+          docker build --tag "ai-project-deps:$GITHUB_SHA" "$context"
+      - name: Validate dependency image offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="ai-project-deps:$GITHUB_SHA"
+          args=(--rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges=true --pids-limit 64 --memory 512m --cpus 1 --tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m --env NPM_CONFIG_CACHE=/tmp/npm-cache)
+          docker run "${args[@]}" "$image" sha256sum package.json package-lock.json > "$RUNNER_TEMP/ai-deps-observed.txt"
+          cmp "$RUNNER_TEMP/ai-deps-expected.txt" "$RUNNER_TEMP/ai-deps-observed.txt"
+          docker run "${args[@]}" "$image" node --version
+          docker run "${args[@]}" "$image" npm ls --depth=0 --offline
+      - name: Remove development dependency image
+        if: always()
+        run: docker image rm "ai-project-deps:$GITHUB_SHA" || true
+
+  sdk-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Install pinned official SDK in temporary directory
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/railway-sdk-contract"
+          cd "$RUNNER_TEMP/railway-sdk-contract"
+          npm init -y
+          npm install --save-exact --ignore-scripts --no-audit --no-fund railway@3.20.3
+          npm ls railway --depth=0
+          node --input-type=module -e 'import { Sandbox } from "railway"; import assert from "node:assert/strict"; for (const method of ["create","connect","checkpoints"]) assert.equal(typeof Sandbox[method],"function",method); for (const method of ["exec","destroy","checkpoint"]) assert.equal(typeof Sandbox.prototype[method],"function",method); console.log("SDK_EXPORTS_OK")'
+      - name: Exercise worker contract on Node 24
+        run: node --test tests/ai-sandbox-worker.test.js tests/ai-railway-sandbox-factory.test.js tests/ai-sandbox-worker-config.test.js
+
+  production-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build exact production image
+        shell: bash
+        run: |
+          set -euo pipefail
+          context="$(mktemp -d)"
+          trap 'rm -rf "$context"' EXIT
+          git archive HEAD | tar -x -C "$context"
+          docker build --tag "runner-production-ci:$GITHUB_SHA" "$context"
+      - name: Verify runtime and dependencies without network or credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="runner-production-ci:$GITHUB_SHA"
+          args=(--rm --network none --cap-drop ALL --security-opt no-new-privileges=true --pids-limit 128 --memory 768m --cpus 2)
+          docker run "${args[@]}" "$image" node -e 'require("node:assert/strict").equal(Number(process.versions.node.split(".")[0]),24);require("canvas").createCanvas(2,2);require("sharp");console.log("NATIVE_DEPENDENCIES_OK")'
+          docker run "${args[@]}" "$image" node --input-type=module -e 'import { Sandbox } from "railway"; import assert from "node:assert/strict"; assert.equal(typeof Sandbox.create,"function"); await import("@whiskeysockets/baileys"); console.log("PRODUCTION_IMPORTS_OK")'
+          docker run "${args[@]}" "$image" node --test tests/ai-sandbox-worker.test.js tests/ai-railway-sandbox-factory.test.js tests/ai-sandbox-worker-config.test.js
+          docker run "${args[@]}" "$image" ffmpeg -version
+          docker run "${args[@]}" "$image" python3 --version
+          docker run "${args[@]}" "$image" yt-dlp --version
+      - name: Remove production test image
+        if: always()
+        run: docker image rm "runner-production-ci:$GITHUB_SHA" || true
+
+  plogme-independent-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - run: npm ci --no-audit --no-fund
+      - name: Independently decode poll wire using verified Plogme schema
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 50331648 \
+            https://registry.npmjs.org/plogme/-/plogme-2.2.21.tgz --output "$work/plogme.tgz"
+          python3 scripts/export-plogme-schema.py "$work/plogme.tgz" "$work/schema.proto"
+          # Legacy monkey-patch experiments remain on the 6.7.24 branch.
+          # Native v7 uses the same independently decoded 81 wire combinations.
+          if [ "$(node -p 'require("./node_modules/@whiskeysockets/baileys/package.json").version')" = "7.2.1" ]; then
+            AI_PLOGME_SCHEMA="$work/schema.proto" node --test --test-name-pattern='independent decoder using exact pinned Plogme schema recognizes all extension combinations' tests/ai-poll-plogme-schema.test.js
+          else
+            AI_PLOGME_SCHEMA="$work/schema.proto" node --test tests/ai-poll-plogme-schema.test.js
+          fi

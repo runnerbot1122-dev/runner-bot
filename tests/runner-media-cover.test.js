@@ -40,3 +40,36 @@ test("Baileys receives image header; failed upload leaves menu usable",async()=>
  assert.equal(await prepareCoverHeader({...opts,load:async()=>null}),undefined);
  assert.equal(await prepareCoverHeader({...opts,prepareMedia:async()=>({})}),undefined);
 });
+
+const {loadVideoCover}=require("../src/utils/runnerMediaCover");
+const videoLink="https://www.youtube.com/watch?v=abcdefghijk";
+test("original thumbnail uses only the selected video's ID and fixed image host",async()=>{
+ let calls=0;
+ const result=await loadVideoCover(videoLink,{fetchImpl:async(url,options)=>{
+   calls++;assert.equal(url,"https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg");
+   assert.equal(options.redirect,"error");assert.ok(options.signal);
+   return new Response(custom,{headers:{"content-type":"image/jpeg"}});
+ }});
+ assert.deepEqual(result,custom);assert.equal(calls,1);
+ for(const invalid of [undefined,"http://www.youtube.com/watch?v=abcdefghijk","https://example.org/watch?v=abcdefghijk",videoLink+"&extra=1"]){
+   assert.equal(await loadVideoCover(invalid,{fetchImpl:async()=>assert.fail("unexpected request")}),null);
+ }
+});
+test("thumbnail rejects oversized, malformed and non-image responses",async()=>{
+ for(const response of [
+   new Response(Buffer.alloc(MAX_COVER_BYTES+1),{headers:{"content-type":"image/jpeg"}}),
+   new Response("invalid",{headers:{"content-type":"image/jpeg"}}),
+   new Response(custom,{headers:{"content-type":"text/html"}}),
+   new Response(null,{status:404})
+ ]){
+   assert.equal(await loadVideoCover(videoLink,{fetchImpl:async()=>response}),null);
+ }
+ assert.equal(await loadVideoCover(videoLink,{fetchImpl:async()=>{throw Error("network");}}),null);
+});
+test("original thumbnail is passed to Baileys; unknown video has no header",async()=>{
+ const upload=()=>{},imageMessage={url:"fixture"};
+ const opts={upload,prepareMedia:async({image})=>{assert.deepEqual(image,custom);return {imageMessage};},createHeader:v=>v};
+ const header=await prepareCoverHeader({...opts,load:()=>loadVideoCover(videoLink,{fetchImpl:async()=>new Response(custom,{headers:{"content-type":"image/jpeg"}})})});
+ assert.equal(header.imageMessage,imageMessage);
+ assert.equal(await prepareCoverHeader({...opts,load:()=>loadVideoCover(undefined)}),undefined);
+});
