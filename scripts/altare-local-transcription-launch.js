@@ -43,7 +43,7 @@ function updateCandidate(){
  console.log('[UPDATE] Instalando snapshot da main; sessao preservada.');
  updateCommand('git',['fetch','--depth=1','https://github.com/runnerbot1122-dev/runner-bot.git',targetCommit]);
  if(updateCommand('git',['rev-parse','FETCH_HEAD'],true)!==targetCommit)throw Error('FETCH_MISMATCH');
- if(updateCommand('git',['diff','--name-only',oldCommit,targetCommit],true).split('\n').sort().join('\n')!==[...changedPaths].sort().join('\n'))throw Error('UNEXPECTED_CHANGED_FILES');
+ if(updateCommand('git',['diff','--name-only',current,targetCommit],true).split('\n').sort().join('\n')!==[...changedPaths].sort().join('\n'))throw Error('UNEXPECTED_CHANGED_FILES');
  if(updateCommand('git',['status','--porcelain','--',...changedPaths,'package.json','package-lock.json'],true))throw Error('LOCAL_CHANGES_PRESENT');
  updateCommand('git',['checkout','--detach',targetCommit]);
  try{
