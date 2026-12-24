@@ -333,5 +333,12 @@ function createFlow({
     return { search, choose };
 }
 
-const flow = createFlow();
+// O comando play usa a pesquisa do YouTube e o downloader local youtubeAudio.
+// A biblioteca do Runner Media Engine continua disponível para fluxos que
+// criarem explicitamente uma instância própria de createFlow().
+const flow = createFlow({
+    directYtdlpEnabled: true,
+    externalAudioEnabled: true,
+    authorizeExternal: () => true
+});
 module.exports = { createFlow, flow };
