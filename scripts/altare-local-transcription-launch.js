@@ -16,13 +16,16 @@ function readPrivate(name,allowed){
  if(Object.keys(cfg).some(k=>!allowed.includes(k)))throw Error('PRIVATE_CONFIG_UNKNOWN_KEY');
  return cfg;
 }
-const targetCommit='94b5494632d5147a1a316d9d731adb080c88827f';
-const playPaths=['src/commands/member/play.js','src/commands/member/play_opcao.js','src/utils/runnerMediaFlow.js'];
+const targetCommit='6790d1d5f48113e635990bf5b5a3c4374d039eb9';
+const playPaths=['src/commands/member/play.js','src/commands/member/play_opcao.js','src/utils/runnerMediaFlow.js','src/utils/youtubeAudio.js'];
 const launcherPaths=['scripts/altare-local-transcription-launch.js','scripts/altare-whisper-preflight-launch.js'];
 const audioPaths=['src/utils/aiLocalWhisper.js','src/utils/aiVoiceConversation.js','tests/ai-local-whisper.test.js'];
 const expectedChanges={
  'd848e200bb7d0798cce84e02070675c180e6005b':[...launcherPaths,...playPaths,...audioPaths],
- 'caf7e54e250bd284f8a25c9e0bd20f309f8a7997':[...launcherPaths,...playPaths]
+ 'caf7e54e250bd284f8a25c9e0bd20f309f8a7997':[...launcherPaths,...playPaths],
+ '94b5494632d5147a1a316d9d731adb080c88827f':['scripts/altare-local-transcription-launch.js','src/utils/youtubeAudio.js'],
+ '42bb7a95de1ebeaf1924e298ca4d17f40117d917':['scripts/altare-local-transcription-launch.js','src/utils/youtubeAudio.js'],
+ '6447b3a8b4c948f36e9bdb5e9023e6371844e781':['src/utils/youtubeAudio.js']
 };
 function updateCommand(cmd,args,capture=false){
  const env=Object.fromEntries(['PATH','HOME','USER','LANG','LC_ALL','TMPDIR'].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
@@ -37,7 +40,7 @@ function verifyRegistered(){
 }
 function updateCandidate(){
  const current=updateCommand('git',['rev-parse','HEAD'],true);
- if(current===targetCommit){console.log('[UPDATE] ALTARE_LOCAL_TRANSCRIPTION_UPDATE_OK');return;}
+ if(current===targetCommit){console.log('[UPDATE] ALTARE_LOCAL_TRANSCRIPTION_UPDATE_OK');console.log('[UPDATE] MAIN_SNAPSHOT_OK '+targetCommit);return;}
  const changedPaths=expectedChanges[current];
  if(!changedPaths)throw Error('CANDIDATE_MISMATCH');
  console.log('[UPDATE] Instalando snapshot da main; sessao preservada.');
