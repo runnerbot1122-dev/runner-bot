@@ -31,8 +31,23 @@ function authorizedExternal(link) {
     return Boolean(match && String(process.env.RUNNER_MEDIA_AUTHORIZED_VIDEO_IDS || "").split(/[\s,]+/).includes(match[1]));
 }
 
+async function searchDirectYoutube(query) {
+    const result = await require("yt-search")(query);
+    const first = result?.videos?.[0];
+    if (!first || !/^[A-Za-z0-9_-]{11}$/.test(first.videoId)) return null;
+    return {
+        title: String(first.title || "YouTube").slice(0, 250),
+        artist: String(first.author?.name || "").slice(0, 150),
+        link: "https://www.youtube.com/watch?v=" + first.videoId,
+        duration_ms: Number.isFinite(first.seconds) ? first.seconds * 1000 : null
+    };
+}
+
 function createFlow({
     clientFactory = createClient,
+    directYtdlpEnabled = process.env.RUNNER_MEDIA_DIRECT_YTDLP === "true",
+    searchDirect = searchDirectYoutube,
+    logger = console,
     onDemandEnabled = process.env.RUNNER_MEDIA_ON_DEMAND === "true",
     externalAudioEnabled = process.env.RUNNER_MEDIA_EXTERNAL_AUDIO_ENABLED === "true",
     authorizeExternal = authorizedExternal,
@@ -63,6 +78,12 @@ function createFlow({
 
     function reply(ctx, text) {
         return ctx.replyNYX(text, "bot");
+    }
+
+    function diagnostic(stage, error) {
+        const code = typeof error?.code === "string" && /^[A-Z0-9_]{1,60}$/.test(error.code) ? error.code : "UNKNOWN";
+        const status = Number.isInteger(error?.status) && error.status >= 100 && error.status <= 599 ? error.status : "-";
+        logger?.warn?.("[PLAY] stage=" + stage + " code=" + code + " status=" + status);
     }
 
     function message(error) {
@@ -109,8 +130,29 @@ function createFlow({
         }
 
         try {
+            let results = [];
+            if (directYtdlpEnabled) {
+                if (!externalAudioEnabled) {
+                    diagnostic("direct_config", {code:"EXTERNAL_AUDIO_DISABLED"});
+                    return reply(ctx, "❌ Download local por yt-dlp desativado na configuração.");
+                }
+                const first = await searchDirect(query);
+                if (!first || !/^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/.test(first.link)) {
+                    diagnostic("direct_search", {code:"NO_RESULT"});
+                    return reply(ctx, "Nenhum resultado encontrado no YouTube.");
+                }
+                if (!await authorizeExternal(first.link)) {
+                    diagnostic("direct_authorization", {code:"UNAPPROVED_VIDEO"});
+                    const caption = "🎵 Resultado de pesquisa no YouTube:\n" + first.title + "\n" + first.link + "\n\nEnvio disponível para conteúdo com autorização de download.";
+                    if (typeof renderPreview === "function") {
+                        try { if (await renderPreview(ctx, first, caption)) return; } catch {}
+                    }
+                    return reply(ctx, caption);
+                }
+                results = [{...first, externalLink:first.link, formats:["mp3"]}];
+            } else {
             const client = clientFactory();
-            let results = [], external = [], acquisitionUnavailable = false;
+            let external = [], acquisitionUnavailable = false;
             async function discover() {
                 try {
                     return typeof client.youtubeMetadata === "function" ? await client.youtubeMetadata(query) : [];
@@ -180,6 +222,7 @@ function createFlow({
                 );
             }
 
+            }
             const track = results[0];
             sweep();
             while (menus.size >= maxMenus) {
@@ -205,6 +248,7 @@ function createFlow({
                 throw error;
             }
         } catch (error) {
+            diagnostic("search", error);
             await reply(ctx, message(error));
         }
     }
@@ -233,7 +277,7 @@ function createFlow({
         menus.delete(token);
         active++;
         try {
-            if (menu.track.externalLink && (!externalAudioEnabled || onDemandEnabled || !(await authorizeExternal(menu.track.externalLink)))) {
+            if (menu.track.externalLink && (!externalAudioEnabled || (!directYtdlpEnabled && onDemandEnabled) || !(await authorizeExternal(menu.track.externalLink)))) {
                 return await reply(ctx, "❌ Mídia indisponível ou sem autorização atual.");
             }
             await reply(ctx, "⏳ Preparando a mídia...");
@@ -279,6 +323,7 @@ function createFlow({
 
             await send(ctx.sock, ctx.chat, payload, ctx.message);
         } catch (error) {
+            diagnostic("delivery", error);
             await reply(ctx, message(error));
         } finally {
             active--;
