@@ -44,8 +44,54 @@ jobs:
           console.log("OFFLINE_IMPORT_OK");
           console.log("No socket instantiated; no session migration, no live messages.");
           JS
+          cat > "$work/socket-probe.cjs" <<'JS'
+          "use strict";
+          const fs = require("node:fs/promises");
+          const os = require("node:os");
+          const path = require("node:path");
+          async function main() {
+            const sdk = await import("gitplog");
+            console.log("COMMONJS_DYNAMIC_IMPORT_OK");
+            const dir = await fs.mkdtemp(path.join(os.tmpdir(), "synthetic-auth-"));
+            let socket;
+            try {
+              const auth = await sdk.useMultiFileAuthState(dir);
+              if (!auth.state?.creds || auth.state.creds.registered !== false ||
+                  typeof auth.state.keys?.get !== "function" ||
+                  typeof auth.state.keys?.set !== "function" ||
+                  typeof auth.saveCreds !== "function") {
+                throw Error("FRESH_AUTH_CONTRACT_NOT_CONFIRMED");
+              }
+              await auth.saveCreds();
+              const reopened = await sdk.useMultiFileAuthState(dir);
+              if (reopened.state?.creds?.registered !== false) throw Error("FRESH_AUTH_ROUNDTRIP_FAILED");
+              console.log("SYNTHETIC_UNREGISTERED_AUTH_ROUNDTRIP_OK");
+              const factory = sdk.makeWASocket || sdk.default;
+              socket = factory({
+                auth: reopened.state,
+                printQRInTerminal: false,
+                markOnlineOnConnect: false,
+                connectTimeoutMs: 3000,
+                defaultQueryTimeoutMs: 3000
+              });
+              if (socket?.then) socket = await socket;
+              const methods = ["sendMessage","relayMessage","end","sendRichAIResponse","sendGitplogResponse","sendUnifiedTable","sendInteractiveTable","sendTable"];
+              for (const name of methods) console.log("SOCKET_METHOD", name, typeof socket?.[name] === "function");
+              console.log("SOCKET_EVENT_INTERFACE", typeof socket?.ev?.on === "function");
+              if (typeof socket?.sendMessage !== "function" || typeof socket?.relayMessage !== "function") throw Error("BASE_SOCKET_CONTRACT_NOT_CONFIRMED");
+              console.log("OFFLINE_SOCKET_CONTRACT_OBSERVED");
+            } finally {
+              if (typeof socket?.end === "function") socket.end();
+              await fs.rm(dir, {recursive:true, force:true});
+            }
+          }
+          main().then(()=>process.exit(0),e=>{
+            console.error("SOCKET_PROBE_FAILED", typeof e?.code === "string" && /^[A-Z0-9_]{1,80}$/.test(e.code) ? e.code : "REVIEW_REQUIRED");
+            process.exit(1);
+          });
+          JS
           chmod 0755 "$work"
-          chmod 0644 "$work/package.tgz" "$work/package.json" "$work/probe.mjs"
+          chmod 0644 "$work/package.tgz" "$work/package.json" "$work/probe.mjs" "$work/socket-probe.cjs"
           docker pull node:24-bookworm-slim
           image="$(docker image inspect --format '{{.Id}}' node:24-bookworm-slim)"
           echo "Node image id: $image"
@@ -66,4 +112,11 @@ jobs:
             --memory 512m --cpus 1 --user 1000:1000 --tmpfs /tmp:rw,noexec,nosuid,size=64m \
             -e HOME=/tmp -v "$work:/audit:ro" -w /audit "$image" \
             node /audit/probe.mjs
+          # Separate offline process, synthetic unregistered auth only. No pairing,
+          # no sending, no existing session, no access to WhatsApp or licensing servers.
+          timeout 45s docker run --rm --network none --read-only \
+            --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 \
+            --memory 512m --cpus 1 --user 1000:1000 --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+            -e HOME=/tmp -v "$work:/audit:ro" -w /audit "$image" \
+            node /audit/socket-probe.cjs
           echo "RUNTIME_PROBE_COMPLETE"
