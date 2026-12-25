@@ -1,0 +1,69 @@
+name: Gitplog isolated runtime probe
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/gitplog-runtime-probe.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline-import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify archive and prepare disposable environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/gitplog-runtime-probe"
+          mkdir -m 0700 "$work"
+          curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 67108864 \
+            https://registry.npmjs.org/gitplog/-/gitplog-1.1.1.tgz -o "$work/package.tgz"
+          python3 - "$work/package.tgz" <<'PY'
+          import base64, hashlib, pathlib, sys
+          expected = "LgJcyWAKMWGxaxGt7D6pouAbawNWp4N9aYuHrgCQ7ys8vPtbjiKz+/F8cb92UjLVu0PToRTJzv+v4SZa6V3W6Q=="
+          if base64.b64encode(hashlib.sha512(pathlib.Path(sys.argv[1]).read_bytes()).digest()).decode() != expected:
+              raise SystemExit("INTEGRITY_MISMATCH")
+          print("PACKAGE_INTEGRITY_OK")
+          PY
+          cat > "$work/package.json" <<'JSON'
+          {"name":"runner-sdk-probe","version":"0.0.0","private":true,"type":"module"}
+          JSON
+          cat > "$work/probe.mjs" <<'JS'
+          const m = await import("gitplog");
+          const names = ["default", "makeWASocket", "proto", "generateWAMessageFromContent", "useMultiFileAuthState", "DisconnectReason", "sendRichAIResponse", "sendGitplogResponse", "sendUnifiedTable", "sendInteractiveTable"];
+          const allowed = new Set(["undefined","function","object","string","number","boolean","bigint","symbol"]);
+          for (const name of names) {
+            const kind = typeof m[name];
+            console.log("EXPORT", name, allowed.has(kind) ? kind : "unknown");
+          }
+          if (typeof m.default !== "function" && typeof m.makeWASocket !== "function") {
+            console.error("SOCKET_FACTORY_NOT_IDENTIFIED");
+            process.exit(1);
+          }
+          console.log("OFFLINE_IMPORT_OK");
+          console.log("No socket instantiated; no session migration, no live messages.");
+          JS
+          chmod 0755 "$work"
+          chmod 0644 "$work/package.tgz" "$work/package.json" "$work/probe.mjs"
+          docker pull node:24-bookworm-slim
+          image="$(docker image inspect --format '{{.Id}}' node:24-bookworm-slim)"
+          echo "Node image id: $image"
+          # No repository checkout, host credentials, or lifecycle scripts.
+          # This disposable directory is the only host mount.
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges \
+            --pids-limit 256 --memory 1536m --cpus 2 \
+            --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache \
+            -v "$work:/audit" -w /audit "$image" \
+            npm install --ignore-scripts --no-audit --no-fund --save-exact ./package.tgz
+          # The root package's archive was pinned; npm resolved transitive dependencies
+          # for this disposable test only. They are not a production lockfile approval.
+          test -f "$work/package-lock.json"
+          sha256sum "$work/package-lock.json"
+          chmod -R a+rX "$work"
+          timeout 90s docker run --rm --network none --read-only \
+            --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 \
+            --memory 512m --cpus 1 --user 1000:1000 --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+            -e HOME=/tmp -v "$work:/audit:ro" -w /audit "$image" \
+            node /audit/probe.mjs
+          echo "RUNTIME_PROBE_COMPLETE"
