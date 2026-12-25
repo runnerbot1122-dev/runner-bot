@@ -1,6 +1,7 @@
 "use strict";
 // Original local graphics utilities. No external requests, no user-provided SVG,
 // no filesystem input, no new dependency. Canvas is loaded only at render time.
+const {getChannelContext,withChannel}=require("./responseChannelContext");
 const MAX_IMAGE=2*1024*1024;
 const MAX_ROWS=8;
 const fmt=n=>new Intl.NumberFormat("pt-BR",{maximumFractionDigits:2}).format(n);
@@ -81,12 +82,12 @@ const tools={
  chart:{parse:parseChart,render:renderChart,caption:rows=>"📊 *GRÁFICO*\n"+rows.map(r=>r.label+": "+fmt(r.value)).join("\n"),usage:p=>"Uso: "+p+"grafico Jan=10 | Fev=25 | Mar=18\nDe 2 a 8 valores não negativos."},
  palette:{parse:parsePalette,render:renderPalette,caption:colors=>"🎨 *PALETA*\n"+colors.map(hex=>hex+" — RGB "+rgb(hex).join(", ")).join("\n"),usage:p=>"Uso: "+p+"paleta #3498DB\nOu informe até 6 cores HEX, separadas por espaços."}
 };
-function createGraphicsExecutor({renderers={},log=()=>console.warn("[GRAPHICS] render_failed")}={}){
+function createGraphicsExecutor({renderers={},log=()=>console.warn("[GRAPHICS] render_failed"),channel=getChannelContext}={}){
  let busy=false;
  return async (kind,ctx)=>{
   const t=tools[kind];
   if(!t||typeof ctx?.sock?.sendMessage!=="function")throw Error("graphics_runtime");
-  const send=payload=>ctx.sock.sendMessage(ctx.chat,payload,{quoted:ctx.message});
+  const send=(payload,brand=false)=>ctx.sock.sendMessage(ctx.chat,brand?withChannel(payload,channel()):payload,{quoted:ctx.message});
   let data;
   try{data=t.parse((ctx.args||[]).join(" "));}
   catch{await send({text:t.usage(ctx.prefix||"7")});return {ok:false};}
@@ -98,9 +99,9 @@ function createGraphicsExecutor({renderers={},log=()=>console.warn("[GRAPHICS] r
    try{
     image=await (renderers[kind]||t.render)(data);
     if(!Buffer.isBuffer(image)||!image.length||image.length>MAX_IMAGE)throw Error("graphics_output_limit");
-   }catch{log();await send({text:caption});return {ok:true,format:"text"};}
+   }catch{log();await send({text:caption},true);return {ok:true,format:"text"};}
    // A send failure is not retried as text: delivery status may be uncertain.
-   await send({image,caption});return {ok:true,format:"image"};
+   await send({image,caption},true);return {ok:true,format:"image"};
   }finally{busy=false;}
  };
 }

@@ -14,16 +14,16 @@ test("palette normalizes HEX, generates shades, rejects arbitrary input",()=>{
 });
 test("valid graphics sends a single image and quoted message",async()=>{
  const sent=[];
- const run=createGraphicsExecutor({renderers:{chart:()=>Buffer.from("image")}});
+ const run=createGraphicsExecutor({channel:()=>null,renderers:{chart:()=>Buffer.from("image")}});
  const c=ctx(["Jan=10","|","Fev=20"],async(...a)=>sent.push(a));
  assert.deepEqual(await run("chart",c),{ok:true,format:"image"});
  assert.equal(sent.length,1);assert.match(sent[0][1].caption,/Fev: 20/);assert.equal(sent[0][2].quoted,c.message);
 });
 test("render failure falls back once; network failure does not duplicate",async()=>{
  let sends=0;
- const fail=createGraphicsExecutor({renderers:{palette:()=>{throw Error("render");}},log:()=>{}});
+ const fail=createGraphicsExecutor({channel:()=>null,renderers:{palette:()=>{throw Error("render");}},log:()=>{}});
  assert.deepEqual(await fail("palette",ctx(["#123456"],async(_chat,p)=>{sends++;assert.ok(p.text);assert.equal(p.image,undefined);})),{ok:true,format:"text"});
- const sendFail=createGraphicsExecutor({renderers:{palette:()=>Buffer.from("image")}});
+ const sendFail=createGraphicsExecutor({channel:()=>null,renderers:{palette:()=>Buffer.from("image")}});
  await assert.rejects(sendFail("palette",ctx(["#123456"],async()=>{sends++;throw Error("network");})),/network/);
  assert.equal(sends,2);
 });
@@ -36,8 +36,18 @@ test("renderers produce actual PNGs when canvas is available",t=>{
 });
 test("concurrent requests share one render slot",async()=>{
  let release;const gate=new Promise(r=>{release=r;});let calls=0;
- const run=createGraphicsExecutor({renderers:{chart:async()=>{calls++;await gate;return Buffer.from("image");},palette:()=>{calls++;return Buffer.from("image");}}});
+ const run=createGraphicsExecutor({channel:()=>null,renderers:{chart:async()=>{calls++;await gate;return Buffer.from("image");},palette:()=>{calls++;return Buffer.from("image");}}});
  const first=run("chart",ctx(["A=1|B=2"],async()=>{}));
  try{const second=await run("palette",ctx(["#123456"],async(_chat,p)=>assert.match(p.text,/Outra imagem/)));assert.equal(second.ok,false);assert.equal(calls,1);}
  finally{release();await first;}
+});
+
+const channelFixture={forwardingScore:1,isForwarded:true,forwardedNewsletterMessageInfo:{newsletterJid:"123456@newsletter",serverMessageId:42,newsletterName:"Canal de teste",contentType:"UPDATE"}};
+test("graphics uses configured channel for successful image and text fallback",async()=>{
+ const sent=[];
+ const run=createGraphicsExecutor({channel:()=>channelFixture,renderers:{chart:()=>Buffer.from("image"),palette:()=>{throw Error("render");}},log:()=>{}});
+ const c=ctx(["A=1|B=2"],async(...a)=>sent.push(a));
+ await run("chart",c);await run("palette",{...c,args:["#3498DB"]});
+ assert.equal(sent.length,2);
+ for(const a of sent){assert.deepEqual(a[1].contextInfo,channelFixture);assert.equal(a[2].quoted,c.message);}
 });
