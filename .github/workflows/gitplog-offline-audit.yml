@@ -49,5 +49,36 @@ jobs:
                   if item.isfile() and item.name.lower().startswith(("package/license", "package/licence", "package/copying")):
                       names.append(item.name)
               print("License file present:", bool(names))
+              # Inspect license and documented public interface only. No library code execution.
+              license_names = sorted(n for n in names if n.lower() in ("package/license", "package/license.md", "package/license.txt", "package/licence", "package/licence.md", "package/licence.txt", "package/copying"))
+              for name in license_names[:3]:
+                  item = tar.getmember(name)
+                  if item.size > 131072:
+                      print("License review: oversized; manual review required")
+                      continue
+                  raw = tar.extractfile(item).read()
+                  license_text = raw.decode("utf-8", errors="replace")
+                  lower = license_text.lower()
+                  kinds = [k for k, phrase in (("MIT-like", "permission is hereby granted, free of charge"), ("Apache-like", "apache license"), ("GPL-like", "gnu general public license"), ("CC-like", "creative commons")) if phrase in lower]
+                  print("License SHA256:", hashlib.sha256(raw).hexdigest())
+                  print("License markers:", json.dumps(kinds or ["custom_or_unknown"]))
+                  print("License requires manual review:", True)
+                  print("License restriction markers:", json.dumps([term for term in ("non-commercial", "personal use", "redistribution", "derivative", "written permission", "commercial use", "attribution") if term in lower]))
+              public_names = ("sendRichAIResponse", "sendGitplogResponse", "sendUnifiedTable", "sendInteractiveTable", "sendTable")
+              found = {name: False for name in public_names}
+              budget = 1048576
+              for item in tar.getmembers():
+                  name = item.name.lower()
+                  if not item.isfile() or not name.startswith("package/") or not (name.startswith("package/readme") or name.endswith(".d.ts")):
+                      continue
+                  if item.size > 262144 or item.size > budget:
+                      continue
+                  budget -= item.size
+                  data = tar.extractfile(item).read()
+                  for method in public_names:
+                      found[method] |= method.encode() in data
+              print("README or type declaration mentions:", json.dumps(found))
+              print("Declared entrypoint present:", isinstance(manifest.get("main"), str))
+              print("Runtime import and session compatibility: NOT_TESTED")
           print("STATIC_AUDIT_COMPLETE; license terms and runtime behavior still require review")
           PY
