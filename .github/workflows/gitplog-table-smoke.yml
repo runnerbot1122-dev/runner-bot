@@ -1,0 +1,53 @@
+name: Gitplog isolated table smoke package
+on:
+  push:
+    branches: [migration/gitplog]
+    paths: ['tools/gitplog-table-smoke/**', 'packages/runner-baileys/**', '.github/workflows/gitplog-table-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build minimal isolated package and pin npm lock
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/gitplog-table-smoke"
+          mkdir -m 0755 "$work"
+          cp tools/gitplog-table-smoke/{package.json,smoke.cjs,README.md} "$work/"
+          cp packages/runner-baileys/{index.js,gitplog-table.js} "$work/"
+          docker pull node:24-bookworm-slim
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges \
+            --pids-limit 256 --memory 2g --cpus 2 --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache \
+            -v "$work:/audit" -w /audit node:24-bookworm-slim \
+            npm install --ignore-scripts --no-audit --no-fund
+          python3 - "$work/package-lock.json" <<'PY'
+          import json, pathlib, sys
+          p=json.loads(pathlib.Path(sys.argv[1]).read_text())
+          e=p["packages"]["node_modules/gitplog"]
+          assert e["version"]=="1.1.1"
+          assert e["integrity"]=="sha512-LgJcyWAKMWGxaxGt7D6pouAbawNWp4N9aYuHrgCQ7ys8vPtbjiKz+/F8cb92UjLVu0PToRTJzv+v4SZa6V3W6Q=="
+          assert e["resolved"]=="https://registry.npmjs.org/gitplog/-/gitplog-1.1.1.tgz"
+          print("SMOKE_EXACT_LOCK_OK",len(p["packages"]))
+          PY
+          cp "$work/node_modules/gitplog/LICENSE" "$work/GITPLOG-LICENSE.txt"
+          timeout 60s docker run --rm --network none --read-only \
+            --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 1g \
+            --user 1000:1000 --tmpfs /tmp:rw,noexec,nosuid,size=64m -e HOME=/tmp \
+            -v "$work:/audit:ro" -w /audit node:24-bookworm-slim \
+            sh -c 'node --check smoke.cjs && node smoke.cjs --offline-check'
+          mkdir "$RUNNER_TEMP/gitplog-table-smoke-release"
+          cp "$work/"{package.json,package-lock.json,smoke.cjs,README.md,index.js,gitplog-table.js,GITPLOG-LICENSE.txt} "$RUNNER_TEMP/gitplog-table-smoke-release/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runner-gitplog-table-smoke
+          path: ${{ runner.temp }}/gitplog-table-smoke-release/
+          if-no-files-found: error
+          retention-days: 7

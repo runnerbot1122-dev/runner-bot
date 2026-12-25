@@ -1,0 +1,15 @@
+{
+  "name": "runner-gitplog-table-smoke",
+  "version": "0.1.0",
+  "private": true,
+  "type": "commonjs",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "check": "node smoke.cjs --offline-check"
+  },
+  "dependencies": {
+    "gitplog": "1.1.1"
+  }
+}
