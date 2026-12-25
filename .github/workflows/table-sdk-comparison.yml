@@ -1,0 +1,24 @@
+name: Alternative native table SDK inventory
+on:
+  push:
+    branches: [migration/gitplog]
+    paths: ['tools/table-sdk-comparison/**','.github/workflows/table-sdk-comparison.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify registry archives and inspect public declarations only
+        run: python3 tools/table-sdk-comparison/inspect.py "$RUNNER_TEMP/table-sdk-comparison"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: table-sdk-comparison
+          path: ${{ runner.temp }}/table-sdk-comparison/comparison.json
+          if-no-files-found: error
+          retention-days: 7
