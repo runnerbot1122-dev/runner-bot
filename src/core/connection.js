@@ -370,6 +370,11 @@ async function iniciarConexao(id, cicloVida = {}){
                 
                 if (type !== "notify") continue;
 
+                // Opt-in structural observation before handler normalization; no raw retention.
+                if(socketAindaAtual(sock, geracao, cicloVida)){
+                    try{require("../utils/aiRichObserver").observer.capture(sock,m);}catch{}
+                }
+
                 // Se passou pelo filtro e é notify, guarda no cache
                 mensagensProcessadas.add(m.key.id);
 

@@ -1,0 +1,21 @@
+name: Runner Rich observer
+on:
+  push:
+    branches: [main]
+    paths: ['src/utils/aiRichObserver.js', 'src/utils/aiRichShape.js', 'src/commands/owner/richteste.js', 'src/core/connection.js', 'tests/ai-rich-observer.test.js', '.github/workflows/runner-rich-observer.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --check src/core/connection.js && node --check src/commands/owner/richteste.js && node --check src/utils/aiRichObserver.js
+      - run: node --test --test-reporter=tap tests/ai-rich-observer.test.js tests/ai-rich-shape.test.js

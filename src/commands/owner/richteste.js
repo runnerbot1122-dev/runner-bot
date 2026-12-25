@@ -7,7 +7,14 @@ const {getChannelContext,withChannel}=require("../../utils/responseChannelContex
 module.exports={name:"richteste",description:"Diagnóstico e piloto de tabela nativa AIRich (dono)",async execute(ctx){
  const send=text=>ctx.sock.sendMessage(ctx.chat,withChannel({text},getChannelContext()),{quoted:ctx.message});
  const mode=ctx.args?.[0]||"codec";
- if(ctx.args?.length>1||!["codec","enviar","semcanal","v2codec","v2enviar","v2semcanal","inspecionar","classico3codec","classico3"].includes(mode)){await send("Uso: "+ctx.prefix+"richteste codec | enviar | semcanal | v2codec | v2enviar | v2semcanal | inspecionar | classico3codec | classico3");return {ok:false};}
+ if(ctx.args?.length>1||!["codec","enviar","semcanal","v2codec","v2enviar","v2semcanal","inspecionar","observar","investigar","parar","classico3codec","classico3"].includes(mode)){await send("Uso: "+ctx.prefix+"richteste codec | enviar | semcanal | v2codec | v2enviar | v2semcanal | inspecionar | observar | investigar | parar | classico3codec | classico3");return {ok:false};}
+ if(["observar","investigar","parar"].includes(mode)){
+  const {observer,formatComparison}=require("../../utils/aiRichObserver");
+  const result=mode==="observar"?observer.arm(ctx):mode==="parar"?observer.stop(ctx):observer.compare(ctx);
+  if(result.status==="forbidden")return {ok:false,code:"forbidden"};
+  await send(formatComparison(result).replace("com o comando investigar","com "+ctx.prefix+"richteste investigar"));
+  return {ok:["armed","compared","stopped"].includes(result.status),status:result.status};
+ }
  if(mode==="inspecionar"){
   if(!allowedOwnerChat(ctx)||ctx.isInternal||ctx.aiToolCall===true||!ctx.message?.key?.id)return {ok:false,code:"forbidden"};
   const result=inspectQuoted(ctx.message?.message);
