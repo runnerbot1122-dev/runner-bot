@@ -1,4 +1,4 @@
-name: Gitplog migration candidate — registry latest
+name: Gitplog migration candidate — explicit imports
 on:
   push:
     branches: [migration/gitplog]
@@ -89,12 +89,24 @@ jobs:
           print("CANDIDATE_LOCK_VERIFIED",c["version"])
           PY
           cp -a --reflink=auto "$AUDIT_WORK/base" "$AUDIT_WORK/candidate"
-          # Only the disposable candidate resolves the production SDK import to Gitplog.
-          # Preserve its manifest and identity; do not patch SDK guards or tests.
-          test -d "$AUDIT_WORK/candidate/node_modules/@whiskeysockets/baileys"
-          mv "$AUDIT_WORK/candidate/node_modules/@whiskeysockets/baileys" "$AUDIT_WORK/original-baileys"
-          ln -s /provider/node_modules/gitplog "$AUDIT_WORK/candidate/node_modules/@whiskeysockets/baileys"
-          echo "DISPOSABLE_IMPORT_SUBSTITUTION_READY"
+          # Preserve the actual SDK name and retain official identity verification.
+          docker run "${common[@]}" -v "$AUDIT_WORK/candidate:/audit" -w /audit "$AUDIT_IMAGE" \
+            npm install --ignore-scripts --no-audit --no-fund --save-exact gitplog@1.1.1
+          python3 - "$AUDIT_WORK" <<'PY'
+          import json,pathlib,sys
+          p=pathlib.Path(sys.argv[1]); c=json.loads((p/"provider/candidate.json").read_text())
+          lock=json.loads((p/"candidate/package-lock.json").read_text())
+          entry=lock["packages"]["node_modules/gitplog"]
+          assert entry["version"]=="1.1.1" and entry["integrity"]==c["integrity"]
+          base=json.loads((p/"base/package-lock.json").read_text())["packages"]
+          candidate=lock["packages"]
+          changed=sorted(k for k in base.keys() & candidate.keys() if base[k]!=candidate[k])
+          print("INTEGRATED_LOCK_VERIFIED",entry["version"])
+          print("EXISTING_LOCK_ENTRIES_CHANGED",len(changed))
+          (p/"integrated-lock-report.json").write_text(json.dumps({"changed_existing_entries":changed,"added_entries":sorted(candidate.keys()-base.keys()),"removed_entries":sorted(base.keys()-candidate.keys())},indent=2))
+          PY
+          python3 "$AUDIT_WORK/base/scripts/gitplog-migration-imports.py" "$AUDIT_WORK/candidate" "$AUDIT_WORK/import-migration.json"
+          echo "EXPLICIT_GITPLOG_IMPORTS_READY"
       - name: Run both existing suites with network disabled
         shell: bash
         run: |
@@ -119,7 +131,25 @@ jobs:
               s=(work/(mode+".tap")).read_text(errors="replace")
               s=re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]","",s).replace("\r\n","\n")
               summary={k:int(v) for k,v in re.findall(r"^# (tests|pass|fail|cancelled|skipped|todo) (\d+)\s*$",s,re.M)}
-              failures=sorted(set(re.findall(r"^not ok \d+ - ([^\r\n]+)",s,re.M)))
+              blocks=re.split(r"(?m)^(?=(?:not )?ok \d+ - )",s)
+              failures=[]
+              classifications={}
+              for block in blocks:
+                  match=re.match(r"^not ok \d+ - ([^\r\n]+)",block)
+                  if not match: continue
+                  name=match.group(1)
+                  failures.append(name)
+                  flags=[]
+                  for label,pattern in {
+                      "explicit_version_guard":r"codec_version_unverified|unsupported_sdk|unsupported_transport",
+                      "assertion":r"ERR_ASSERTION|AssertionError",
+                      "module_resolution":r"MODULE_NOT_FOUND|ERR_MODULE_NOT_FOUND|Cannot find module",
+                      "timeout":r"ETIMEDOUT|test timed out",
+                      "permission":r"EACCES|EPERM"
+                  }.items():
+                      if re.search(pattern,block,re.I): flags.append(label)
+                  classifications[name]=flags or ["unclassified"]
+              failures=sorted(set(failures))
               # Fixed diagnostic categories, without publishing raw output or secrets.
               categories={k:len(re.findall(p,s,re.I)) for k,p in {
                   "missing_module":r"MODULE_NOT_FOUND|ERR_MODULE_NOT_FOUND|Cannot find module",
@@ -134,13 +164,15 @@ jobs:
               }.items()}
               print("DIAGNOSTIC_CATEGORIES",mode,json.dumps(categories))
               print("TAP_HEADER_PRESENT",mode,bool(re.search(r"^TAP version",s,re.M)))
-              return {"exit":int((work/(mode+".exit")).read_text()),"summary":summary,"failures":failures,"diagnostics":categories}
+              return {"exit":int((work/(mode+".exit")).read_text()),"summary":summary,"failures":failures,"diagnostics":categories,"failure_classifications":classifications}
           baseline,candidate=read("base"),read("candidate")
           complete=all(x["summary"].get("tests",0)>0 for x in (baseline,candidate))
           new=sorted(set(candidate["failures"])-set(baseline["failures"])) if complete else None
           print("BASELINE_SUMMARY",json.dumps(baseline["summary"]))
           print("CANDIDATE_SUMMARY",json.dumps(candidate["summary"]))
           print("NEW_FAILURE_COUNT",len(new) if new is not None else "UNKNOWN")
+          for name in (new or [])[:100]:
+              print("NEW_FAILURE_CATEGORY",json.dumps({"name":name[:240],"categories":candidate["failure_classifications"].get(name,["unclassified"])}))
           for name in (new or [])[:50]:
               # Test names only, never raw stack traces or credentials.
               print("NEW_FAILURE",json.dumps(name[:240]))
@@ -160,5 +192,8 @@ jobs:
             ${{ runner.temp }}/runner-gitplog-candidate/provider/candidate.json
             ${{ runner.temp }}/runner-gitplog-candidate/provider/license-review.txt
             ${{ runner.temp }}/runner-gitplog-candidate/provider/package-lock.json
+            ${{ runner.temp }}/runner-gitplog-candidate/candidate/package-lock.json
+            ${{ runner.temp }}/runner-gitplog-candidate/import-migration.json
+            ${{ runner.temp }}/runner-gitplog-candidate/integrated-lock-report.json
           if-no-files-found: warn
           retention-days: 3

@@ -10,3 +10,9 @@ Migration acceptance:
 5. Validate native tables via documented public SDK methods under normal WhatsApp security behavior. No impersonation, replay or security-warning manipulation. The test fixture must contain nonprivate data.
 
 The Runner Rich observer was already merged to main; its CI run 51759955996 and vault run 51759956061 succeeded. This branch does not deploy it.
+
+## Exact candidate and explicit-import rehearsal
+
+Run 51841154736 resolved latest to gitplog 1.1.1 and verified archive/lock SHA-512. 698 tests each; baseline 673 pass, 3 fail, 22 skipped; candidate 623 pass, 53 fail, 22 skipped. Baseline failure names include development checkout and project terminal; root causes remain unverified. Artifact 17869243743 was inspected: Gitplog Source License v1.0 permits personal/noncommercial use with notices preserved; copies/forks/modified versions/derivatives carry visible attribution requirements. Renaming/rebranding/republication or circumventing attribution/integrity protections is prohibited without applicable permission. Keep package name and credit Gitplog; clarify rights for commercial use before proceeding.
+
+Next rehearsal installs exact Gitplog 1.1.1 by its real package name alongside the original SDK, verifies the integrated lockfile, and rewrites only literal application/test require imports in a disposable archive. Official codec identity guard is untouched. No production imports or dependency lock changed. Per-test diagnostic flags distinguish explicitly observed guard errors from assertions and unknown causes; they are not automatically waived. Retain migration inventory and lockfile diff for review. No live pairing, delivery, or rendering tested. Do not run migration script against a real installation.
