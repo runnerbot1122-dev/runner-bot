@@ -1,0 +1,21 @@
+name: Gitplog table adapter
+on:
+  push:
+    branches: [migration/gitplog]
+    paths: ['packages/runner-baileys/**', '.github/workflows/gitplog-table-adapter.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --check packages/runner-baileys/gitplog-table.js
+      - run: node --test --test-reporter=tap packages/runner-baileys/test/*.test.js
