@@ -119,4 +119,89 @@ jobs:
             --memory 512m --cpus 1 --user 1000:1000 --tmpfs /tmp:rw,noexec,nosuid,size=64m \
             -e HOME=/tmp -v "$work:/audit:ro" -w /audit "$image" \
             node /audit/socket-probe.cjs
+          # Baseline package matches Runner's production lockfile. No production credentials.
+          curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 67108864 \
+            https://registry.npmjs.org/@whiskeysockets/baileys/-/baileys-7.2.1.tgz -o "$work/baseline.tgz"
+          python3 - "$work/baseline.tgz" <<'PY'
+          import base64, hashlib, pathlib, sys
+          expected = "FUTJSG7gNx+bd4aXAyV5HMGpA3NQUzay2aQ2MiL1dTno6vQuclIs6cbmgvpZhnPoAhpnH3EMEUsXsQyBZIuo/w=="
+          if base64.b64encode(hashlib.sha512(pathlib.Path(sys.argv[1]).read_bytes()).digest()).decode() != expected:
+              raise SystemExit("BASELINE_INTEGRITY_MISMATCH")
+          print("BASELINE_INTEGRITY_OK")
+          PY
+          cat > "$work/cross-sdk-probe.cjs" <<'JS'
+          "use strict";
+          const fs = require("node:fs/promises");
+          const os = require("node:os");
+          const path = require("node:path");
+          const assert = require("node:assert/strict");
+          async function main() {
+            const baseline = await import("@whiskeysockets/baileys");
+            const candidate = await import("gitplog");
+            const functions = ["useMultiFileAuthState","fetchLatestWaWebVersion","downloadMediaMessage","normalizeMessageContent","initAuthCreds","generateWAMessageFromContent"];
+            const required = [...functions.map(k=>[k,typeof baseline[k]==="function",typeof candidate[k]==="function"]),
+              ["default socket factory",typeof baseline.default==="function"||typeof baseline.makeWASocket==="function",typeof candidate.default==="function"||typeof candidate.makeWASocket==="function"],
+              ["DisconnectReason",typeof baseline.DisconnectReason==="object",typeof candidate.DisconnectReason==="object"],
+              ["BufferJSON",typeof baseline.BufferJSON?.replacer==="function"&&typeof baseline.BufferJSON?.reviver==="function",typeof candidate.BufferJSON?.replacer==="function"&&typeof candidate.BufferJSON?.reviver==="function"],
+              ["AppStateSyncKeyData.fromObject",typeof baseline.proto?.Message?.AppStateSyncKeyData?.fromObject==="function",typeof candidate.proto?.Message?.AppStateSyncKeyData?.fromObject==="function"]];
+            for (const [name,a,b] of required) console.log("API_CONTRACT",name,"baseline="+a,"candidate="+b);
+            const missing = required.filter(([,a,b])=>a&&!b).map(([name])=>name);
+            console.log("MISSING_BASELINE_EXPORTS",JSON.stringify(missing));
+            const root = await fs.mkdtemp(path.join(os.tmpdir(),"synthetic-cross-sdk-"));
+            try {
+              for (const [label,writer,reader] of [["baseline-to-candidate",baseline,candidate],["candidate-to-baseline",candidate,baseline]]) {
+                const dir = path.join(root,label);
+                const auth = await writer.useMultiFileAuthState(dir);
+                assert.equal(auth.state.creds.registered,false);
+                await auth.saveCreds();
+                const reopened = await reader.useMultiFileAuthState(dir);
+                assert.equal(reopened.state.creds.registered,false);
+                assert.equal(typeof reopened.state.keys.get,"function");
+                assert.equal(typeof reopened.state.keys.set,"function");
+                assert.deepEqual(reopened.state.creds.registrationId,auth.state.creds.registrationId);
+                console.log("SYNTHETIC_AUTH_CROSS_READ_OK",label);
+              }
+              for (const [label,writer,reader] of [["baseline-to-candidate",baseline,candidate],["candidate-to-baseline",candidate,baseline]]) {
+                const bytes=writer.proto.Message.encode(writer.proto.Message.fromObject({conversation:"Runner offline compatibility fixture"})).finish();
+                assert.equal(reader.proto.Message.decode(bytes).conversation,"Runner offline compatibility fixture");
+                console.log("TEXT_CODEC_CROSS_READ_OK",label);
+              }
+              for (const [label,sdk] of [["baseline",baseline],["candidate",candidate]]) {
+                const dir=path.join(root,"socket-"+label);
+                const auth=await sdk.useMultiFileAuthState(dir);
+                assert.equal(auth.state.creds.registered,false);
+                const factory=typeof sdk.makeWASocket==="function"?sdk.makeWASocket:sdk.default;
+                let socket;
+                try {
+                  socket=await factory({auth:auth.state,printQRInTerminal:false,markOnlineOnConnect:false,connectTimeoutMs:3000,defaultQueryTimeoutMs:3000});
+                  for(const name of ["sendMessage","relayMessage","end","requestPairingCode","groupMetadata","groupParticipantsUpdate","updateMediaMessage"]) console.log("SOCKET_CONTRACT",label,name,typeof socket?.[name]==="function");
+                  console.log("EVENT_CONTRACT",label,typeof socket?.ev?.on==="function");
+                } finally {
+                  if(typeof socket?.end==="function")socket.end();
+                }
+              }
+            } finally {
+              await fs.rm(root,{recursive:true,force:true});
+            }
+            if(missing.length)throw Error("BASELINE_EXPORT_GAP");
+            console.log("CROSS_SDK_STATIC_AND_SYNTHETIC_PROBE_OK");
+            console.log("Registered sessions, live transport, and recipient rendering remain untested.");
+          }
+          main().then(()=>process.exit(0),e=>{
+            console.error("CROSS_SDK_PROBE_FAILED",typeof e?.code==="string"&&/^[A-Z0-9_]{1,80}$/.test(e.code)?e.code:"REVIEW_REQUIRED");
+            process.exit(1);
+          });
+          JS
+          chmod 0644 "$work/baseline.tgz" "$work/cross-sdk-probe.cjs"
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges \
+            --pids-limit 256 --memory 1536m --cpus 2 \
+            --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache \
+            -v "$work:/audit" -w /audit "$image" \
+            npm install --ignore-scripts --no-audit --no-fund --save-exact ./baseline.tgz
+          chmod -R a+rX "$work"
+          timeout 60s docker run --rm --network none --read-only \
+            --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 \
+            --memory 512m --cpus 1 --user 1000:1000 --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+            -e HOME=/tmp -v "$work:/audit:ro" -w /audit "$image" \
+            node /audit/cross-sdk-probe.cjs
           echo "RUNTIME_PROBE_COMPLETE"
