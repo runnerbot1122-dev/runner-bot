@@ -1,0 +1,53 @@
+name: Gitplog offline package audit
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/gitplog-offline-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Fetch and verify exact CODY lockfile package without installing
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 67108864 \
+            https://registry.npmjs.org/gitplog/-/gitplog-1.1.1.tgz -o "$work/package.tgz"
+          python3 - "$work/package.tgz" <<'PY'
+          import sys, tarfile, hashlib, base64, json, pathlib
+          p = pathlib.Path(sys.argv[1])
+          expected = "LgJcyWAKMWGxaxGt7D6pouAbawNWp4N9aYuHrgCQ7ys8vPtbjiKz+/F8cb92UjLVu0PToRTJzv+v4SZa6V3W6Q=="
+          digest = base64.b64encode(hashlib.sha512(p.read_bytes()).digest()).decode()
+          if digest != expected:
+              raise SystemExit("INTEGRITY_MISMATCH")
+          print("LOCKFILE_INTEGRITY_OK")
+          with tarfile.open(p, "r:gz") as tar:
+              member = tar.getmember("package/package.json")
+              if not member.isfile() or member.size > 262144:
+                  raise SystemExit("INVALID_MANIFEST")
+              manifest = json.load(tar.extractfile(member))
+              if (manifest.get("name"), manifest.get("version")) != ("gitplog", "1.1.1"):
+                  raise SystemExit("PACKAGE_ID_MISMATCH")
+              print("PACKAGE_ID_OK")
+              print("Manifest license:", json.dumps(manifest.get("license")))
+              print("Node engines:", json.dumps(manifest.get("engines", {}).get("node")))
+              print("Module type:", json.dumps(manifest.get("type")))
+              print("Has exports:", bool(manifest.get("exports")))
+              print("Lifecycle scripts present:", json.dumps([k for k in ("preinstall", "install", "postinstall", "prepare") if k in manifest.get("scripts", {})]))
+              print("Dependency count:", len(manifest.get("dependencies", {})))
+              # Bound member scanning; do not extract, import, or execute any file.
+              names = []
+              for i, item in enumerate(tar):
+                  if i >= 20000:
+                      raise SystemExit("ARCHIVE_MEMBER_LIMIT")
+                  if item.isfile() and item.name.lower().startswith(("package/license", "package/licence", "package/copying")):
+                      names.append(item.name)
+              print("License file present:", bool(names))
+          print("STATIC_AUDIT_COMPLETE; license terms and runtime behavior still require review")
+          PY
