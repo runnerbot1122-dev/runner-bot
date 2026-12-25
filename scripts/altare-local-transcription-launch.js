@@ -16,7 +16,7 @@ function readPrivate(name,allowed){
  if(Object.keys(cfg).some(k=>!allowed.includes(k)))throw Error('PRIVATE_CONFIG_UNKNOWN_KEY');
  return cfg;
 }
-const targetCommit='d5d27b068968e42a1532f03f154557816760f3a6';
+const targetCommit='b378b4c9f445ffbe06630deb0e14da9567e64277';
 const playPaths=['src/commands/member/play.js','src/commands/member/play_opcao.js','src/utils/runnerMediaFlow.js','src/utils/youtubeAudio.js'];
 const launcherPaths=['scripts/altare-local-transcription-launch.js','scripts/altare-whisper-preflight-launch.js'];
 const audioPaths=['src/utils/aiLocalWhisper.js','src/utils/aiVoiceConversation.js','tests/ai-local-whisper.test.js'];
@@ -283,6 +283,18 @@ const expectedChanges={
   ],
   "637252796893a5aee7d479eb2600db4310bbf51c": [
     "docs/ai-rich-native-pilot.md",
+    "scripts/altare-local-transcription-launch.js",
+    "src/commands/owner/richteste.js",
+    "src/utils/aiRichNativePilot.js",
+    "tests/ai-rich-native-pilot.test.js"
+  ],
+  "d5d27b068968e42a1532f03f154557816760f3a6": [
+    "scripts/altare-local-transcription-launch.js",
+    "src/commands/owner/richteste.js",
+    "src/utils/aiRichNativePilot.js",
+    "tests/ai-rich-native-pilot.test.js"
+  ],
+  "c57b898d77b4a1e07aec02936624444e3100ae2e": [
     "src/commands/owner/richteste.js",
     "src/utils/aiRichNativePilot.js",
     "tests/ai-rich-native-pilot.test.js"
