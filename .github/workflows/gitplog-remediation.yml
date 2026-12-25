@@ -1,0 +1,86 @@
+name: Gitplog dependency remediation rehearsal
+on:
+  push:
+    branches: [migration/gitplog]
+    paths: ['.github/workflows/gitplog-remediation.yml','tools/gitplog-security-audit/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        preview: ['4.0.4','6.0.1']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare isolated dependency-only candidate
+        shell: bash
+        env:
+          PREVIEW_VERSION: ${{ matrix.preview }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/gitplog-remediation"
+          mkdir -p "$work"
+          cp tools/gitplog-table-smoke/{package.json,smoke.cjs} "$work/"
+          cp tools/gitplog-security-audit/package-lock.json "$work/"
+          cp packages/runner-baileys/{index.js,gitplog-table.js} "$work/"
+          echo 'f73bf7c9d6b891d491b0cb89f38339612bfebd85ac255f5c120bf66081814571  '"$work/package-lock.json" | sha256sum -c -
+          python3 - "$work/package.json" "$PREVIEW_VERSION" <<'PY'
+          import json,pathlib,sys
+          p=pathlib.Path(sys.argv[1])
+          d=json.loads(p.read_text())
+          assert d["dependencies"]=={"gitplog":"1.1.1"}
+          assert sys.argv[2] in ("4.0.4","6.0.1")
+          d["overrides"]={"link-preview-js":sys.argv[2]}
+          p.write_text(json.dumps(d,indent=2)+"\n")
+          PY
+          docker pull node:24-bookworm-slim
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 \
+            --memory 2g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache \
+            -v "$work:/audit" -w /audit node:24-bookworm-slim sh -eu -c '
+              npm install --ignore-scripts --no-audit --no-fund
+              rc=0
+              npm audit --ignore-scripts --json > audit.json || rc=$?
+              printf "%s\n" "$rc" > audit-exit.txt
+            '
+          python3 - "$work" "$PREVIEW_VERSION" <<'PY'
+          import json,pathlib,sys
+          p=pathlib.Path(sys.argv[1])
+          lock=json.loads((p/"package-lock.json").read_text())["packages"]
+          sdk=lock["node_modules/gitplog"]
+          assert sdk["version"]=="1.1.1" and sdk["integrity"]=="sha512-LgJcyWAKMWGxaxGt7D6pouAbawNWp4N9aYuHrgCQ7ys8vPtbjiKz+/F8cb92UjLVu0PToRTJzv+v4SZa6V3W6Q=="
+          preview={k:v["version"] for k,v in lock.items() if k.endswith("/link-preview-js")}
+          assert preview and set(preview.values())=={sys.argv[2]},preview
+          a=json.loads((p/"audit.json").read_text())
+          assert not a.get("error") and "metadata" in a
+          print("REMEDIATION_VERSION",sys.argv[2])
+          print("REMEDIATION_AUDIT",json.dumps(a["metadata"]["vulnerabilities"]))
+          print("REMEDIATION_AFFECTED",json.dumps({k:v["severity"] for k,v in a.get("vulnerabilities",{}).items()}))
+          PY
+          echo "WORK=$work" >> "$GITHUB_ENV"
+      - name: Check SDK import and public API offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 60s docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 128 --memory 1g \
+            --user 1000:1000 --tmpfs /tmp:rw,noexec,nosuid,size=64m -e HOME=/tmp \
+            -v "$WORK:/audit:ro" -w /audit node:24-bookworm-slim \
+            sh -eu -c 'node smoke.cjs --offline-check; node -e "const s=require(\"gitplog\"); if(typeof s.generateWAMessageContent!==\"function\"||!s.proto?.Message) throw Error(\"SDK_API_MISSING\"); console.log(\"SDK_PUBLIC_IMPORT_OK\")"'
+      - name: Retain candidate results, not executable dependencies
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gitplog-preview-${{ matrix.preview }}
+          path: |
+            ${{ runner.temp }}/gitplog-remediation/package.json
+            ${{ runner.temp }}/gitplog-remediation/package-lock.json
+            ${{ runner.temp }}/gitplog-remediation/audit.json
+            ${{ runner.temp }}/gitplog-remediation/audit-exit.txt
+          if-no-files-found: warn
+          retention-days: 7
