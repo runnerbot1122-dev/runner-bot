@@ -176,6 +176,9 @@ function registrarErroListener(contexto, erro) {
 }
 
 async function iniciarConexao(id, cicloVida = {}){
+    const {validateRuntime,assertMayConnect}=require("../utils/gitplogRuntime");
+    const sdkRuntime=validateRuntime({factory:makeWASocket,sessionId:id});
+    assertMayConnect(sdkRuntime);
     if(pollCanarySession!==null&&pollCanarySession!==id){
         throw erroConfiguracaoPareamento("Modo experimental de enquete exige processo de sessão única; reinicie sem o modo para abrir outras sessões");
     }
@@ -214,7 +217,7 @@ async function iniciarConexao(id, cicloVida = {}){
             throw error;
         }
     }
-    const {state,saveCreds}=managed||await useMultiFileAuthState(`src/sessions/${id}`);
+    const {state,saveCreds}=managed||await useMultiFileAuthState(sdkRuntime.authPath);
     try {
 
     const groupMetadataCache = new Map();

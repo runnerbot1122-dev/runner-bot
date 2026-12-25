@@ -107,6 +107,14 @@ jobs:
           PY
           python3 "$AUDIT_WORK/base/scripts/gitplog-migration-imports.py" "$AUDIT_WORK/candidate" "$AUDIT_WORK/import-migration.json"
           echo "EXPLICIT_GITPLOG_IMPORTS_READY"
+      - name: Verify exact installed candidate and guarded offline runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 60s docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --pids-limit 128 --memory 1g --cpus 1 --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp -v "$AUDIT_WORK/candidate:/audit:ro" -w /audit "$AUDIT_IMAGE" \
+            node scripts/gitplog-offline-runtime-check.cjs
       - name: Run both existing suites with network disabled
         shell: bash
         run: |
