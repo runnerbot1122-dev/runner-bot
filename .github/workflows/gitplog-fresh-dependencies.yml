@@ -1,0 +1,74 @@
+name: Gitplog fresh dependency resolution
+on:
+  push:
+    branches: [migration/gitplog]
+    paths: ['.github/workflows/gitplog-fresh-dependencies.yml','tools/gitplog-table-contract/resolve-dependencies.cjs']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [fresh-parent-lock, latest-html-stack]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve disposable clean lock against registry metadata
+        env:
+          VARIANT: ${{ matrix.variant }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/gitplog-fresh"
+          mkdir -p "$work"
+          cp tools/gitplog-table-smoke/package.json "$work/"
+          cp tools/gitplog-security-audit/package-lock.json "$work/original-lock.json"
+          cp tools/gitplog-table-contract/{resolve-dependencies.cjs,coherent-check.cjs} "$work/"
+          docker pull node:24-bookworm-slim
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --pids-limit 128 --memory 2g -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache -e VARIANT="$VARIANT" -v "$work:/audit" -w /audit node:24-bookworm-slim sh -eu -c '
+            node resolve-dependencies.cjs
+            npm install --ignore-scripts --no-audit --no-fund
+            rc=0
+            npm audit --ignore-scripts --json > audit.json || rc=$?
+            printf "%s\n" "$rc" > audit-exit.txt
+          '
+          python3 - "$work" <<'PY'
+          import json,pathlib,sys
+          p=pathlib.Path(sys.argv[1])
+          original=json.loads((p/"original-lock.json").read_text())["packages"]
+          lock=json.loads((p/"package-lock.json").read_text())["packages"]
+          sdk=lock["node_modules/gitplog"]
+          assert sdk["version"]=="1.1.1" and sdk["integrity"]=="sha512-LgJcyWAKMWGxaxGt7D6pouAbawNWp4N9aYuHrgCQ7ys8vPtbjiKz+/F8cb92UjLVu0PToRTJzv+v4SZa6V3W6Q=="
+          for k,v in json.loads((p/"package.json").read_text())["overrides"].items():
+            got=[x["version"] for n,x in lock.items() if n.endswith("/"+k)]
+            assert got and set(got)=={v},(k,got)
+          audit=json.loads((p/"audit.json").read_text())
+          assert not audit.get("error") and "metadata" in audit
+          changes={k:{"old":original.get(k,{}).get("version"),"new":lock.get(k,{}).get("version")} for k in sorted(set(original)|set(lock)) if original.get(k,{}).get("version")!=lock.get(k,{}).get("version")}
+          (p/"lock-changes.json").write_text(json.dumps(changes,indent=2)+"\n")
+          print("FRESH_LOCK_CHANGED_PACKAGES",len(changes))
+          print("FRESH_AUDIT",json.dumps(audit["metadata"]["vulnerabilities"]))
+          print("FRESH_AFFECTED",json.dumps({k:v["severity"] for k,v in audit.get("vulnerabilities",{}).items()}))
+          PY
+      - name: Check actual SDK and HTML behavior without network or credentials
+        shell: bash
+        run: |
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --pids-limit 128 --memory 1g --tmpfs /tmp:rw,noexec,nosuid,size=64m -e HOME=/tmp -v "$RUNNER_TEMP/gitplog-fresh:/audit:ro" -w /audit node:24-bookworm-slim node coherent-check.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gitplog-fresh-${{ matrix.variant }}
+          path: |
+            ${{ runner.temp }}/gitplog-fresh/package.json
+            ${{ runner.temp }}/gitplog-fresh/package-lock.json
+            ${{ runner.temp }}/gitplog-fresh/registry-versions.json
+            ${{ runner.temp }}/gitplog-fresh/lock-changes.json
+            ${{ runner.temp }}/gitplog-fresh/audit.json
+            ${{ runner.temp }}/gitplog-fresh/audit-exit.txt
+          if-no-files-found: warn
+          retention-days: 7
