@@ -1,0 +1,44 @@
+name: Gitplog table public type conformance
+on:
+  push:
+    branches: [migration/gitplog]
+    paths: ['tools/gitplog-table-contract/typecheck.cjs','.github/workflows/gitplog-table-typecheck.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install exact SDK lock and independent compiler, without lifecycle scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/gitplog-typecheck"
+          mkdir -p "$work/compiler"
+          cp tools/gitplog-table-smoke/package.json "$work/"
+          cp tools/gitplog-security-audit/package-lock.json "$work/"
+          cp tools/gitplog-table-contract/typecheck.cjs "$work/"
+          docker pull node:24-bookworm-slim
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --pids-limit 128 --memory 2g -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache -v "$work:/audit" -w /audit node:24-bookworm-slim sh -eu -c '
+            npm ci --ignore-scripts --no-audit --no-fund
+            npm pack typescript@5.9.3 --ignore-scripts --pack-destination /audit/compiler >/dev/null
+            tar -xzf /audit/compiler/typescript-5.9.3.tgz -C /audit/compiler
+          '
+      - name: Compile synthetic table fixtures without loading SDK or network
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/gitplog-typecheck"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --pids-limit 128 --memory 2g -e HOME=/tmp -v "$work:/audit" -w /audit node:24-bookworm-slim node typecheck.cjs compiler/package/bin/tsc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gitplog-table-type-results
+          path: ${{ runner.temp }}/gitplog-typecheck/table-type-results.json
+          if-no-files-found: warn
+          retention-days: 7
