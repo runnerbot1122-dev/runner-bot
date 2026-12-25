@@ -1,0 +1,11 @@
+"use strict";
+const fs=require("node:fs");
+const crypto=require("node:crypto");
+const assert=require("node:assert/strict");
+const sdk=require("gitplog");
+assert.equal(typeof(sdk.default||sdk.makeWASocket),"function");
+assert.equal(typeof sdk.useMultiFileAuthState,"function");
+assert.equal(typeof sdk.generateWAMessageContent,"function");
+assert.ok(sdk.proto?.Message);
+fs.writeFileSync("build-check.json",JSON.stringify({offlineImport:true,lockSha256:crypto.createHash("sha256").update(fs.readFileSync("package-lock.json")).digest("hex")})+"\n");
+console.log("GITPLOG_BUILD_OFFLINE_OK");

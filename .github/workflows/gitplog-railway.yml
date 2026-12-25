@@ -1,0 +1,33 @@
+name: Gitplog Railway health-only rehearsal
+on:
+  push:
+    branches: [migration/gitplog]
+    paths: ['tools/gitplog-railway/**','.github/workflows/gitplog-railway.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test environment isolation
+        run: node --test tools/gitplog-railway/server.test.cjs
+      - name: Build health-only image
+        run: docker build -f tools/gitplog-railway/Dockerfile -t gitplog-health-only .
+      - name: Verify running service without network or SDK executable code
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm -d --name gitplog-health --network none --read-only --cap-drop ALL --security-opt no-new-privileges -e PORT=8080 gitplog-health-only
+          trap 'docker rm -f gitplog-health >/dev/null 2>&1 || true' EXIT
+          for i in $(seq 1 20); do
+            if docker exec gitplog-health node -e 'fetch("http://127.0.0.1:8080/ready").then(r=>r.json()).then(j=>{if(j.status!=="ready"||j.pairing!=="disabled"||j.whatsappConnection!==false||j.sdkVersion!=="1.1.1")process.exit(1);console.log(JSON.stringify(j))}).catch(()=>process.exit(1))'; then break; fi
+            if [ "$i" -eq 20 ]; then exit 1; fi
+            sleep 1
+          done
+          docker exec gitplog-health node -e 'const fs=require("node:fs");if(fs.existsSync("/app/node_modules/gitplog/lib"))process.exit(1);fetch("http://127.0.0.1:8080/pair",{method:"POST"}).then(r=>{if(r.status!==404)process.exit(1);console.log("PAIRING_ROUTE_ABSENT")})'
+          docker logs gitplog-health
