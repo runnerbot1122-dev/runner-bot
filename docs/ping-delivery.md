@@ -1,3 +1,0 @@
-# Ping — single-message update
-
-The existing ping command now uses one initial send and one edit of the returned own message key. Its elapsed value is the local monotonic time spent awaiting the initial send, not a recipient-delivery receipt or network RTT. It uses the same configured channel context for both calls; if unavailable, ordinary text remains valid. Failure or an unverified key stops the operation without speculative resend. No dependency, session, play or SDK change. Reference review: CODY's socket health and fake typing, SUKUNA's diagnostics and newsletter support, and X4R1S3's message retry manager motivate clear health reporting and avoiding uncertain duplicate submissions. Implementation is independent. Actual client display still requires a manual test.

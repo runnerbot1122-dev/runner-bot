@@ -1,0 +1,14 @@
+{
+  "name": "runner-baileys",
+  "version": "0.1.0-alpha.0",
+  "private": true,
+  "type": "commonjs",
+  "main": "index.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "description": "Experimental independent native table interface for Runner; no production dependency",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}
