@@ -34,7 +34,7 @@ function fallbackText(plan){
     if(plan.format==="quick"||plan.format==="list")return plan.text+"\n\n"+plan.options.map(o=>o.label+": "+o.answer).join("\n\n");
     return plan.text;
 }
-function createRichResponse({ask=messages=>require("./aiProviders").ask("gemini",messages),deliver=(ctx,plan)=>require("./aiRichMenu").richMenu.presentPlan(ctx,plan)}={}){
+function createRichResponse({continuity=require("./aiRichContinuity").richContinuity,ask=messages=>require("./aiProviders").ask("gemini",messages),deliver=(ctx,plan)=>require("./aiRichMenu").richMenu.presentPlan(ctx,plan)}={}){
     let active=0;
     return async ctx=>{
         if(ctx?.naturalOwnerVerified!==true||!allowedOwnerChat(ctx)||ctx.isCommand||ctx.isInternal||!recognizesRich(ctx.text))return false;
@@ -43,16 +43,20 @@ function createRichResponse({ask=messages=>require("./aiProviders").ask("gemini"
         if(typeof direct!=="string"||direct.trim()!==ctx.text.trim()||m.extendedTextMessage?.contextInfo?.quotedMessage)return false;
         if(active>=2){await ctx.sock.sendMessage(ctx.chat,{text:"Já existem respostas interativas em andamento. Tente novamente."},{quoted:ctx.message});return true;}
         active++;
+        let token;
         try{
+            token=continuity.begin(ctx);
             let plan;
             try{const result=await ask([{role:"system",content:SYSTEM},{role:"user",content:ctx.text.trim()}]);plan=parsePlan(result?.text);}catch{}
             if(!plan){
                 await ctx.sock.sendMessage(ctx.chat,{text:"Não consegui estruturar essa resposta agora. Você pode pedir uma explicação em texto ou tentar novamente."},{quoted:ctx.message});return true;
             }
             if(plan.format==="text"){await ctx.sock.sendMessage(ctx.chat,{text:plan.text},{quoted:ctx.message});return true;}
-            await deliver(ctx,plan);
+            const delivered=await deliver(ctx,plan);
+            if(delivered===false)await ctx.sock.sendMessage(ctx.chat,{text:fallbackText(plan)},{quoted:ctx.message});
+            if(delivered!==false)continuity.remember(ctx,plan,token);
             return true;
-        }finally{active--;}
+        }finally{continuity.end(token);active--;}
     };
 }
 module.exports={parsePlan,recognizesRich,fallbackText,createRichResponse,richResponse:createRichResponse()};

@@ -1,0 +1,24 @@
+name: Runner rich conversation continuity
+on:
+  push:
+    branches: [migration/gitplog]
+    paths: ['src/utils/aiRichContinuity.js','src/utils/aiRichResponse.js','src/utils/aiNaturalConversation.js','src/utils/aiConversation.js','tests/ai-rich-continuity.test.js','.github/workflows/runner-rich-continuity.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: |
+          node --check src/utils/aiNaturalConversation.js
+          node --check src/utils/aiConversation.js
+          node --test tests/ai-rich-continuity.test.js tests/ai-rich-response.test.js tests/ai-interactive-context.test.js tests/ai-multimodal-context.test.js

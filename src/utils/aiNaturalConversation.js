@@ -88,6 +88,7 @@ async function answerWithPresence(ctx,provider){
         // Explicit local help uses the existing native menu, without calling a model.
         const directText=ctx.message?.message?.conversation||ctx.message?.message?.extendedTextMessage?.text;
         if(typeof directText==="string"&&directText.trim()===ctx.text.trim()&&await require("./aiRichMenu").richMenu.open(ctx))return;
+        if(await require("./aiRichContinuity").richContinuity.reformat(ctx))return;
         // Contextual media follow-ups are data-only, never routed to developer tools.
         if(isFollowup(task,ctx.text)){
             const result=await answerFollowup(task,ctx.text);
