@@ -266,6 +266,7 @@ async function iniciarConexao(id, cicloVida = {}){
     }
 
     const gitplogPilotBinding=require("../utils/gitplogTablePilot").pilot.bind({socket:sock,factory:makeWASocket,sessionId:id,managed});
+    const gitplogPollBinding=sdkRuntime.provider==="gitplog"?require("../utils/gitplogPublicPoll").registry.bind({socket:sock,sdk:require("gitplog"),factory:makeWASocket,sessionId:id,provider:sdkRuntime.provider}):null;
     const pollCanaryBinding=pollCanary?.bind(sock);
     let nativePollBinding=null;
     if(process.env.BOT_DEV_POLL_NATIVE_BASELINE==="true" && process.env.BOT_DEV_POLL_ACCEPTANCE!=="true" && process.env.BOT_DEV_POLL_TEST_SESSION===id){
@@ -517,6 +518,7 @@ async function iniciarConexao(id, cicloVida = {}){
             }
             if(aceito){
                 gitplogPilotBinding?.open();
+                gitplogPollBinding?.open();
                 pollCanaryBinding?.open();
                 nativePollBinding?.open();
                 scheduler.registerSession(id, sock);
@@ -526,6 +528,7 @@ async function iniciarConexao(id, cicloVida = {}){
 
         if(connection === "close"){
             gitplogPilotBinding?.close();
+            gitplogPollBinding?.close();
             pollCanaryBinding?.close();
             nativePollBinding?.close();
             console.log("ERRO CONEXÃO:", lastDisconnect?.error);
