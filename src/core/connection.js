@@ -262,6 +262,7 @@ async function iniciarConexao(id, cicloVida = {}){
         return sock;
     }
 
+    const gitplogPilotBinding=require("../utils/gitplogTablePilot").pilot.bind({socket:sock,factory:makeWASocket,sessionId:id,managed});
     const pollCanaryBinding=pollCanary?.bind(sock);
     let nativePollBinding=null;
     if(process.env.BOT_DEV_POLL_NATIVE_BASELINE==="true" && process.env.BOT_DEV_POLL_ACCEPTANCE!=="true" && process.env.BOT_DEV_POLL_TEST_SESSION===id){
@@ -512,6 +513,7 @@ async function iniciarConexao(id, cicloVida = {}){
                 aceito = cicloVida.aoAbrir(sock, geracao) !== false;
             }
             if(aceito){
+                gitplogPilotBinding?.open();
                 pollCanaryBinding?.open();
                 nativePollBinding?.open();
                 scheduler.registerSession(id, sock);
@@ -520,6 +522,7 @@ async function iniciarConexao(id, cicloVida = {}){
         }
 
         if(connection === "close"){
+            gitplogPilotBinding?.close();
             pollCanaryBinding?.close();
             nativePollBinding?.close();
             console.log("ERRO CONEXÃO:", lastDisconnect?.error);

@@ -2,7 +2,7 @@ name: Gitplog table adapter
 on:
   push:
     branches: [migration/gitplog]
-    paths: ['packages/runner-baileys/**', '.github/workflows/gitplog-table-adapter.yml']
+    paths: ['packages/runner-baileys/**', 'src/utils/gitplogTablePilot.js', 'src/core/connection.js', 'src/commands/owner/richteste.js', 'tests/gitplog-table-pilot.test.js', '.github/workflows/gitplog-table-adapter.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,5 +17,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --check packages/runner-baileys/gitplog-table.js
-      - run: node --test --test-reporter=tap packages/runner-baileys/test/*.test.js
+      - run: node --check packages/runner-baileys/gitplog-table.js && node --check src/utils/gitplogTablePilot.js && node --check src/core/connection.js && node --check src/commands/owner/richteste.js
+      - run: node --test --test-reporter=tap packages/runner-baileys/test/*.test.js tests/gitplog-table-pilot.test.js
