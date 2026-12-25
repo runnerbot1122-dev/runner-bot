@@ -20,7 +20,9 @@ jobs:
           curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 67108864 \
             https://registry.npmjs.org/gitplog/-/gitplog-1.1.1.tgz -o "$work/package.tgz"
           python3 - "$work/package.tgz" <<'PY'
-          import sys, tarfile, hashlib, base64, json, pathlib
+          import sys, tarfile, hashlib, base64, json, pathlib, os, re
+          review_dir = pathlib.Path(os.environ["RUNNER_TEMP"]) / "gitplog-license-review"
+          review_dir.mkdir(mode=0o700, exist_ok=False)
           p = pathlib.Path(sys.argv[1])
           expected = "LgJcyWAKMWGxaxGt7D6pouAbawNWp4N9aYuHrgCQ7ys8vPtbjiKz+/F8cb92UjLVu0PToRTJzv+v4SZa6V3W6Q=="
           digest = base64.b64encode(hashlib.sha512(p.read_bytes()).digest()).decode()
@@ -63,9 +65,12 @@ jobs:
                   print("License SHA256:", hashlib.sha256(raw).hexdigest())
                   print("License markers:", json.dumps(kinds or ["custom_or_unknown"]))
                   print("License requires manual review:", True)
+                  # Preserve the package's own license notice for private/manual inspection, not public log output.
+                  (review_dir / ("license-" + str(license_names.index(name)) + ".txt")).write_bytes(raw)
                   print("License restriction markers:", json.dumps([term for term in ("non-commercial", "personal use", "redistribution", "derivative", "written permission", "commercial use", "attribution") if term in lower]))
               public_names = ("sendRichAIResponse", "sendGitplogResponse", "sendUnifiedTable", "sendInteractiveTable", "sendTable")
               found = {name: False for name in public_names}
+              locations = {name: {"readme": 0, "type_declaration": 0, "method_like_declaration": 0} for name in public_names}
               budget = 1048576
               for item in tar.getmembers():
                   name = item.name.lower()
@@ -76,9 +81,33 @@ jobs:
                   budget -= item.size
                   data = tar.extractfile(item).read()
                   for method in public_names:
-                      found[method] |= method.encode() in data
+                      token = method.encode()
+                      if token not in data:
+                          continue
+                      found[method] = True
+                      kind = "type_declaration" if name.endswith(".d.ts") else "readme"
+                      locations[method][kind] += 1
+                      if kind == "type_declaration" and re.search(rb"\b" + token + rb"\s*[?]?\s*(?:\(|:\s*\()", data):
+                          locations[method]["method_like_declaration"] += 1
               print("README or type declaration mentions:", json.dumps(found))
               print("Declared entrypoint present:", isinstance(manifest.get("main"), str))
               print("Runtime import and session compatibility: NOT_TESTED")
+              print("Public interface declaration evidence:", json.dumps(locations, sort_keys=True))
+              (review_dir / "interface-inventory.json").write_text(json.dumps({
+                  "package": manifest.get("name"),
+                  "version": manifest.get("version"),
+                  "main": manifest.get("main"),
+                  "types": manifest.get("types") or manifest.get("typings"),
+                  "methods": locations,
+                  "runtime": "not_tested",
+                  "license_review": "manual_required"
+              }, indent=2), encoding="utf-8")
           print("STATIC_AUDIT_COMPLETE; license terms and runtime behavior still require review")
           PY
+      - name: Retain bounded license review materials
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitplog-1.1.1-license-review
+          path: ${{ runner.temp }}/gitplog-license-review/
+          retention-days: 1
+          if-no-files-found: error
