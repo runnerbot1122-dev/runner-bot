@@ -1,0 +1,100 @@
+name: Gitplog Runner regression comparison
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/gitplog-runner-regression.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare disposable source and verified SDK package
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/runner-gitplog-regression"
+          mkdir -p "$work/base" "$work/provider"
+          # Export tracked source only; never mount checkout, .git, credentials or real sessions.
+          git archive HEAD | tar -x -C "$work/base"
+          rm -rf "$work/base/src/sessions" "$work/base/sessions" "$work/base/src/database/storage"
+          find "$work/base" -type f \( -name '.env' -o -name '.env.local' -o -name '.env.production' -o -name 'creds.json' -o -name '.altare-live.env' -o -name '.altare-preflight.env' \) -delete
+          mkdir -p "$work/base/src/database/storage" "$work/base/src/sessions"
+          for file in groups.json scheduledTasks.json users.json; do
+            printf '{}\n' > "$work/base/src/database/storage/$file"
+          done
+          curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 67108864 \
+            https://registry.npmjs.org/gitplog/-/gitplog-1.1.1.tgz -o "$work/provider/package.tgz"
+          python3 - "$work/provider/package.tgz" <<'PY'
+          import base64, hashlib, pathlib, sys
+          expected="LgJcyWAKMWGxaxGt7D6pouAbawNWp4N9aYuHrgCQ7ys8vPtbjiKz+/F8cb92UjLVu0PToRTJzv+v4SZa6V3W6Q=="
+          if base64.b64encode(hashlib.sha512(pathlib.Path(sys.argv[1]).read_bytes()).digest()).decode()!=expected:
+              raise SystemExit("INTEGRITY_MISMATCH")
+          print("GITPLOG_ARCHIVE_VERIFIED")
+          PY
+          printf '{"name":"isolated-gitplog-regression","private":true,"version":"0.0.0"}\n' > "$work/provider/package.json"
+          cat > "$work/Dockerfile.audit" <<'DOCKER'
+          FROM node:24-bookworm
+          RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg python3 && rm -rf /var/lib/apt/lists/*
+          DOCKER
+          docker build -f "$work/Dockerfile.audit" -t runner-regression-audit:local "$work/provider"
+          image="$(docker image inspect --format '{{.Id}}' runner-regression-audit:local)"
+          echo "AUDIT_IMAGE=$image" >> "$GITHUB_ENV"
+          echo "AUDIT_WORK=$work" >> "$GITHUB_ENV"
+      - name: Install disposable dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          common=(--rm --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 5g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache)
+          docker run "${common[@]}" -v "$AUDIT_WORK/base:/audit" -w /audit "$AUDIT_IMAGE" npm ci --no-audit --no-fund
+          docker run "${common[@]}" -v "$AUDIT_WORK/provider:/audit" -w /audit "$AUDIT_IMAGE" npm install --ignore-scripts --no-audit --no-fund --save-exact ./package.tgz
+          cp -a --reflink=auto "$AUDIT_WORK/base" "$AUDIT_WORK/candidate"
+          # Only the disposable candidate resolves the production SDK import to Gitplog.
+          # Preserve its manifest and identity; do not patch SDK guards or tests.
+          test -d "$AUDIT_WORK/candidate/node_modules/@whiskeysockets/baileys"
+          mv "$AUDIT_WORK/candidate/node_modules/@whiskeysockets/baileys" "$AUDIT_WORK/original-baileys"
+          ln -s /provider/node_modules/gitplog "$AUDIT_WORK/candidate/node_modules/@whiskeysockets/baileys"
+          echo "DISPOSABLE_IMPORT_SUBSTITUTION_READY"
+      - name: Run both existing suites with network disabled
+        shell: bash
+        run: |
+          set -euo pipefail
+          for mode in base candidate; do
+            set +e
+            timeout 300s docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+              --pids-limit 512 --memory 5g --cpus 2 --user "$(id -u):$(id -g)" \
+              -e HOME=/tmp -e CI=true -v "$AUDIT_WORK/$mode:/audit" -v "$AUDIT_WORK/provider:/provider:ro" \
+              -w /audit "$AUDIT_IMAGE" npm test > "$AUDIT_WORK/$mode.tap" 2>&1
+            code=$?
+            set -e
+            echo "$code" > "$AUDIT_WORK/$mode.exit"
+            echo "SUITE_EXIT $mode $code"
+            grep -E '^# (tests|suites|pass|fail|cancelled|skipped|todo) ' "$AUDIT_WORK/$mode.tap" | tail -12 || true
+          done
+          python3 - "$AUDIT_WORK" <<'PY'
+          import json, pathlib, re, sys
+          work=pathlib.Path(sys.argv[1])
+          def read(mode):
+              s=(work/(mode+".tap")).read_text(errors="replace")
+              summary={k:int(v) for k,v in re.findall(r"^# (tests|pass|fail|cancelled|skipped|todo) (\d+)$",s,re.M)}
+              failures=sorted(set(re.findall(r"^not ok \d+ - ([^\r\n]+)",s,re.M)))
+              return {"exit":int((work/(mode+".exit")).read_text()),"summary":summary,"failures":failures}
+          baseline,candidate=read("base"),read("candidate")
+          new=sorted(set(candidate["failures"])-set(baseline["failures"]))
+          print("BASELINE_SUMMARY",json.dumps(baseline["summary"]))
+          print("CANDIDATE_SUMMARY",json.dumps(candidate["summary"]))
+          print("NEW_FAILURE_COUNT",len(new))
+          for name in new[:50]:
+              # Test names only, never raw stack traces or credentials.
+              print("NEW_FAILURE",json.dumps(name[:240]))
+          report={"baseline":baseline,"candidate":candidate,"new_failures":new,"live_session_tested":False,"client_rendering_tested":False}
+          (work/"regression-summary.json").write_text(json.dumps(report,indent=2))
+          if baseline["exit"] or candidate["exit"] or not baseline["summary"].get("tests") or not candidate["summary"].get("tests"):
+              raise SystemExit("REGRESSION_REVIEW_REQUIRED")
+          print("OFFLINE_REGRESSION_SUITES_OK")
+          PY
