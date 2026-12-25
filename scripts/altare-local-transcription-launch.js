@@ -16,7 +16,7 @@ function readPrivate(name,allowed){
  if(Object.keys(cfg).some(k=>!allowed.includes(k)))throw Error('PRIVATE_CONFIG_UNKNOWN_KEY');
  return cfg;
 }
-const targetCommit='dd3366ea6d8f5472c8ce77efaa602e41627f5130';
+const targetCommit='5e3a30703285c1cddef886526a72709f851fac5b';
 const playPaths=['src/commands/member/play.js','src/commands/member/play_opcao.js','src/utils/runnerMediaFlow.js','src/utils/youtubeAudio.js'];
 const launcherPaths=['scripts/altare-local-transcription-launch.js','scripts/altare-whisper-preflight-launch.js'];
 const audioPaths=['src/utils/aiLocalWhisper.js','src/utils/aiVoiceConversation.js','tests/ai-local-whisper.test.js'];
@@ -35,6 +35,7 @@ const expectedChanges={
     "src/utils/aiVoiceConversation.js",
     "src/utils/localGraphics.js",
     "src/utils/progressiveTextPilot.js",
+    "src/utils/responseChannelContext.js",
     "src/utils/runnerMediaFlow.js",
     "src/utils/youtubeAudio.js",
     "tests/ai-local-whisper.test.js",
@@ -53,6 +54,7 @@ const expectedChanges={
     "src/commands/owner/streamteste.js",
     "src/utils/localGraphics.js",
     "src/utils/progressiveTextPilot.js",
+    "src/utils/responseChannelContext.js",
     "src/utils/runnerMediaFlow.js",
     "src/utils/youtubeAudio.js",
     "tests/local-graphics.test.js",
@@ -67,6 +69,7 @@ const expectedChanges={
     "src/commands/owner/streamteste.js",
     "src/utils/localGraphics.js",
     "src/utils/progressiveTextPilot.js",
+    "src/utils/responseChannelContext.js",
     "src/utils/youtubeAudio.js",
     "tests/local-graphics.test.js",
     "tests/progressive-text-pilot.test.js"
@@ -80,6 +83,7 @@ const expectedChanges={
     "src/commands/owner/streamteste.js",
     "src/utils/localGraphics.js",
     "src/utils/progressiveTextPilot.js",
+    "src/utils/responseChannelContext.js",
     "src/utils/youtubeAudio.js",
     "tests/local-graphics.test.js",
     "tests/progressive-text-pilot.test.js"
@@ -93,6 +97,7 @@ const expectedChanges={
     "src/commands/owner/streamteste.js",
     "src/utils/localGraphics.js",
     "src/utils/progressiveTextPilot.js",
+    "src/utils/responseChannelContext.js",
     "src/utils/youtubeAudio.js",
     "tests/local-graphics.test.js",
     "tests/progressive-text-pilot.test.js"
@@ -106,6 +111,7 @@ const expectedChanges={
     "src/commands/owner/streamteste.js",
     "src/utils/localGraphics.js",
     "src/utils/progressiveTextPilot.js",
+    "src/utils/responseChannelContext.js",
     "tests/local-graphics.test.js",
     "tests/progressive-text-pilot.test.js"
   ],
@@ -118,6 +124,7 @@ const expectedChanges={
     "src/commands/owner/streamteste.js",
     "src/utils/localGraphics.js",
     "src/utils/progressiveTextPilot.js",
+    "src/utils/responseChannelContext.js",
     "tests/local-graphics.test.js",
     "tests/progressive-text-pilot.test.js"
   ],
@@ -125,13 +132,35 @@ const expectedChanges={
     "docs/progressive-text-pilot.md",
     "scripts/altare-local-transcription-launch.js",
     "src/commands/owner/streamteste.js",
+    "src/utils/localGraphics.js",
     "src/utils/progressiveTextPilot.js",
+    "src/utils/responseChannelContext.js",
+    "tests/local-graphics.test.js",
     "tests/progressive-text-pilot.test.js"
   ],
   "6be113690c7056190b063c8b6c6add5b8210b2d6": [
     "docs/progressive-text-pilot.md",
+    "scripts/altare-local-transcription-launch.js",
     "src/commands/owner/streamteste.js",
+    "src/utils/localGraphics.js",
     "src/utils/progressiveTextPilot.js",
+    "src/utils/responseChannelContext.js",
+    "tests/local-graphics.test.js",
+    "tests/progressive-text-pilot.test.js"
+  ],
+  "dd3366ea6d8f5472c8ce77efaa602e41627f5130": [
+    "scripts/altare-local-transcription-launch.js",
+    "src/utils/localGraphics.js",
+    "src/utils/progressiveTextPilot.js",
+    "src/utils/responseChannelContext.js",
+    "tests/local-graphics.test.js",
+    "tests/progressive-text-pilot.test.js"
+  ],
+  "10d76df8b366e68060f3faaed481b8e59e108738": [
+    "src/utils/localGraphics.js",
+    "src/utils/progressiveTextPilot.js",
+    "src/utils/responseChannelContext.js",
+    "tests/local-graphics.test.js",
     "tests/progressive-text-pilot.test.js"
   ]
 };
@@ -160,7 +189,7 @@ function updateCandidate(){
  try{
    updateCommand(process.execPath,['--check','src/utils/aiLocalWhisper.js']);
    updateCommand(process.execPath,['--check','src/utils/aiVoiceConversation.js']);
-   for(const p of [...playPaths,'src/utils/localGraphics.js','src/commands/member/grafico.js','src/commands/member/paleta.js','src/utils/progressiveTextPilot.js','src/commands/owner/streamteste.js'])updateCommand(process.execPath,['--check',p]);
+   for(const p of [...playPaths,'src/utils/localGraphics.js','src/commands/member/grafico.js','src/commands/member/paleta.js','src/utils/progressiveTextPilot.js','src/utils/responseChannelContext.js','src/commands/owner/streamteste.js'])updateCommand(process.execPath,['--check',p]);
    updateCommand(process.execPath,['--test','tests/progressive-text-pilot.test.js','tests/local-graphics.test.js','tests/ai-local-whisper.test.js','tests/ai-vision.test.js','tests/ai-audio.test.js','tests/ai-voice-conversation.test.js','tests/ai-voice-tts.test.js','tests/runner-media.test.js','tests/altare-boot-options.test.js']);
  }catch(e){
    updateCommand('git',['checkout','--detach',current]);
