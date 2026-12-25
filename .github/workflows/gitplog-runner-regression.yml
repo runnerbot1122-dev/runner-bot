@@ -69,11 +69,12 @@ jobs:
             timeout 300s docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
               --pids-limit 512 --memory 5g --cpus 2 --user "$(id -u):$(id -g)" \
               -e HOME=/tmp -e CI=true -v "$AUDIT_WORK/$mode:/audit" -v "$AUDIT_WORK/provider:/provider:ro" \
-              -w /audit "$AUDIT_IMAGE" npm test > "$AUDIT_WORK/$mode.tap" 2>&1
+              -w /audit "$AUDIT_IMAGE" sh -c 'node --test --test-reporter=tap tests/*.test.js' > "$AUDIT_WORK/$mode.tap" 2>&1
             code=$?
             set -e
             echo "$code" > "$AUDIT_WORK/$mode.exit"
             echo "SUITE_EXIT $mode $code"
+            echo "SUITE_OUTPUT_BYTES $mode $(wc -c < "$AUDIT_WORK/$mode.tap")"
             grep -E '^# (tests|suites|pass|fail|cancelled|skipped|todo) ' "$AUDIT_WORK/$mode.tap" | tail -12 || true
           done
           python3 - "$AUDIT_WORK" <<'PY'
@@ -81,20 +82,44 @@ jobs:
           work=pathlib.Path(sys.argv[1])
           def read(mode):
               s=(work/(mode+".tap")).read_text(errors="replace")
-              summary={k:int(v) for k,v in re.findall(r"^# (tests|pass|fail|cancelled|skipped|todo) (\d+)$",s,re.M)}
+              s=re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]","",s).replace("\r\n","\n")
+              summary={k:int(v) for k,v in re.findall(r"^# (tests|pass|fail|cancelled|skipped|todo) (\d+)\s*$",s,re.M)}
               failures=sorted(set(re.findall(r"^not ok \d+ - ([^\r\n]+)",s,re.M)))
-              return {"exit":int((work/(mode+".exit")).read_text()),"summary":summary,"failures":failures}
+              # Fixed diagnostic categories, without publishing raw output or secrets.
+              categories={k:len(re.findall(p,s,re.I)) for k,p in {
+                  "missing_module":r"MODULE_NOT_FOUND|ERR_MODULE_NOT_FOUND|Cannot find module",
+                  "sdk_identity":r"codec_version_unverified|unsupported_sdk|unsupported_transport",
+                  "permission":r"EACCES|EPERM",
+                  "missing_file":r"ENOENT",
+                  "network":r"ENETUNREACH|EAI_AGAIN|ECONNREFUSED|ENOTFOUND",
+                  "timeout":r"ETIMEDOUT|test timed out",
+                  "assertion":r"ERR_ASSERTION|AssertionError",
+                  "syntax":r"SyntaxError",
+                  "docker_launch":r"docker: Error response from daemon"
+              }.items()}
+              print("DIAGNOSTIC_CATEGORIES",mode,json.dumps(categories))
+              print("TAP_HEADER_PRESENT",mode,bool(re.search(r"^TAP version",s,re.M)))
+              return {"exit":int((work/(mode+".exit")).read_text()),"summary":summary,"failures":failures,"diagnostics":categories}
           baseline,candidate=read("base"),read("candidate")
-          new=sorted(set(candidate["failures"])-set(baseline["failures"]))
+          complete=all(x["summary"].get("tests",0)>0 for x in (baseline,candidate))
+          new=sorted(set(candidate["failures"])-set(baseline["failures"])) if complete else None
           print("BASELINE_SUMMARY",json.dumps(baseline["summary"]))
           print("CANDIDATE_SUMMARY",json.dumps(candidate["summary"]))
-          print("NEW_FAILURE_COUNT",len(new))
-          for name in new[:50]:
+          print("NEW_FAILURE_COUNT",len(new) if new is not None else "UNKNOWN")
+          for name in (new or [])[:50]:
               # Test names only, never raw stack traces or credentials.
               print("NEW_FAILURE",json.dumps(name[:240]))
           report={"baseline":baseline,"candidate":candidate,"new_failures":new,"live_session_tested":False,"client_rendering_tested":False}
           (work/"regression-summary.json").write_text(json.dumps(report,indent=2))
-          if baseline["exit"] or candidate["exit"] or not baseline["summary"].get("tests") or not candidate["summary"].get("tests"):
+          if baseline["exit"] or candidate["exit"] or not complete:
               raise SystemExit("REGRESSION_REVIEW_REQUIRED")
           print("OFFLINE_REGRESSION_SUITES_OK")
           PY
+      - name: Retain sanitized regression summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: runner-gitplog-regression-summary
+          path: ${{ runner.temp }}/runner-gitplog-regression/regression-summary.json
+          if-no-files-found: warn
+          retention-days: 3
