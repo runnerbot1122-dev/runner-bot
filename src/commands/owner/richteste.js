@@ -2,11 +2,17 @@
 const {runRichPilot}=require("../../utils/aiRichNativePilot");
 const {runV2,matrix,fixture}=require("../../utils/aiRichEngineV2");
 const {allowedOwnerChat}=require("../../utils/aiOwnerChatAccess");
+const {inspectQuoted,formatShape}=require("../../utils/aiRichShape");
 const {getChannelContext,withChannel}=require("../../utils/responseChannelContext");
 module.exports={name:"richteste",description:"Diagnóstico e piloto de tabela nativa AIRich (dono)",async execute(ctx){
  const send=text=>ctx.sock.sendMessage(ctx.chat,withChannel({text},getChannelContext()),{quoted:ctx.message});
  const mode=ctx.args?.[0]||"codec";
- if(ctx.args?.length>1||!["codec","enviar","semcanal","v2codec","v2enviar","v2semcanal"].includes(mode)){await send("Uso: "+ctx.prefix+"richteste codec | enviar | semcanal | v2codec | v2enviar | v2semcanal");return {ok:false};}
+ if(ctx.args?.length>1||!["codec","enviar","semcanal","v2codec","v2enviar","v2semcanal","inspecionar"].includes(mode)){await send("Uso: "+ctx.prefix+"richteste codec | enviar | semcanal | v2codec | v2enviar | v2semcanal | inspecionar");return {ok:false};}
+ if(mode==="inspecionar"){
+  if(!allowedOwnerChat(ctx)||ctx.isInternal||ctx.aiToolCall===true||!ctx.message?.key?.id)return {ok:false,code:"forbidden"};
+  const result=inspectQuoted(ctx.message?.message);
+  await send(formatShape(result));return {ok:result.status==="rich",status:result.status};
+ }
  if(mode==="v2codec"){
   if(!allowedOwnerChat(ctx)||ctx.isInternal||ctx.aiToolCall===true||!ctx.message?.key?.id)return {ok:false,code:"forbidden"};
   const results=matrix(fixture(),{chat:ctx.chat,userJid:ctx.sock.user?.id,channel:getChannelContext()});
