@@ -1,0 +1,7 @@
+**
+!tools/
+!tools/gitplog-security-audit/
+!tools/gitplog-security-audit/package-lock.json
+!tools/gitplog-railway/
+!tools/gitplog-railway/server.cjs
+!tools/gitplog-railway/health-only.json

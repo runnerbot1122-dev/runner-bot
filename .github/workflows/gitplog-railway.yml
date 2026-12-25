@@ -17,7 +17,7 @@ jobs:
       - name: Test environment isolation
         run: node --test tools/gitplog-railway/server.test.cjs
       - name: Build health-only image
-        run: docker build -f tools/gitplog-railway/Dockerfile -t gitplog-health-only .
+        run: docker build -f tools/gitplog-railway/Dockerfile.offline -t gitplog-health-only .
       - name: Verify running service without network or SDK executable code
         shell: bash
         run: |
@@ -31,3 +31,17 @@ jobs:
           done
           docker exec gitplog-health node -e 'const fs=require("node:fs");if(fs.existsSync("/app/node_modules/gitplog/lib"))process.exit(1);fetch("http://127.0.0.1:8080/pair",{method:"POST"}).then(r=>{if(r.status!==404)process.exit(1);console.log("PAIRING_ROUTE_ABSENT")})'
           docker logs gitplog-health
+      - name: Build simplified Railway image
+        run: docker build -f tools/gitplog-railway/Dockerfile -t gitplog-railway-compat .
+      - name: Verify Railway compatibility image
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm -d --name gitplog-railway-compat --network none --read-only --cap-drop ALL --security-opt no-new-privileges -e PORT=8080 gitplog-railway-compat
+          trap 'docker rm -f gitplog-railway-compat >/dev/null 2>&1 || true' EXIT
+          for i in $(seq 1 15); do
+            if docker exec gitplog-railway-compat node -e 'fetch("http://127.0.0.1:8080/ready").then(r=>r.json()).then(j=>{if(j.status!=="ready"||j.mode!=="health-only"||j.sdkInstalled!==false||j.pairing!=="disabled"||j.whatsappConnection!==false||j.sdkVersion!=="1.1.1")process.exit(1);console.log("RAILWAY_COMPAT_READY",JSON.stringify(j))}).catch(()=>process.exit(1))'; then break; fi
+            if [ "$i" -eq 15 ]; then exit 1; fi
+            sleep 1
+          done
+          docker exec gitplog-railway-compat node -e 'const fs=require("node:fs");if(fs.existsSync("/app/node_modules/gitplog"))process.exit(1);fetch("http://127.0.0.1:8080/pair",{method:"POST"}).then(r=>{if(r.status!==404)process.exit(1);console.log("RAILWAY_COMPAT_NO_PAIRING")}).catch(()=>process.exit(1))'

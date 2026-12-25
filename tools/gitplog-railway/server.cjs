@@ -5,6 +5,7 @@ const fs=require("node:fs");
 const path=require("node:path");
 const crypto=require("node:crypto");
 const root=__dirname;
+const metadataOnly=fs.existsSync(path.join(root,"health-only.json"));
 const expected="1.1.1";
 const sha="sha512-LgJcyWAKMWGxaxGt7D6pouAbawNWp4N9aYuHrgCQ7ys8vPtbjiKz+/F8cb92UjLVu0PToRTJzv+v4SZa6V3W6Q==";
 function assertSafeEnvironment(env){
@@ -15,6 +16,11 @@ function assertSafeEnvironment(env){
 function verifyBuild(){
  const lock=JSON.parse(fs.readFileSync(path.join(root,"package-lock.json"),"utf8"));
  const sdk=lock.packages?.["node_modules/gitplog"];
+ if(metadataOnly){
+  const metadata=JSON.parse(fs.readFileSync(path.join(root,"health-only.json"),"utf8"));
+  if(sdk?.version!==expected||sdk.integrity!==sha||metadata.sdkRuntime!==false||fs.existsSync(path.join(root,"node_modules/gitplog")))throw Error("HEALTH_ONLY_BUILD_REFUSED");
+  return;
+ }
  const manifest=JSON.parse(fs.readFileSync(path.join(root,"node_modules/gitplog/package.json"),"utf8"));
  const receipt=JSON.parse(fs.readFileSync(path.join(root,"build-check.json"),"utf8"));
  const digest=crypto.createHash("sha256").update(fs.readFileSync(path.join(root,"package-lock.json"))).digest("hex");
@@ -25,7 +31,7 @@ function start(env=process.env){
  verifyBuild();
  const port=Number(env.PORT||8080);
  if(!Number.isInteger(port)||port<1||port>65535)throw Error("INVALID_PORT");
- const status=Object.freeze({status:"ready",service:"runner-gitplog-homologation",sdkVersion:expected,mode:"offline-build-check",pairing:"disabled",whatsappConnection:false,tableRendering:"unverified",credit:"Based on @gitplog/GO by Gitplog"});
+ const status=Object.freeze({status:"ready",service:"runner-gitplog-homologation",sdkVersion:expected,mode:metadataOnly?"health-only":"offline-build-check",sdkInstalled:!metadataOnly,pairing:"disabled",whatsappConnection:false,tableRendering:"unverified",credit:"Based on @gitplog/GO by Gitplog"});
  const server=http.createServer((req,res)=>{
   res.setHeader("Content-Type","application/json; charset=utf-8");
   res.setHeader("Cache-Control","no-store");

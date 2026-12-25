@@ -1,7 +1,5 @@
-# Runner Gitplog Railway homologation — health only
+# Gitplog Railway health-only homologation
 
-Separate service; not a bot. The Docker build installs the pinned SDK with scripts disabled and checks imports with network disabled. The final runtime image contains only its metadata/license, the build receipt and a small HTTP health server. There is no executable SDK, socket, QR, pairing route, auth storage, production config or database in the runtime image. This intentionally verifies packaging, not actual delivery or runtime SDK safety.
+The initial Railway deployment rejected the multi-stage Dockerfile; the detailed validator logs were unavailable. The Railway-compatible image uses a minimal single-stage Dockerfile, with no RUN, dependency installation, SDK executable, or authentication code. It verifies the pinned lock metadata and exposes GET /ready with mode health-only, sdkInstalled false, pairing disabled. It does not demonstrate SDK installation on Railway.
 
-Railway: create an independent project/service from the migration/gitplog branch, root directory /, Dockerfile path tools/gitplog-railway/Dockerfile (RAILWAY_DOCKERFILE_PATH), healthcheck /ready. Do not attach shared variables, existing volumes, Supabase, database, bot credentials or production services. No public domain is required for internal health checks. The service uses PORT or 8080. Do not enable live pairing on this service. A later reviewed live test requires separate explicit approval and a dedicated test account.
-
-The Gitplog package retains its original name and license. Based on @gitplog/GO by Gitplog. The outstanding security findings and rendering limitations remain unchanged.
+The original isolated SDK build remains in Dockerfile.offline and is tested in GitHub Actions, including the network-disabled import. No SDK execution with credentials is approved. The Railway image is intentionally not a WhatsApp bot. Keep the previous volume detached, do not connect production sessions, and do not enable pairing. Original SDK license and credits are retained in the offline build. Based on @gitplog/GO by Gitplog.
