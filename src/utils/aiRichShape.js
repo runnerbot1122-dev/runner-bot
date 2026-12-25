@@ -12,6 +12,7 @@ function inspectQuoted(message){
    const rich=node.richResponseMessage;
    report.status="rich";report.path.push("richResponseMessage");
    report.classic=Array.isArray(rich.submessages)?rich.submessages.length:0;
+   report.blockTypes=Array.isArray(rich.submessages)?rich.submessages.slice(0,20).map(x=>{const type=x?.messageType;const code=Number.isSafeInteger(type)&&type>=0&&type<=255?String(type):"?";return code+":"+(x?.tableMetadata?"tabela":typeof x?.messageText==="string"?"texto":"outro");}):[];
    report.tableBlocks=Array.isArray(rich.submessages)?rich.submessages.slice(0,50).filter(x=>x?.tableMetadata).length:0;
    report.unified=Boolean(rich.unifiedResponse?.data);
    report.channel=Boolean(rich.contextInfo?.forwardedNewsletterMessageInfo);
@@ -40,6 +41,6 @@ function inspectQuoted(message){
 }
 function formatShape(r){
  if(r.status==="no_quote")return "Responda diretamente à tabela que deseja inspecionar.";
- return ["Runner Rich — inspeção somente leitura","Estado: "+r.status,"Estrutura: "+r.path.join(" > "),"Contexto externo: "+(r.rootContext?"sim":"não"),...(r.status==="rich"?["Submensagens: "+r.classic,"Blocos de tabela: "+r.tableBlocks,"Unified: "+(r.unified?"sim":"não"),"Canal: "+(r.channel?"sim":"não"),...(r.sections===undefined?[]:["Seções: "+r.sections,"Primitivas: "+r.primitives.join(", "),"Tipo raiz reconhecido: "+r.rootType,"Seções tipadas: "+r.sectionTypes]),...(r.unifiedParse?["JSON: indisponível"]:[])]:[]),"Sem conteúdo das células, dados pessoais ou retransmissão. A citação pode omitir campos do original."].join("\n");
+ return ["Runner Rich — inspeção somente leitura","Estado: "+r.status,"Estrutura: "+r.path.join(" > "),"Contexto externo: "+(r.rootContext?"sim":"não"),...(r.status==="rich"?["Submensagens: "+r.classic,"Ordem dos blocos: "+r.blockTypes.join(" > "),"Blocos de tabela: "+r.tableBlocks,"Unified: "+(r.unified?"sim":"não"),"Canal: "+(r.channel?"sim":"não"),...(r.sections===undefined?[]:["Seções: "+r.sections,"Primitivas: "+r.primitives.join(", "),"Tipo raiz reconhecido: "+r.rootType,"Seções tipadas: "+r.sectionTypes]),...(r.unifiedParse?["JSON: indisponível"]:[])]:[]),"Sem conteúdo das células, dados pessoais ou retransmissão. A citação pode omitir campos do original."].join("\n");
 }
 module.exports={inspectQuoted,formatShape};
