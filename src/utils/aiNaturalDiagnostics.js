@@ -1,5 +1,6 @@
 "use strict";
 const {allowed}=require("./aiDeveloperInspector");
+const {missionReceipts,statusRequest}=require("./aiMissionReceipts");
 const {snapshot}=require("./aiHostingStatus");
 const {interpretResources}=require("./aiDiagnosticInterpretation");
 const {catalogFor,validateSelection,validateGoal}=require("./aiToolSelection");
@@ -21,10 +22,14 @@ function hostingGoal(text,botName){
     if(/\b(?:uptime|status|tempo ligado|tempo de atividade)\b/.test(t))ids.push("hosting_status");
     return ids.length?ids:null;
 }
-function createNaturalDiagnostics({registry,readHosting=snapshot,readTool=createDiagnosticReaders(),selectTools,botName=()=>""}={}){
+function createNaturalDiagnostics({registry,readHosting=snapshot,readTool=createDiagnosticReaders(),selectTools,receipts=missionReceipts,botName=()=>""}={}){
     let active=0;
     const busy=new Set();
     return async function naturalDiagnostics(ctx){
+        if(statusRequest(ctx?.text)){
+            const text=receipts.report(ctx);
+            return text===null?{text:"O histórico de diagnóstico fica disponível no privado do dono.",provider:"local",diagnostic:true}:{text,provider:"local",diagnostic:true};
+        }
         const name=botName();
         const ids=[...new Set([...(hostingGoal(ctx?.text,name)||[]),...(diagnosticGoal(ctx?.text,name)||[])])];
         const explicitPlan=typeof ctx?.text==="string"&&/^(?:diagnóstico|diagnostico|diagnosticar)\s+(?:completo|do bot|geral|integrado)(?:[.!?])?$/iu.test(ctx.text.trim());
@@ -35,6 +40,7 @@ function createNaturalDiagnostics({registry,readHosting=snapshot,readTool=create
         const key=JSON.stringify([ctx.sessionId,ctx.chat,ctx.sender]);
         if(active>=2||busy.has(key))return reply("Já existe uma consulta de diagnóstico em andamento.");
         busy.add(key);active++;
+        let mission;
         try{
             let steps;
             const catalog=catalogFor(registry.list(ctx));
@@ -42,10 +48,11 @@ function createNaturalDiagnostics({registry,readHosting=snapshot,readTool=create
                 const selection=explicitPlan&&!ids.length?(typeof selectTools==="function"?await selectTools({goal:validateGoal(ctx.text),catalog:structuredClone(catalog)}):{steps:["hosting_status","hosting_resources","github_ci","update"]}):{steps:ids};
                 steps=validateSelection(selection,catalog);
             }catch{return reply("Não consegui confirmar as ferramentas de diagnóstico disponíveis ou o pedido excede quatro consultas. Nenhuma consulta realizada.");}
+            mission=receipts.begin(ctx,steps);
             const hostingOnly=steps.every(s=>s.name==="query_hosting");
             const lines=[hostingOnly?"Consultei o processo do bot:":"Consultei os dados solicitados:"];
             let completed=0,findings=0;
-            for(const s of steps){
+            for(const [index,s] of steps.entries()){
                 try{
                     if(!allowed(ctx)||ctx.sender!==ctx.chat||ctx.naturalOwnerVerified!==true||!registry.list(ctx).some(d=>d.name===s.name))throw Error("unavailable");
                     if(s.name!=="query_hosting"){
@@ -53,6 +60,7 @@ function createNaturalDiagnostics({registry,readHosting=snapshot,readTool=create
                         if(!Array.isArray(result?.lines)||!result.lines.length||result.lines.length>12||result.lines.some(l=>typeof l!=="string"||l.length>600))throw Error("invalid_result");
                         lines.push("",s.label+":",...result.lines);
                         if(result.finding===true)findings++;
+                        receipts.mark(mission,index,result.finding===true?"finding":"checked");
                         completed++;
                         continue;
                     }
@@ -71,7 +79,9 @@ function createNaturalDiagnostics({registry,readHosting=snapshot,readTool=create
                     if(recovered)lines.push("consulta recuperada após falha temporária.");
                     if(view==="resources")lines.push(...interpretResources(result.evidence));
                     completed++;
+                    receipts.mark(mission,index,"checked");
                 }catch{
+                    receipts.mark(mission,index,"unconfirmed");
                     lines.push("",s.label+": não consegui confirmar esta consulta.");
                     // Hosting views are independent; missing evidence is not a reason to skip other requested reads.
                     continue;
@@ -81,7 +91,7 @@ function createNaturalDiagnostics({registry,readHosting=snapshot,readTool=create
             else if(completed!==steps.length)lines[0]=hostingOnly?"Consegui consultar parte dos dados do processo:":"Consegui consultar parte dos dados solicitados:";
             if(findings)lines.push("Encontrei "+findings+" verificação(ões) de sintaxe com falha; nenhuma correção aplicada.");
             return reply(lines.join("\n"));
-        }finally{busy.delete(key);active--;}
+        }finally{receipts.finish(mission);busy.delete(key);active--;}
     };
 }
 module.exports={hostingGoal,createNaturalDiagnostics};
