@@ -1,11 +1,18 @@
 "use strict";
 const {runRichPilot}=require("../../utils/aiRichNativePilot");
+const {runV2,matrix,fixture}=require("../../utils/aiRichEngineV2");
+const {allowedOwnerChat}=require("../../utils/aiOwnerChatAccess");
 const {getChannelContext,withChannel}=require("../../utils/responseChannelContext");
 module.exports={name:"richteste",description:"Diagnóstico e piloto de tabela nativa AIRich (dono)",async execute(ctx){
  const send=text=>ctx.sock.sendMessage(ctx.chat,withChannel({text},getChannelContext()),{quoted:ctx.message});
  const mode=ctx.args?.[0]||"codec";
- if(ctx.args?.length>1||!["codec","enviar","semcanal"].includes(mode)){await send("Uso: "+ctx.prefix+"richteste codec | enviar | semcanal");return {ok:false};}
- const result=await runRichPilot(ctx,mode);
+ if(ctx.args?.length>1||!["codec","enviar","semcanal","v2codec","v2enviar","v2semcanal"].includes(mode)){await send("Uso: "+ctx.prefix+"richteste codec | enviar | semcanal | v2codec | v2enviar | v2semcanal");return {ok:false};}
+ if(mode==="v2codec"){
+  if(!allowedOwnerChat(ctx)||ctx.isInternal||ctx.aiToolCall===true||!ctx.message?.key?.id)return {ok:false,code:"forbidden"};
+  const results=matrix(fixture(),{chat:ctx.chat,userJid:ctx.sock.user?.id,channel:getChannelContext()});
+  await send("Runner Rich V2 — diagnóstico local\n"+results.map(r=>r.variant+": "+r.status+(r.bytes?" ("+r.bytes+" bytes)":"")).join("\n")+"\nRenderização: não verificada");return {ok:results.every(r=>r.status==="encoded"),results};
+ }
+ const result=mode.startsWith("v2")?await runV2(ctx,mode.slice(2)):await runRichPilot(ctx,mode);
  if(result.status==="submitted_unverified")return result;
  if(result.code==="submission_uncertain")return result;
  if(result.status==="encoded"){await send("AIRich — diagnóstico local\nCodec: aprovado\nSerialização: "+result.bytes+" bytes\nContexto do canal: "+(result.channel?"preservado":"não configurado")+"\nRenderização no WhatsApp: ainda não testada");return result;}
