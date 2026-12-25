@@ -1,0 +1,3 @@
+# Progressive presentation of chatbot answers
+
+This release reuses the existing provider response and does not add provider requests, change model eligibility, or claim token streaming. With BOT_AI_PROGRESSIVE_TEXT=true, normal completed text for verified owners can be shown in one quoted message followed by up to two edits, 1.5 seconds apart. Short answers, links, formatted/code answers and concurrent replies use one ordinary send. Tools, rich responses, media and diagnostics remain on existing paths. Configured newsletter context is reused. Uncertain send failures stop rather than duplicate a message. Full provider-token streaming requires a separately supported and eligible backend.

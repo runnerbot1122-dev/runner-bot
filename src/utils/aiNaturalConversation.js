@@ -100,8 +100,11 @@ async function answerWithPresence(ctx,provider){
         if(await require("./aiRichResponse").richResponse(ctx))return;
         const result=await askConversation({...ctx,provider,text:String(ctx.text).trim().slice(0,4000),fallback:["openrouter","nvidia"],agentContext:ctx});
         if(result.toolDelivered)return;
-        // Natural messages retain ordinary typography and quote the actual user.
-        await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
+        // Only the already generated ordinary text enters progressive delivery. Tools and rich payloads remain untouched.
+        if(process.env.BOT_AI_PROGRESSIVE_TEXT==="true"&&!result.diagnostic){
+            const delivery=await require("./aiProgressiveDelivery").deliver(ctx,result.text);
+            if(!delivery.ok)return;
+        }else await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
         if(result.contextSafe===true&&result.provider==="gemini"&&!result.diagnostic&&!result.toolDelivered)multimodal.complete(task,"text",ctx.text,result.text);
     }catch(error){
         console.error("[IA:chatbot]",error.code||"internal_error");
