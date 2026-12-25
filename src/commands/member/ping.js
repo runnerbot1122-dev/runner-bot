@@ -1,24 +1,7 @@
-const fonteNYX = require("../../utils/fonteNYX");
-
-module.exports = {
-    name: "ping",
-    description: "Teste de resposta",
-
-    execute: async (ctx) => {
-        const inicio = Date.now();
-
-        await ctx.reply("🏓 Calculando...");
-
-        const tempo = Date.now() - inicio;
-
-        await ctx.replyNYX(
-`╭━━━〔 🏓 ${fonteNYX("PONG!")} 〕━━━╮
-┃
-┃  ◈ ${fonteNYX("STATUS")} » ${fonteNYX("ONLINE")}
-┃  ◈ ${fonteNYX("PING")}   » ${tempo} ms
-┃
-╰━━━━━━〔 ${fonteNYX("DEV EZ")} 〕━━━━━━╯`,
-            "bot"
-        );
-    }
+"use strict";
+const {runPing}=require("../../utils/pingDelivery");
+module.exports={
+ name:"ping",
+ description:"Mede o tempo de submissão de uma resposta do bot",
+ execute:async ctx=>{await runPing(ctx);}
 };

@@ -1,0 +1,23 @@
+name: Runner ping delivery
+on:
+  push:
+    branches: [main]
+    paths: ['src/commands/member/ping.js', 'src/utils/pingDelivery.js', 'src/utils/responseChannelContext.js', 'tests/ping-delivery.test.js', '.github/workflows/runner-ping-delivery.yml']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --check src/commands/member/ping.js && node --check src/utils/pingDelivery.js
+      - run: node --test --test-reporter=tap tests/ping-delivery.test.js tests/progressive-text-pilot.test.js
