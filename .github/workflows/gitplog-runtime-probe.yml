@@ -11,12 +11,56 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Verify archive and prepare disposable environment
         shell: bash
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/gitplog-runtime-probe"
           mkdir -m 0700 "$work"
+          # Inspect Runner source on the host; only the export-name inventory enters Docker.
+          # No source execution or repository credentials are given to either SDK.
+          python3 - "$work/runner-imports.json" <<'PY'
+          import json, pathlib, re, sys
+          root=pathlib.Path("src")
+          require=r"""require\s*\(\s*['"]@whiskeysockets/baileys['"]\s*\)"""
+          identifier=r"[A-Za-z_$][A-Za-z0-9_$]*"
+          direct=re.compile(r"\b(?:const|let|var)\s*\{([^{}]{1,12000})\}\s*=\s*"+require, re.S)
+          namespace=re.compile(r"\b(?:const|let|var)\s*("+identifier+r")\s*=\s*"+require)
+          member=re.compile(require+r"\s*\.\s*("+identifier+r")")
+          names=set()
+          files=0
+          references=0
+          for file in root.rglob("*.js"):
+              if any(part in ("sessions","node_modules","vendor") for part in file.parts) or file.is_symlink():
+                  continue
+              if file.stat().st_size > 2*1024*1024:
+                  continue
+              source=file.read_text(encoding="utf-8",errors="replace")
+              count=len(re.findall(require,source))
+              if not count:
+                  continue
+              files+=1
+              references+=count
+              for block in direct.findall(source):
+                  block=re.sub(r"/\*[\s\S]*?\*/|//[^\n]*","",block)
+                  for entry in block.split(","):
+                      match=re.match(r"\s*("+identifier+r")\s*(?:[:=]|$)",entry.strip())
+                      if match:
+                          names.add(match.group(1))
+              names.update(member.findall(source))
+              for alias in namespace.findall(source):
+                  names.update(re.findall(r"\b"+re.escape(alias)+r"\s*\.\s*("+identifier+r")",source))
+          if not names or not files:
+              raise SystemExit("RUNNER_IMPORT_INVENTORY_EMPTY")
+          pathlib.Path(sys.argv[1]).write_text(json.dumps({"files":files,"require_references":references,"exports":sorted(names)},indent=2))
+          print("RUNNER_IMPORT_FILES",files)
+          print("RUNNER_REQUIRE_REFERENCES",references)
+          print("RUNNER_EXPORT_NAMES",len(names))
+          PY
+          chmod 0644 "$work/runner-imports.json"
           curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 67108864 \
             https://registry.npmjs.org/gitplog/-/gitplog-1.1.1.tgz -o "$work/package.tgz"
           python3 - "$work/package.tgz" <<'PY'
@@ -204,4 +248,52 @@ jobs:
             --memory 512m --cpus 1 --user 1000:1000 --tmpfs /tmp:rw,noexec,nosuid,size=64m \
             -e HOME=/tmp -v "$work:/audit:ro" -w /audit "$image" \
             node /audit/cross-sdk-probe.cjs
+          cat > "$work/runner-import-contract.cjs" <<'JS'
+          "use strict";
+          const fs=require("node:fs");
+          const assert=require("node:assert/strict");
+          async function main(){
+            const baseline=await import("@whiskeysockets/baileys");
+            const candidate=await import("gitplog");
+            const inventory=JSON.parse(fs.readFileSync("/audit/runner-imports.json","utf8"));
+            const missing=[],mismatched=[],unresolved=[];
+            let matched=0;
+            for(const name of inventory.exports){
+              const a=typeof baseline[name],b=typeof candidate[name];
+              if(a==="undefined"){unresolved.push(name);continue;}
+              if(b==="undefined")missing.push(name);
+              else if(a!==b)mismatched.push(name);
+              else matched++;
+              console.log("RUNNER_EXPORT",name,"baseline="+a,"candidate="+b);
+            }
+            console.log("RUNNER_EXPORT_SUMMARY",JSON.stringify({files:inventory.files,references:inventory.require_references,matched,missing,mismatched,unresolved}));
+            const fixtures=[
+              ["plain",{conversation:"Runner offline fixture"}],
+              ["extended",{extendedTextMessage:{text:"Runner offline fixture"}}],
+              ["image_caption",{imageMessage:{caption:"Runner offline fixture",mimetype:"image/jpeg"}}],
+              ["document_caption",{documentMessage:{caption:"Runner offline fixture",mimetype:"application/pdf",fileName:"fixture.pdf"}}],
+              ["reaction",{reactionMessage:{key:{remoteJid:"10000000000@s.whatsapp.net",id:"fixture",fromMe:false},text:"👍"}}]
+            ];
+            for(const [name,input] of fixtures){
+              for(const [label,writer,reader] of [["baseline-to-candidate",baseline,candidate],["candidate-to-baseline",candidate,baseline]]){
+                const a=writer.proto.Message,b=reader.proto.Message;
+                const bytes=a.encode(a.fromObject(input)).finish();
+                const round=b.decode(bytes);
+                const back=a.decode(b.encode(round).finish());
+                assert.deepEqual(a.toObject(back),a.toObject(a.decode(bytes)));
+                console.log("STANDARD_CODEC_OK",name,label);
+              }
+            }
+            if(missing.length||mismatched.length)throw Error("RUNNER_EXPORT_GAP");
+            console.log("RUNNER_IMPORT_CONTRACT_OK");
+            console.log("Static inventory is not exhaustive; dynamic calls and registered sessions remain untested.");
+          }
+          main().catch(e=>{console.error("RUNNER_IMPORT_CONTRACT_FAILED",e?.message==="RUNNER_EXPORT_GAP"?"EXPORT_GAP":"REVIEW_REQUIRED");process.exitCode=1;});
+          JS
+          chmod 0644 "$work/runner-import-contract.cjs"
+          timeout 60s docker run --rm --network none --read-only \
+            --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 \
+            --memory 512m --cpus 1 --user 1000:1000 --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+            -e HOME=/tmp -v "$work:/audit:ro" -w /audit "$image" \
+            node /audit/runner-import-contract.cjs
           echo "RUNTIME_PROBE_COMPLETE"
