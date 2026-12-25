@@ -16,7 +16,7 @@ function readPrivate(name,allowed){
  if(Object.keys(cfg).some(k=>!allowed.includes(k)))throw Error('PRIVATE_CONFIG_UNKNOWN_KEY');
  return cfg;
 }
-const targetCommit='0f02fb2e8ec47136f637735b984784c17302adee';
+const targetCommit='575cb3c62d60a24a659d23f883ec62e231fb82cf';
 const playPaths=['src/commands/member/play.js','src/commands/member/play_opcao.js','src/utils/runnerMediaFlow.js','src/utils/youtubeAudio.js'];
 const launcherPaths=['scripts/altare-local-transcription-launch.js','scripts/altare-whisper-preflight-launch.js'];
 const audioPaths=['src/utils/aiLocalWhisper.js','src/utils/aiVoiceConversation.js','tests/ai-local-whisper.test.js'];
@@ -49,6 +49,7 @@ const expectedChanges={
     "src/utils/youtubeAudio.js",
     "tests/ai-local-whisper.test.js",
     "tests/ai-progressive-delivery.test.js",
+    "tests/ai-rich-classic3.test.js",
     "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js",
     "tests/ai-rich-shape.test.js",
@@ -80,6 +81,7 @@ const expectedChanges={
     "src/utils/runnerMediaFlow.js",
     "src/utils/youtubeAudio.js",
     "tests/ai-progressive-delivery.test.js",
+    "tests/ai-rich-classic3.test.js",
     "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js",
     "tests/ai-rich-shape.test.js",
@@ -107,6 +109,7 @@ const expectedChanges={
     "src/utils/responseChannelContext.js",
     "src/utils/youtubeAudio.js",
     "tests/ai-progressive-delivery.test.js",
+    "tests/ai-rich-classic3.test.js",
     "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js",
     "tests/ai-rich-shape.test.js",
@@ -134,6 +137,7 @@ const expectedChanges={
     "src/utils/responseChannelContext.js",
     "src/utils/youtubeAudio.js",
     "tests/ai-progressive-delivery.test.js",
+    "tests/ai-rich-classic3.test.js",
     "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js",
     "tests/ai-rich-shape.test.js",
@@ -161,6 +165,7 @@ const expectedChanges={
     "src/utils/responseChannelContext.js",
     "src/utils/youtubeAudio.js",
     "tests/ai-progressive-delivery.test.js",
+    "tests/ai-rich-classic3.test.js",
     "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js",
     "tests/ai-rich-shape.test.js",
@@ -187,6 +192,7 @@ const expectedChanges={
     "src/utils/progressiveTextPilot.js",
     "src/utils/responseChannelContext.js",
     "tests/ai-progressive-delivery.test.js",
+    "tests/ai-rich-classic3.test.js",
     "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js",
     "tests/ai-rich-shape.test.js",
@@ -213,6 +219,7 @@ const expectedChanges={
     "src/utils/progressiveTextPilot.js",
     "src/utils/responseChannelContext.js",
     "tests/ai-progressive-delivery.test.js",
+    "tests/ai-rich-classic3.test.js",
     "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js",
     "tests/ai-rich-shape.test.js",
@@ -236,6 +243,7 @@ const expectedChanges={
     "src/utils/progressiveTextPilot.js",
     "src/utils/responseChannelContext.js",
     "tests/ai-progressive-delivery.test.js",
+    "tests/ai-rich-classic3.test.js",
     "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js",
     "tests/ai-rich-shape.test.js",
@@ -259,6 +267,7 @@ const expectedChanges={
     "src/utils/progressiveTextPilot.js",
     "src/utils/responseChannelContext.js",
     "tests/ai-progressive-delivery.test.js",
+    "tests/ai-rich-classic3.test.js",
     "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js",
     "tests/ai-rich-shape.test.js",
@@ -280,6 +289,7 @@ const expectedChanges={
     "src/utils/progressiveTextPilot.js",
     "src/utils/responseChannelContext.js",
     "tests/ai-progressive-delivery.test.js",
+    "tests/ai-rich-classic3.test.js",
     "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js",
     "tests/ai-rich-shape.test.js",
@@ -301,6 +311,7 @@ const expectedChanges={
     "src/utils/progressiveTextPilot.js",
     "src/utils/responseChannelContext.js",
     "tests/ai-progressive-delivery.test.js",
+    "tests/ai-rich-classic3.test.js",
     "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js",
     "tests/ai-rich-shape.test.js",
@@ -319,6 +330,7 @@ const expectedChanges={
     "src/utils/aiRichNativePilot.js",
     "src/utils/aiRichShape.js",
     "tests/ai-progressive-delivery.test.js",
+    "tests/ai-rich-classic3.test.js",
     "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js",
     "tests/ai-rich-shape.test.js"
@@ -335,6 +347,7 @@ const expectedChanges={
     "src/utils/aiRichNativePilot.js",
     "src/utils/aiRichShape.js",
     "tests/ai-progressive-delivery.test.js",
+    "tests/ai-rich-classic3.test.js",
     "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js",
     "tests/ai-rich-shape.test.js"
@@ -347,6 +360,7 @@ const expectedChanges={
     "src/utils/aiRichEngineV2.js",
     "src/utils/aiRichNativePilot.js",
     "src/utils/aiRichShape.js",
+    "tests/ai-rich-classic3.test.js",
     "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js",
     "tests/ai-rich-shape.test.js"
@@ -359,6 +373,7 @@ const expectedChanges={
     "src/utils/aiRichEngineV2.js",
     "src/utils/aiRichNativePilot.js",
     "src/utils/aiRichShape.js",
+    "tests/ai-rich-classic3.test.js",
     "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js",
     "tests/ai-rich-shape.test.js"
@@ -370,6 +385,7 @@ const expectedChanges={
     "src/utils/aiRichEngineV2.js",
     "src/utils/aiRichNativePilot.js",
     "src/utils/aiRichShape.js",
+    "tests/ai-rich-classic3.test.js",
     "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js",
     "tests/ai-rich-shape.test.js"
@@ -381,6 +397,7 @@ const expectedChanges={
     "src/utils/aiRichEngineV2.js",
     "src/utils/aiRichNativePilot.js",
     "src/utils/aiRichShape.js",
+    "tests/ai-rich-classic3.test.js",
     "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js",
     "tests/ai-rich-shape.test.js"
@@ -391,6 +408,7 @@ const expectedChanges={
     "src/commands/owner/richteste.js",
     "src/utils/aiRichEngineV2.js",
     "src/utils/aiRichShape.js",
+    "tests/ai-rich-classic3.test.js",
     "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-shape.test.js"
   ],
@@ -400,6 +418,7 @@ const expectedChanges={
     "src/commands/owner/richteste.js",
     "src/utils/aiRichEngineV2.js",
     "src/utils/aiRichShape.js",
+    "tests/ai-rich-classic3.test.js",
     "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-shape.test.js"
   ],
@@ -407,14 +426,34 @@ const expectedChanges={
     "docs/runner-rich-engine-v2.md",
     "scripts/altare-local-transcription-launch.js",
     "src/commands/owner/richteste.js",
+    "src/utils/aiRichEngineV2.js",
     "src/utils/aiRichShape.js",
+    "tests/ai-rich-classic3.test.js",
     "tests/ai-rich-shape.test.js"
   ],
   "28fa4e53fe07a6025bec90ccf70f4479bc830e3b": [
     "docs/runner-rich-engine-v2.md",
+    "scripts/altare-local-transcription-launch.js",
     "src/commands/owner/richteste.js",
+    "src/utils/aiRichEngineV2.js",
     "src/utils/aiRichShape.js",
+    "tests/ai-rich-classic3.test.js",
     "tests/ai-rich-shape.test.js"
+  ],
+  "0f02fb2e8ec47136f637735b984784c17302adee": [
+    "docs/runner-rich-engine-v2.md",
+    "scripts/altare-local-transcription-launch.js",
+    "src/commands/owner/richteste.js",
+    "src/utils/aiRichEngineV2.js",
+    "src/utils/aiRichShape.js",
+    "tests/ai-rich-classic3.test.js"
+  ],
+  "454436323f570a350800ba05278a499f770897e4": [
+    "docs/runner-rich-engine-v2.md",
+    "src/commands/owner/richteste.js",
+    "src/utils/aiRichEngineV2.js",
+    "src/utils/aiRichShape.js",
+    "tests/ai-rich-classic3.test.js"
   ]
 };
 function updateCommand(cmd,args,capture=false){
@@ -443,7 +482,7 @@ function updateCandidate(){
    updateCommand(process.execPath,['--check','src/utils/aiLocalWhisper.js']);
    updateCommand(process.execPath,['--check','src/utils/aiVoiceConversation.js']);
    for(const p of [...playPaths,'src/utils/localGraphics.js','src/commands/member/grafico.js','src/commands/member/paleta.js','src/utils/progressiveTextPilot.js','src/utils/responseChannelContext.js','src/utils/aiProgressiveDelivery.js','src/utils/aiNaturalConversation.js','src/utils/aiRichNativePilot.js','src/utils/aiRichEngineV2.js','src/utils/aiRichShape.js','src/commands/owner/richteste.js','src/commands/owner/streamteste.js'])updateCommand(process.execPath,['--check',p]);
-   updateCommand(process.execPath,['--test','tests/ai-rich-shape.test.js','tests/ai-rich-engine-v2.test.js','tests/ai-rich-native-pilot.test.js','tests/ai-progressive-delivery.test.js','tests/progressive-text-pilot.test.js','tests/local-graphics.test.js','tests/ai-local-whisper.test.js','tests/ai-vision.test.js','tests/ai-audio.test.js','tests/ai-voice-conversation.test.js','tests/ai-voice-tts.test.js','tests/runner-media.test.js','tests/altare-boot-options.test.js']);
+   updateCommand(process.execPath,['--test','tests/ai-rich-classic3.test.js','tests/ai-rich-shape.test.js','tests/ai-rich-engine-v2.test.js','tests/ai-rich-native-pilot.test.js','tests/ai-progressive-delivery.test.js','tests/progressive-text-pilot.test.js','tests/local-graphics.test.js','tests/ai-local-whisper.test.js','tests/ai-vision.test.js','tests/ai-audio.test.js','tests/ai-voice-conversation.test.js','tests/ai-voice-tts.test.js','tests/runner-media.test.js','tests/altare-boot-options.test.js']);
  }catch(e){
    updateCommand('git',['checkout','--detach',current]);
    throw Error('UPDATE_TEST_FAILED_ROLLED_BACK');
