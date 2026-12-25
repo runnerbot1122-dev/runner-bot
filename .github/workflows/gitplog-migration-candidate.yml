@@ -1,0 +1,164 @@
+name: Gitplog migration candidate — registry latest
+on:
+  push:
+    branches: [migration/gitplog]
+    paths: ['.github/workflows/gitplog-migration-candidate.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare disposable source and verified SDK package
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/runner-gitplog-candidate"
+          mkdir -p "$work/base" "$work/provider"
+          # Export tracked source only; never mount checkout, .git, credentials or real sessions.
+          git archive HEAD | tar -x -C "$work/base"
+          rm -rf "$work/base/src/sessions" "$work/base/sessions" "$work/base/src/database/storage"
+          find "$work/base" -type f \( -name '.env' -o -name '.env.local' -o -name '.env.production' -o -name 'creds.json' -o -name '.altare-live.env' -o -name '.altare-preflight.env' \) -delete
+          mkdir -p "$work/base/src/database/storage" "$work/base/src/sessions"
+          for file in groups.json scheduledTasks.json users.json; do
+            printf '{}\n' > "$work/base/src/database/storage/$file"
+          done
+          curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 1048576 \
+            https://registry.npmjs.org/gitplog/latest -o "$work/provider/registry.json"
+          python3 - "$work/provider" <<'PY'
+          import json, pathlib, re, sys
+          p=pathlib.Path(sys.argv[1]); m=json.loads((p/"registry.json").read_text())
+          version=m["version"]
+          assert m["name"]=="gitplog" and re.fullmatch(r"\d+\.\d+\.\d+",version)
+          url="https://registry.npmjs.org/gitplog/-/gitplog-"+version+".tgz"
+          assert m["dist"]["tarball"]==url
+          assert re.fullmatch(r"sha512-[A-Za-z0-9+/]{86}==",m["dist"]["integrity"])
+          (p/"url").write_text(url)
+          print("CANDIDATE_VERSION",version)
+          print("CANDIDATE_INTEGRITY",m["dist"]["integrity"])
+          PY
+          curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 67108864 \
+            "$(cat "$work/provider/url")" -o "$work/provider/package.tgz"
+          python3 - "$work/provider" <<'PY'
+          import base64, hashlib, json, pathlib, sys, tarfile
+          p=pathlib.Path(sys.argv[1]); m=json.loads((p/"registry.json").read_text())
+          assert "sha512-"+base64.b64encode(hashlib.sha512((p/"package.tgz").read_bytes()).digest()).decode()==m["dist"]["integrity"]
+          with tarfile.open(p/"package.tgz","r:gz") as tar:
+              item=tar.getmember("package/package.json")
+              assert item.isfile() and item.size<262144
+              manifest=json.load(tar.extractfile(item))
+              assert manifest["name"]=="gitplog" and manifest["version"]==m["version"]
+              scripts=manifest.get("scripts") or {}
+              licenses=[i for i in tar.getmembers() if i.isfile() and i.name.lower() in ("package/license","package/license.md","package/license.txt") and i.size<65536]
+              license_text=tar.extractfile(licenses[0]).read().decode("utf-8",errors="replace") if licenses else ""
+              print("CANDIDATE_LICENSE_PRESENT",bool(licenses))
+              print("CANDIDATE_LIFECYCLE_NAMES",json.dumps([k for k in ("preinstall","install","postinstall","prepare") if k in scripts]))
+              print("CANDIDATE_DEPENDENCIES",len(manifest.get("dependencies",{})))
+              print("CANDIDATE_ARCHIVE_VERIFIED")
+              summary={"name":manifest["name"],"version":manifest["version"],"integrity":m["dist"]["integrity"],"license":manifest.get("license"),"license_sha256":hashlib.sha256(license_text.encode()).hexdigest() if license_text else None,"lifecycle":[k for k in ("preinstall","install","postinstall","prepare") if k in scripts],"dependencies":manifest.get("dependencies",{}),"engines":manifest.get("engines",{})}
+              (p/"candidate.json").write_text(json.dumps(summary,indent=2))
+              # License is retained for private human review; no source code executed here.
+              (p/"license-review.txt").write_text(license_text)
+              if not licenses: raise SystemExit("LICENSE_REVIEW_REQUIRED")
+          PY
+          printf '{"name":"isolated-gitplog-regression","private":true,"version":"0.0.0"}\n' > "$work/provider/package.json"
+          cat > "$work/Dockerfile.audit" <<'DOCKER'
+          FROM node:24-bookworm
+          RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg python3 && rm -rf /var/lib/apt/lists/*
+          DOCKER
+          docker build -f "$work/Dockerfile.audit" -t runner-regression-audit:local "$work/provider"
+          image="$(docker image inspect --format '{{.Id}}' runner-regression-audit:local)"
+          echo "AUDIT_IMAGE=$image" >> "$GITHUB_ENV"
+          echo "AUDIT_WORK=$work" >> "$GITHUB_ENV"
+      - name: Install disposable dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          common=(--rm --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 5g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache)
+          docker run "${common[@]}" -v "$AUDIT_WORK/base:/audit" -w /audit "$AUDIT_IMAGE" npm ci --no-audit --no-fund
+          docker run "${common[@]}" -v "$AUDIT_WORK/provider:/audit" -w /audit "$AUDIT_IMAGE" npm install --ignore-scripts --no-audit --no-fund --save-exact ./package.tgz
+          python3 - "$AUDIT_WORK/provider" <<'PY'
+          import json,pathlib,sys
+          p=pathlib.Path(sys.argv[1]); c=json.loads((p/"candidate.json").read_text()); lock=json.loads((p/"package-lock.json").read_text()); entry=lock["packages"]["node_modules/gitplog"]
+          assert entry["version"]==c["version"] and entry["integrity"]==c["integrity"]
+          print("CANDIDATE_LOCK_VERIFIED",c["version"])
+          PY
+          cp -a --reflink=auto "$AUDIT_WORK/base" "$AUDIT_WORK/candidate"
+          # Only the disposable candidate resolves the production SDK import to Gitplog.
+          # Preserve its manifest and identity; do not patch SDK guards or tests.
+          test -d "$AUDIT_WORK/candidate/node_modules/@whiskeysockets/baileys"
+          mv "$AUDIT_WORK/candidate/node_modules/@whiskeysockets/baileys" "$AUDIT_WORK/original-baileys"
+          ln -s /provider/node_modules/gitplog "$AUDIT_WORK/candidate/node_modules/@whiskeysockets/baileys"
+          echo "DISPOSABLE_IMPORT_SUBSTITUTION_READY"
+      - name: Run both existing suites with network disabled
+        shell: bash
+        run: |
+          set -euo pipefail
+          for mode in base candidate; do
+            set +e
+            timeout 300s docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+              --pids-limit 512 --memory 5g --cpus 2 --user "$(id -u):$(id -g)" \
+              -e HOME=/tmp -e CI=true -v "$AUDIT_WORK/$mode:/audit" -v "$AUDIT_WORK/provider:/provider:ro" \
+              -w /audit "$AUDIT_IMAGE" sh -c 'node --test --test-reporter=tap tests/*.test.js' > "$AUDIT_WORK/$mode.tap" 2>&1
+            code=$?
+            set -e
+            echo "$code" > "$AUDIT_WORK/$mode.exit"
+            echo "SUITE_EXIT $mode $code"
+            echo "SUITE_OUTPUT_BYTES $mode $(wc -c < "$AUDIT_WORK/$mode.tap")"
+            grep -E '^# (tests|suites|pass|fail|cancelled|skipped|todo) ' "$AUDIT_WORK/$mode.tap" | tail -12 || true
+          done
+          python3 - "$AUDIT_WORK" <<'PY'
+          import json, pathlib, re, sys
+          work=pathlib.Path(sys.argv[1])
+          def read(mode):
+              s=(work/(mode+".tap")).read_text(errors="replace")
+              s=re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]","",s).replace("\r\n","\n")
+              summary={k:int(v) for k,v in re.findall(r"^# (tests|pass|fail|cancelled|skipped|todo) (\d+)\s*$",s,re.M)}
+              failures=sorted(set(re.findall(r"^not ok \d+ - ([^\r\n]+)",s,re.M)))
+              # Fixed diagnostic categories, without publishing raw output or secrets.
+              categories={k:len(re.findall(p,s,re.I)) for k,p in {
+                  "missing_module":r"MODULE_NOT_FOUND|ERR_MODULE_NOT_FOUND|Cannot find module",
+                  "sdk_identity":r"codec_version_unverified|unsupported_sdk|unsupported_transport",
+                  "permission":r"EACCES|EPERM",
+                  "missing_file":r"ENOENT",
+                  "network":r"ENETUNREACH|EAI_AGAIN|ECONNREFUSED|ENOTFOUND",
+                  "timeout":r"ETIMEDOUT|test timed out",
+                  "assertion":r"ERR_ASSERTION|AssertionError",
+                  "syntax":r"SyntaxError",
+                  "docker_launch":r"docker: Error response from daemon"
+              }.items()}
+              print("DIAGNOSTIC_CATEGORIES",mode,json.dumps(categories))
+              print("TAP_HEADER_PRESENT",mode,bool(re.search(r"^TAP version",s,re.M)))
+              return {"exit":int((work/(mode+".exit")).read_text()),"summary":summary,"failures":failures,"diagnostics":categories}
+          baseline,candidate=read("base"),read("candidate")
+          complete=all(x["summary"].get("tests",0)>0 for x in (baseline,candidate))
+          new=sorted(set(candidate["failures"])-set(baseline["failures"])) if complete else None
+          print("BASELINE_SUMMARY",json.dumps(baseline["summary"]))
+          print("CANDIDATE_SUMMARY",json.dumps(candidate["summary"]))
+          print("NEW_FAILURE_COUNT",len(new) if new is not None else "UNKNOWN")
+          for name in (new or [])[:50]:
+              # Test names only, never raw stack traces or credentials.
+              print("NEW_FAILURE",json.dumps(name[:240]))
+          report={"baseline":baseline,"candidate":candidate,"new_failures":new,"live_session_tested":False,"client_rendering_tested":False}
+          (work/"regression-summary.json").write_text(json.dumps(report,indent=2))
+          if baseline["exit"] or candidate["exit"] or not complete:
+              raise SystemExit("REGRESSION_REVIEW_REQUIRED")
+          print("OFFLINE_REGRESSION_SUITES_OK")
+          PY
+      - name: Retain sanitized regression summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: runner-gitplog-candidate-summary
+          path: |
+            ${{ runner.temp }}/runner-gitplog-candidate/regression-summary.json
+            ${{ runner.temp }}/runner-gitplog-candidate/provider/candidate.json
+            ${{ runner.temp }}/runner-gitplog-candidate/provider/license-review.txt
+            ${{ runner.temp }}/runner-gitplog-candidate/provider/package-lock.json
+          if-no-files-found: warn
+          retention-days: 3
