@@ -32,7 +32,7 @@ function prepareCandidate({baileys=require("@whiskeysockets/baileys"),chat="1000
   if(branding){
    const got=r.contextInfo?.forwardedNewsletterMessageInfo,want=branding.forwardedNewsletterMessageInfo;
    if(got?.newsletterJid!==want.newsletterJid||Number(got.serverMessageId)!==want.serverMessageId||got.newsletterName!==want.newsletterName)throw Error("channel_codec_loss");
-  }
+  }else if(r.contextInfo?.forwardedNewsletterMessageInfo)throw Error("unexpected_channel_context");
  }
  verify(round);
  const msg=baileys.generateWAMessageFromContent(chat,round,{userJid});
@@ -46,11 +46,11 @@ function createRichPilot({prepare=prepareCandidate,authorize=allowedOwnerChat,ch
  let active=false;
  return async(ctx,mode)=>{
   if(!authorize(ctx)||ctx.isInternal||ctx.aiToolCall===true||!ctx.message?.key?.id)return {ok:false,code:"forbidden"};
-  if(!["codec","enviar"].includes(mode))return {ok:false,code:"invalid_mode"};
+  if(!["codec","enviar","semcanal"].includes(mode))return {ok:false,code:"invalid_mode"};
   if(active)return {ok:false,code:"busy"};
   active=true;
   try{
-   const branding=channel();let candidate;
+   const branding=mode==="semcanal"?null:channel();let candidate;
    try{
     candidate=prepare({chat:ctx.chat,userJid:ctx.sock.user?.id,channel:branding});
    }catch{

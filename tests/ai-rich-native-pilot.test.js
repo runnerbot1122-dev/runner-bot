@@ -35,3 +35,12 @@ test("invalid codec never relays, uncertain submission never retries",async()=>{
  const run=createRichPilot({prepare:()=>sample,channel:()=>null,log:()=>{}});
  assert.equal((await run(c,"enviar")).code,"submission_uncertain");assert.equal(n,1);
 });
+
+test("semcanal isolates channel attribution without changing the candidate or destination",async()=>{
+ let reads=0;const calls=[],prepared=[];
+ const c=ctx(async(...a)=>calls.push(a));
+ const run=createRichPilot({prepare:options=>{prepared.push(options);return sample;},channel:()=>{reads++;return {forwardingScore:1,isForwarded:true,forwardedNewsletterMessageInfo:{newsletterJid:"123@newsletter",serverMessageId:42,newsletterName:"Teste",contentType:"UPDATE"}};},log:()=>{}});
+ assert.equal((await run(c,"semcanal")).status,"submitted_unverified");
+ assert.equal(reads,0);assert.equal(calls.length,1);assert.equal(prepared[0].channel,null);assert.equal(prepared[0].chat,chat);
+ assert.equal((await run(c,"enviar")).status,"submitted_unverified");assert.equal(reads,1);assert.equal(calls.length,2);assert.ok(prepared[1].channel.forwardedNewsletterMessageInfo);
+});
