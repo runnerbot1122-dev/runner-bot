@@ -1,0 +1,16 @@
+"use strict";
+const assert=require("node:assert/strict");
+const {createRequire}=require("node:module");
+const sdk=require("gitplog");
+assert.equal(typeof(sdk.default||sdk.makeWASocket),"function");
+assert.equal(typeof sdk.generateWAMessageContent,"function");
+console.log("PATCHED_SDK_IMPORT_OK");
+const req=createRequire(require.resolve("link-preview-js"));
+const cheerio=req("cheerio");
+const $=cheerio.load('<html><head><title>Runner fixture</title><meta name="description" content="synthetic"/></head><body><main><p class="test">Alpha</p><p>Beta</p></main></body></html>');
+assert.equal($("title").text(),"Runner fixture");
+assert.equal($("meta[name=description]").attr("content"),"synthetic");
+assert.equal($("main").find("p").filter(".test").text(),"Alpha");
+assert.equal($("main").find("p").length,2);
+assert.match($.html(),/Beta/);
+console.log("PATCHED_HTML_PARSER_OK");
