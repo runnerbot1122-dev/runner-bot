@@ -1,0 +1,3 @@
+# AIRich native pilot
+
+Reference: X4R1S3/baileys a658277, rich-message-utils schema comparison. Independent extension of the existing Runner unified table model; no fork code incorporated. `7richteste codec` checks serialization locally; `7richteste enviar` deliberately submits a single fixed test table after the same checks. No fake official bot identity or rich edit replay. Channel metadata is preserved only if verified by the actual installed codec; failure stops before relay. A successful codec result or relay is not proof of iOS rendering. Existing botinfo, play, and package manifests are unchanged.
