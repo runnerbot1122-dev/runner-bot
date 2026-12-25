@@ -46,3 +46,19 @@ Instead of delaying rendering until full migration, a standalone private-termina
 ## Exact standalone security inventory
 
 Run 51852123830 completed successfully; artifact 17873458426 (SHA-256 3fb7cc6e98a8683a8707ee36930e09237131fe767197ba65d4adffc811b8b3c6) was retrieved and verified. The original Gitplog 1.1.1 tarball matched the pinned SHA-512, contained 179 regular files, and was inspected as data without executing SDK or install scripts. The exact smoke lock was preserved separately. npm audit returned ten affected package entries (nine high, one moderate; zero critical), including transitive findings through link-preview-js 3.2.0, domutils, parse5 and css-what. The proposed automated fix downgrades Gitplog to 0.0.2, so it is not applied. The scanner also identified a literal pair.crysnovax.link reference, among other hosts. Its purpose, reachability and actual data flows are not established; this is not evidence of credential theft. Static network, process and credential indicators require contextual review, and dependency security remains unresolved. Keep live pairing and production migration blocked pending review. No production source, dependency, session or deployment changed.
+
+
+## Dependency rehearsal decision — 2026-12-25
+
+The public input type for sendRichAIResponse accepts both the existing table object and flat sections (run 51859289369); a nested table section and invalid scalar were rejected. This is type conformance, not proof of native delivery.
+
+Security and functional evidence:
+- 51859819627 partial overrides: seven high affected package entries, SDK and synthetic HTML parser pass. Full overrides: zero reported npm audit findings, SDK import passes, parser fails with adapter.isTag is not a function.
+- 51860828513: cheerio 1.2.0 with link-preview-js 6.0.1 or 6.0.2; eleven affected entries (ten high, one moderate), synthetic parser passes.
+- 51861239949 clean parent resolution: sixteen changed package entries, eleven affected entries, import and parser pass. Latest HTML stack: thirty-five changed entries, zero reported findings, import passes, parser fails with css_select_1._compileToken is not a function.
+
+None of the candidates is approved. No more blind major-version overrides. Retain the original public table adapter and separate offline tests. An npm audit with zero reported findings is not a security certification. Need a released compatible dependency stack and review of actual SDK network/authentication behavior before considering live use. Do not put the personal WhatsApp account or production session into a candidate. Do not use the earlier downloaded smoke ZIP's live mode while the review remains open.
+
+The Railway service is the health-only image pinned to 2f3c9d0d618412877b2a4af13a58bbe119bb8f3b; SDK not installed in the running image, no pairing route. Verified deployment fb214d04-3a1a-48b5-9cbf-ef7d50c31503. Keep it unchanged. No production code, database, volume contents or session migration.
+
+Next acceptance gate: a released, exact compatible package/lock with audit and functional checks, followed by bounded offline SDK verification and separate explicit review of any live test. If unavailable, reassess SDK choice rather than relaxing checks or claiming native rendering.
