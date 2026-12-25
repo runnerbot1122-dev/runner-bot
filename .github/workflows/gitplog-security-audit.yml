@@ -1,0 +1,105 @@
+name: Gitplog isolated security inventory
+on:
+  push:
+    branches: [migration/gitplog]
+    paths: ['tools/gitplog-security-audit/**', '.github/workflows/gitplog-security-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Audit exact lock and fetch pinned archive without scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/gitplog-security"
+          mkdir -p "$work/input" "$work/output"
+          cp tools/gitplog-table-smoke/package.json "$work/input/"
+          cp tools/gitplog-security-audit/package-lock.json "$work/input/"
+          docker pull node:24-bookworm-slim
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges --read-only \
+            --pids-limit 128 --memory 1g --cpus 2 --user "$(id -u):$(id -g)" \
+            --tmpfs /tmp:rw,noexec,nosuid,size=512m -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache \
+            -v "$work/input:/audit:ro" -v "$work/output:/output:rw" -w /audit \
+            node:24-bookworm-slim sh -eu -c '
+              rc=0
+              npm audit --package-lock-only --ignore-scripts --json > /output/npm-audit.json || rc=$?
+              printf "%s\n" "$rc" > /output/npm-audit-exit.txt
+              npm pack gitplog@1.1.1 --ignore-scripts --pack-destination /output --json > /output/pack.json
+            '
+      - name: Inspect original tarball as data, never execute its code
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/gitplog-security" <<'PY'
+          import base64, collections, hashlib, json, pathlib, re, sys, tarfile, urllib.parse
+          work=pathlib.Path(sys.argv[1])
+          out=work/"output"
+          lock=json.loads((work/"input/package-lock.json").read_text())
+          expected="sha512-LgJcyWAKMWGxaxGt7D6pouAbawNWp4N9aYuHrgCQ7ys8vPtbjiKz+/F8cb92UjLVu0PToRTJzv+v4SZa6V3W6Q=="
+          entry=lock["packages"]["node_modules/gitplog"]
+          assert entry["version"]=="1.1.1" and entry["integrity"]==expected
+          assert all(v.get("integrity") and urllib.parse.urlsplit(v.get("resolved","")).hostname=="registry.npmjs.org" for k,v in lock["packages"].items() if k)
+          tar=out/"gitplog-1.1.1.tgz"
+          assert "sha512-"+base64.b64encode(hashlib.sha512(tar.read_bytes()).digest()).decode()==expected
+          patterns={
+            "process_environment":r"\bprocess\s*\.\s*env\b",
+            "process_execution":r"child_process|\bexecSync\s*\(|\bspawnSync\s*\(",
+            "dynamic_code":r"\beval\s*\(|\bnew\s+Function\s*\(",
+            "network":r"\bfetch\s*\(|\bWebSocket\s*\(|\bhttps?\.request\s*\(|\baxios\b",
+            "credential_references":r"\b(?:creds|authState|registrationId|signedIdentityKey|pairingCode)\b",
+            "file_access":r"\b(?:readFile|writeFile|readFileSync|writeFileSync|readdir|homedir)\s*\(",
+            "encoding_or_obfuscation":r"\b(?:atob|btoa)\s*\(|Buffer\.from\([^\n]{0,80},\s*['\"]base64",
+          }
+          counts=collections.Counter()
+          locations=collections.defaultdict(list)
+          hosts=collections.Counter()
+          binaries=[]
+          files=0
+          total=0
+          manifest=None
+          with tarfile.open(tar,"r:gz") as t:
+            for m in t:
+              name=m.name
+              if not m.isfile():
+                if m.issym() or m.islnk(): binaries.append({"path":name,"kind":"link"})
+                continue
+              files+=1
+              total+=m.size
+              if files>30000 or total>200*1024*1024 or m.size>32*1024*1024: raise RuntimeError("archive policy limit")
+              if name.endswith((".node",".wasm",".dll",".so",".exe",".dylib")):
+                binaries.append({"path":name,"size":m.size})
+              if not name.endswith((".js",".cjs",".mjs",".ts",".json")): continue
+              s=t.extractfile(m).read().decode("utf-8","replace")
+              if name=="package/package.json": manifest=json.loads(s)
+              if not name.endswith((".js",".cjs",".mjs",".ts")) or name.endswith(".d.ts"): continue
+              for category,pattern in patterns.items():
+                for match in re.finditer(pattern,s):
+                  counts[category]+=1
+                  if len(locations[category])<100:
+                    locations[category].append({"file":name,"line":s.count("\n",0,match.start())+1})
+              for h in re.findall(r"https?://([a-zA-Z0-9.-]+)(?=[:/\s'\"\x60]|$)",s):
+                hosts[h.lower()]+=1
+          assert manifest and manifest["name"]=="gitplog" and manifest["version"]=="1.1.1"
+          raw=json.loads((out/"npm-audit.json").read_text())
+          audit={"metadata":raw.get("metadata"),"error":bool(raw.get("error")),"affected_packages":[{"name":name,"severity":v.get("severity"),"range":v.get("range")} for name,v in raw.get("vulnerabilities",{}).items()]}
+          report={"archive_integrity_verified":True,"package_version":manifest["version"],"files":files,"archive_unpacked_bytes":total,"manifest_script_names":sorted(manifest.get("scripts",{})),"binary_or_link_entries":binaries,"literal_http_hosts":dict(hosts),"static_indicator_counts":dict(counts),"static_indicator_locations":dict(locations),"npm_audit":audit,"note":"Indicators are not verdicts; dynamic destinations, package behavior and credential safety are not established. No SDK code executed or connected."}
+          (out/"security-inventory.json").write_text(json.dumps(report,indent=2)+"\n")
+          print(json.dumps({k:v for k,v in report.items() if k!="static_indicator_locations"},indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gitplog-security-inventory
+          path: |
+            ${{ runner.temp }}/gitplog-security/output/security-inventory.json
+            ${{ runner.temp }}/gitplog-security/output/npm-audit.json
+            ${{ runner.temp }}/gitplog-security/output/npm-audit-exit.txt
+          if-no-files-found: error
+          retention-days: 7
