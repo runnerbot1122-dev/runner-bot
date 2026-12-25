@@ -1,0 +1,77 @@
+name: Gitplog coherent HTML dependency stack
+on:
+  push:
+    branches: [migration/gitplog]
+    paths: ['.github/workflows/gitplog-coherent-dependencies.yml','tools/gitplog-table-contract/coherent-check.cjs']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [coherent, coherent-latest-preview]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve current stable parent packages and generate separate lock
+        shell: bash
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/gitplog-coherent"
+          mkdir -p "$work"
+          cp tools/gitplog-table-smoke/package.json "$work/"
+          cp tools/gitplog-security-audit/package-lock.json "$work/"
+          cp tools/gitplog-table-contract/coherent-check.cjs "$work/"
+          docker pull node:24-bookworm-slim
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --pids-limit 128 --memory 2g -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache -e VARIANT="$VARIANT" -v "$work:/audit" -w /audit node:24-bookworm-slim sh -eu -c '
+            npm view cheerio@latest version --json > cheerio-version.json
+            npm view link-preview-js@latest version --json > preview-version.json
+            node -e "
+              const fs=require(\"node:fs\");
+              const p=JSON.parse(fs.readFileSync(\"package.json\"));
+              const stable=n=>{const v=JSON.parse(fs.readFileSync(n));if(typeof v!==\"string\"||!/^\\d+\\.\\d+\\.\\d+$/.test(v))throw Error(\"NOT_STABLE\");return v};
+              p.overrides={cheerio:stable(\"cheerio-version.json\"),\"link-preview-js\":process.env.VARIANT===\"coherent\"?\"6.0.1\":stable(\"preview-version.json\")};
+              fs.writeFileSync(\"package.json\",JSON.stringify(p,null,2));
+              console.log(\"COHERENT_PARENT_VERSIONS\",JSON.stringify(p.overrides));
+            "
+            npm install --ignore-scripts --no-audit --no-fund
+            rc=0
+            npm audit --ignore-scripts --json > audit.json || rc=$?
+            printf "%s\n" "$rc" > audit-exit.txt
+          '
+          python3 - "$work" <<'PY'
+          import json,pathlib,sys
+          p=pathlib.Path(sys.argv[1]); lock=json.loads((p/"package-lock.json").read_text())["packages"]
+          sdk=lock["node_modules/gitplog"]
+          assert sdk["version"]=="1.1.1" and sdk["integrity"]=="sha512-LgJcyWAKMWGxaxGt7D6pouAbawNWp4N9aYuHrgCQ7ys8vPtbjiKz+/F8cb92UjLVu0PToRTJzv+v4SZa6V3W6Q=="
+          for k,v in json.loads((p/"package.json").read_text())["overrides"].items():
+            got=[x["version"] for n,x in lock.items() if n.endswith("/"+k)]
+            assert got and set(got)=={v},(k,got)
+          a=json.loads((p/"audit.json").read_text()); assert not a.get("error") and "metadata" in a
+          names={"cheerio","cheerio-select","css-select","css-what","domutils","domhandler","htmlparser2","parse5","parse5-htmlparser2-tree-adapter","link-preview-js"}
+          print("COHERENT_STACK",json.dumps({k:v["version"] for k,v in lock.items() if k.split("/")[-1] in names}))
+          print("COHERENT_AUDIT",json.dumps(a["metadata"]["vulnerabilities"]))
+          print("COHERENT_AFFECTED",json.dumps({k:v["severity"] for k,v in a.get("vulnerabilities",{}).items()}))
+          PY
+      - name: Verify public API import and HTML processing with synthetic content
+        shell: bash
+        run: |
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --pids-limit 128 --memory 1g --tmpfs /tmp:rw,noexec,nosuid,size=64m -e HOME=/tmp -v "$RUNNER_TEMP/gitplog-coherent:/audit:ro" -w /audit node:24-bookworm-slim node coherent-check.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gitplog-coherent-${{ matrix.variant }}
+          path: |
+            ${{ runner.temp }}/gitplog-coherent/package.json
+            ${{ runner.temp }}/gitplog-coherent/package-lock.json
+            ${{ runner.temp }}/gitplog-coherent/audit.json
+            ${{ runner.temp }}/gitplog-coherent/audit-exit.txt
+          if-no-files-found: warn
+          retention-days: 7
