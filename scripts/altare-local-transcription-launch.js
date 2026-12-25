@@ -16,7 +16,7 @@ function readPrivate(name,allowed){
  if(Object.keys(cfg).some(k=>!allowed.includes(k)))throw Error('PRIVATE_CONFIG_UNKNOWN_KEY');
  return cfg;
 }
-const targetCommit='b378b4c9f445ffbe06630deb0e14da9567e64277';
+const targetCommit='8023f08768979d76f29269341bf4d8546f1adf01';
 const playPaths=['src/commands/member/play.js','src/commands/member/play_opcao.js','src/utils/runnerMediaFlow.js','src/utils/youtubeAudio.js'];
 const launcherPaths=['scripts/altare-local-transcription-launch.js','scripts/altare-whisper-preflight-launch.js'];
 const audioPaths=['src/utils/aiLocalWhisper.js','src/utils/aiVoiceConversation.js','tests/ai-local-whisper.test.js'];
@@ -26,6 +26,7 @@ const expectedChanges={
     "docs/ai-rich-native-pilot.md",
     "docs/local-graphics.md",
     "docs/progressive-text-pilot.md",
+    "docs/runner-rich-engine-v2.md",
     "scripts/altare-local-transcription-launch.js",
     "scripts/altare-whisper-preflight-launch.js",
     "src/commands/member/grafico.js",
@@ -37,6 +38,7 @@ const expectedChanges={
     "src/utils/aiLocalWhisper.js",
     "src/utils/aiNaturalConversation.js",
     "src/utils/aiProgressiveDelivery.js",
+    "src/utils/aiRichEngineV2.js",
     "src/utils/aiRichNativePilot.js",
     "src/utils/aiVoiceConversation.js",
     "src/utils/localGraphics.js",
@@ -46,6 +48,7 @@ const expectedChanges={
     "src/utils/youtubeAudio.js",
     "tests/ai-local-whisper.test.js",
     "tests/ai-progressive-delivery.test.js",
+    "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js",
     "tests/local-graphics.test.js",
     "tests/progressive-text-pilot.test.js"
@@ -55,6 +58,7 @@ const expectedChanges={
     "docs/ai-rich-native-pilot.md",
     "docs/local-graphics.md",
     "docs/progressive-text-pilot.md",
+    "docs/runner-rich-engine-v2.md",
     "scripts/altare-local-transcription-launch.js",
     "scripts/altare-whisper-preflight-launch.js",
     "src/commands/member/grafico.js",
@@ -65,6 +69,7 @@ const expectedChanges={
     "src/commands/owner/streamteste.js",
     "src/utils/aiNaturalConversation.js",
     "src/utils/aiProgressiveDelivery.js",
+    "src/utils/aiRichEngineV2.js",
     "src/utils/aiRichNativePilot.js",
     "src/utils/localGraphics.js",
     "src/utils/progressiveTextPilot.js",
@@ -72,6 +77,7 @@ const expectedChanges={
     "src/utils/runnerMediaFlow.js",
     "src/utils/youtubeAudio.js",
     "tests/ai-progressive-delivery.test.js",
+    "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js",
     "tests/local-graphics.test.js",
     "tests/progressive-text-pilot.test.js"
@@ -81,6 +87,7 @@ const expectedChanges={
     "docs/ai-rich-native-pilot.md",
     "docs/local-graphics.md",
     "docs/progressive-text-pilot.md",
+    "docs/runner-rich-engine-v2.md",
     "scripts/altare-local-transcription-launch.js",
     "src/commands/member/grafico.js",
     "src/commands/member/paleta.js",
@@ -88,12 +95,14 @@ const expectedChanges={
     "src/commands/owner/streamteste.js",
     "src/utils/aiNaturalConversation.js",
     "src/utils/aiProgressiveDelivery.js",
+    "src/utils/aiRichEngineV2.js",
     "src/utils/aiRichNativePilot.js",
     "src/utils/localGraphics.js",
     "src/utils/progressiveTextPilot.js",
     "src/utils/responseChannelContext.js",
     "src/utils/youtubeAudio.js",
     "tests/ai-progressive-delivery.test.js",
+    "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js",
     "tests/local-graphics.test.js",
     "tests/progressive-text-pilot.test.js"
@@ -103,6 +112,7 @@ const expectedChanges={
     "docs/ai-rich-native-pilot.md",
     "docs/local-graphics.md",
     "docs/progressive-text-pilot.md",
+    "docs/runner-rich-engine-v2.md",
     "scripts/altare-local-transcription-launch.js",
     "src/commands/member/grafico.js",
     "src/commands/member/paleta.js",
@@ -110,12 +120,14 @@ const expectedChanges={
     "src/commands/owner/streamteste.js",
     "src/utils/aiNaturalConversation.js",
     "src/utils/aiProgressiveDelivery.js",
+    "src/utils/aiRichEngineV2.js",
     "src/utils/aiRichNativePilot.js",
     "src/utils/localGraphics.js",
     "src/utils/progressiveTextPilot.js",
     "src/utils/responseChannelContext.js",
     "src/utils/youtubeAudio.js",
     "tests/ai-progressive-delivery.test.js",
+    "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js",
     "tests/local-graphics.test.js",
     "tests/progressive-text-pilot.test.js"
@@ -125,6 +137,7 @@ const expectedChanges={
     "docs/ai-rich-native-pilot.md",
     "docs/local-graphics.md",
     "docs/progressive-text-pilot.md",
+    "docs/runner-rich-engine-v2.md",
     "scripts/altare-local-transcription-launch.js",
     "src/commands/member/grafico.js",
     "src/commands/member/paleta.js",
@@ -132,12 +145,14 @@ const expectedChanges={
     "src/commands/owner/streamteste.js",
     "src/utils/aiNaturalConversation.js",
     "src/utils/aiProgressiveDelivery.js",
+    "src/utils/aiRichEngineV2.js",
     "src/utils/aiRichNativePilot.js",
     "src/utils/localGraphics.js",
     "src/utils/progressiveTextPilot.js",
     "src/utils/responseChannelContext.js",
     "src/utils/youtubeAudio.js",
     "tests/ai-progressive-delivery.test.js",
+    "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js",
     "tests/local-graphics.test.js",
     "tests/progressive-text-pilot.test.js"
@@ -147,6 +162,7 @@ const expectedChanges={
     "docs/ai-rich-native-pilot.md",
     "docs/local-graphics.md",
     "docs/progressive-text-pilot.md",
+    "docs/runner-rich-engine-v2.md",
     "scripts/altare-local-transcription-launch.js",
     "src/commands/member/grafico.js",
     "src/commands/member/paleta.js",
@@ -154,11 +170,13 @@ const expectedChanges={
     "src/commands/owner/streamteste.js",
     "src/utils/aiNaturalConversation.js",
     "src/utils/aiProgressiveDelivery.js",
+    "src/utils/aiRichEngineV2.js",
     "src/utils/aiRichNativePilot.js",
     "src/utils/localGraphics.js",
     "src/utils/progressiveTextPilot.js",
     "src/utils/responseChannelContext.js",
     "tests/ai-progressive-delivery.test.js",
+    "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js",
     "tests/local-graphics.test.js",
     "tests/progressive-text-pilot.test.js"
@@ -168,6 +186,7 @@ const expectedChanges={
     "docs/ai-rich-native-pilot.md",
     "docs/local-graphics.md",
     "docs/progressive-text-pilot.md",
+    "docs/runner-rich-engine-v2.md",
     "scripts/altare-local-transcription-launch.js",
     "src/commands/member/grafico.js",
     "src/commands/member/paleta.js",
@@ -175,11 +194,13 @@ const expectedChanges={
     "src/commands/owner/streamteste.js",
     "src/utils/aiNaturalConversation.js",
     "src/utils/aiProgressiveDelivery.js",
+    "src/utils/aiRichEngineV2.js",
     "src/utils/aiRichNativePilot.js",
     "src/utils/localGraphics.js",
     "src/utils/progressiveTextPilot.js",
     "src/utils/responseChannelContext.js",
     "tests/ai-progressive-delivery.test.js",
+    "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js",
     "tests/local-graphics.test.js",
     "tests/progressive-text-pilot.test.js"
@@ -188,16 +209,19 @@ const expectedChanges={
     "docs/ai-progressive-delivery.md",
     "docs/ai-rich-native-pilot.md",
     "docs/progressive-text-pilot.md",
+    "docs/runner-rich-engine-v2.md",
     "scripts/altare-local-transcription-launch.js",
     "src/commands/owner/richteste.js",
     "src/commands/owner/streamteste.js",
     "src/utils/aiNaturalConversation.js",
     "src/utils/aiProgressiveDelivery.js",
+    "src/utils/aiRichEngineV2.js",
     "src/utils/aiRichNativePilot.js",
     "src/utils/localGraphics.js",
     "src/utils/progressiveTextPilot.js",
     "src/utils/responseChannelContext.js",
     "tests/ai-progressive-delivery.test.js",
+    "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js",
     "tests/local-graphics.test.js",
     "tests/progressive-text-pilot.test.js"
@@ -206,16 +230,19 @@ const expectedChanges={
     "docs/ai-progressive-delivery.md",
     "docs/ai-rich-native-pilot.md",
     "docs/progressive-text-pilot.md",
+    "docs/runner-rich-engine-v2.md",
     "scripts/altare-local-transcription-launch.js",
     "src/commands/owner/richteste.js",
     "src/commands/owner/streamteste.js",
     "src/utils/aiNaturalConversation.js",
     "src/utils/aiProgressiveDelivery.js",
+    "src/utils/aiRichEngineV2.js",
     "src/utils/aiRichNativePilot.js",
     "src/utils/localGraphics.js",
     "src/utils/progressiveTextPilot.js",
     "src/utils/responseChannelContext.js",
     "tests/ai-progressive-delivery.test.js",
+    "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js",
     "tests/local-graphics.test.js",
     "tests/progressive-text-pilot.test.js"
@@ -223,15 +250,18 @@ const expectedChanges={
   "dd3366ea6d8f5472c8ce77efaa602e41627f5130": [
     "docs/ai-progressive-delivery.md",
     "docs/ai-rich-native-pilot.md",
+    "docs/runner-rich-engine-v2.md",
     "scripts/altare-local-transcription-launch.js",
     "src/commands/owner/richteste.js",
     "src/utils/aiNaturalConversation.js",
     "src/utils/aiProgressiveDelivery.js",
+    "src/utils/aiRichEngineV2.js",
     "src/utils/aiRichNativePilot.js",
     "src/utils/localGraphics.js",
     "src/utils/progressiveTextPilot.js",
     "src/utils/responseChannelContext.js",
     "tests/ai-progressive-delivery.test.js",
+    "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js",
     "tests/local-graphics.test.js",
     "tests/progressive-text-pilot.test.js"
@@ -239,15 +269,18 @@ const expectedChanges={
   "10d76df8b366e68060f3faaed481b8e59e108738": [
     "docs/ai-progressive-delivery.md",
     "docs/ai-rich-native-pilot.md",
+    "docs/runner-rich-engine-v2.md",
     "scripts/altare-local-transcription-launch.js",
     "src/commands/owner/richteste.js",
     "src/utils/aiNaturalConversation.js",
     "src/utils/aiProgressiveDelivery.js",
+    "src/utils/aiRichEngineV2.js",
     "src/utils/aiRichNativePilot.js",
     "src/utils/localGraphics.js",
     "src/utils/progressiveTextPilot.js",
     "src/utils/responseChannelContext.js",
     "tests/ai-progressive-delivery.test.js",
+    "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js",
     "tests/local-graphics.test.js",
     "tests/progressive-text-pilot.test.js"
@@ -255,49 +288,81 @@ const expectedChanges={
   "5e3a30703285c1cddef886526a72709f851fac5b": [
     "docs/ai-progressive-delivery.md",
     "docs/ai-rich-native-pilot.md",
+    "docs/runner-rich-engine-v2.md",
     "scripts/altare-local-transcription-launch.js",
     "src/commands/owner/richteste.js",
     "src/utils/aiNaturalConversation.js",
     "src/utils/aiProgressiveDelivery.js",
+    "src/utils/aiRichEngineV2.js",
     "src/utils/aiRichNativePilot.js",
     "tests/ai-progressive-delivery.test.js",
+    "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js"
   ],
   "3976a09a94a4652c98c953048353748d8313991a": [
     "docs/ai-progressive-delivery.md",
     "docs/ai-rich-native-pilot.md",
+    "docs/runner-rich-engine-v2.md",
     "scripts/altare-local-transcription-launch.js",
     "src/commands/owner/richteste.js",
     "src/utils/aiNaturalConversation.js",
     "src/utils/aiProgressiveDelivery.js",
+    "src/utils/aiRichEngineV2.js",
     "src/utils/aiRichNativePilot.js",
     "tests/ai-progressive-delivery.test.js",
+    "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js"
   ],
   "eef69e93f241c0f895d3dc094bdc7005902f7a0d": [
     "docs/ai-rich-native-pilot.md",
+    "docs/runner-rich-engine-v2.md",
     "scripts/altare-local-transcription-launch.js",
     "src/commands/owner/richteste.js",
+    "src/utils/aiRichEngineV2.js",
     "src/utils/aiRichNativePilot.js",
+    "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js"
   ],
   "637252796893a5aee7d479eb2600db4310bbf51c": [
     "docs/ai-rich-native-pilot.md",
+    "docs/runner-rich-engine-v2.md",
     "scripts/altare-local-transcription-launch.js",
     "src/commands/owner/richteste.js",
+    "src/utils/aiRichEngineV2.js",
     "src/utils/aiRichNativePilot.js",
+    "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js"
   ],
   "d5d27b068968e42a1532f03f154557816760f3a6": [
+    "docs/runner-rich-engine-v2.md",
     "scripts/altare-local-transcription-launch.js",
     "src/commands/owner/richteste.js",
+    "src/utils/aiRichEngineV2.js",
     "src/utils/aiRichNativePilot.js",
+    "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js"
   ],
   "c57b898d77b4a1e07aec02936624444e3100ae2e": [
+    "docs/runner-rich-engine-v2.md",
+    "scripts/altare-local-transcription-launch.js",
     "src/commands/owner/richteste.js",
+    "src/utils/aiRichEngineV2.js",
     "src/utils/aiRichNativePilot.js",
+    "tests/ai-rich-engine-v2.test.js",
     "tests/ai-rich-native-pilot.test.js"
+  ],
+  "b378b4c9f445ffbe06630deb0e14da9567e64277": [
+    "docs/runner-rich-engine-v2.md",
+    "scripts/altare-local-transcription-launch.js",
+    "src/commands/owner/richteste.js",
+    "src/utils/aiRichEngineV2.js",
+    "tests/ai-rich-engine-v2.test.js"
+  ],
+  "452d219c9435b314b48087cc5d7793faa5131321": [
+    "docs/runner-rich-engine-v2.md",
+    "src/commands/owner/richteste.js",
+    "src/utils/aiRichEngineV2.js",
+    "tests/ai-rich-engine-v2.test.js"
   ]
 };
 function updateCommand(cmd,args,capture=false){
@@ -325,8 +390,8 @@ function updateCandidate(){
  try{
    updateCommand(process.execPath,['--check','src/utils/aiLocalWhisper.js']);
    updateCommand(process.execPath,['--check','src/utils/aiVoiceConversation.js']);
-   for(const p of [...playPaths,'src/utils/localGraphics.js','src/commands/member/grafico.js','src/commands/member/paleta.js','src/utils/progressiveTextPilot.js','src/utils/responseChannelContext.js','src/utils/aiProgressiveDelivery.js','src/utils/aiNaturalConversation.js','src/utils/aiRichNativePilot.js','src/commands/owner/richteste.js','src/commands/owner/streamteste.js'])updateCommand(process.execPath,['--check',p]);
-   updateCommand(process.execPath,['--test','tests/ai-rich-native-pilot.test.js','tests/ai-progressive-delivery.test.js','tests/progressive-text-pilot.test.js','tests/local-graphics.test.js','tests/ai-local-whisper.test.js','tests/ai-vision.test.js','tests/ai-audio.test.js','tests/ai-voice-conversation.test.js','tests/ai-voice-tts.test.js','tests/runner-media.test.js','tests/altare-boot-options.test.js']);
+   for(const p of [...playPaths,'src/utils/localGraphics.js','src/commands/member/grafico.js','src/commands/member/paleta.js','src/utils/progressiveTextPilot.js','src/utils/responseChannelContext.js','src/utils/aiProgressiveDelivery.js','src/utils/aiNaturalConversation.js','src/utils/aiRichNativePilot.js','src/utils/aiRichEngineV2.js','src/commands/owner/richteste.js','src/commands/owner/streamteste.js'])updateCommand(process.execPath,['--check',p]);
+   updateCommand(process.execPath,['--test','tests/ai-rich-engine-v2.test.js','tests/ai-rich-native-pilot.test.js','tests/ai-progressive-delivery.test.js','tests/progressive-text-pilot.test.js','tests/local-graphics.test.js','tests/ai-local-whisper.test.js','tests/ai-vision.test.js','tests/ai-audio.test.js','tests/ai-voice-conversation.test.js','tests/ai-voice-tts.test.js','tests/runner-media.test.js','tests/altare-boot-options.test.js']);
  }catch(e){
    updateCommand('git',['checkout','--detach',current]);
    throw Error('UPDATE_TEST_FAILED_ROLLED_BACK');
