@@ -20,17 +20,17 @@ function normalizeTable(input){
  if(Buffer.byteLength(JSON.stringify(table),"utf8")>12000)throw fail("TABLE_TOO_LARGE");
  return table;
 }
-function createTableSender(socket,{approved=false}={}){
- // Only a reviewed public transport may be explicitly enabled by the caller.
- // Presence of a function is not evidence of iOS rendering.
- const available=approved===true&&typeof socket?.sendInteractiveTable==="function";
+// No native transport is currently verified. A method name is not a capability.
+function createTableSender(socket,{transport=null}={}){
+ // The application must explicitly inject a reviewed native transport. Ordinary
+ // sendMessage/sendInteractiveTable helpers are not auto-detected or called.
+ const available=transport!==null&&typeof transport?.submit==="function"&&transport?.kind==="native_table"&&transport?.reviewed===true;
  const capabilities=Object.freeze({nativeTableMethod:available,rendering:"unverified"});
  return Object.freeze({capabilities,async sendTable(jid,input){
   if(typeof jid!=="string"||!(/^\d+@(?:s\.whatsapp\.net|lid)$/.test(jid)||/^\d+(?:-\d+)?@g\.us$/.test(jid)))throw fail("INVALID_CHAT");
   const data=normalizeTable(input);
   if(!available)throw fail("NATIVE_TABLE_TRANSPORT_UNAVAILABLE");
-  // Exactly one call. Never retry uncertain delivery or bypass client validation.
-  await socket.sendInteractiveTable(jid,data);
+  await transport.submit(socket,jid,data);
   return {status:"submitted_unverified"};
  }});
 }
