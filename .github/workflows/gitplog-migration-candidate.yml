@@ -110,11 +110,11 @@ jobs:
           if os.environ["DEPENDENCY_POLICY"]=="targeted-jimp":
               if d.get("dependencies",{}).get("jimp")!="^1.6.1":
                   raise SystemExit("EXISTING_JIMP_POLICY_REVIEW_REQUIRED")
-              d["dependencies"]["jimp"]="2.3.1"
+              d["dependencies"]["jimp"]="1.7.0"
           p.write_text(json.dumps(d,indent=2)+"\n")
           PY
             fi
-            docker run "${common[@]}" -v "$AUDIT_WORK/base:/audit" -w /audit "$AUDIT_IMAGE" npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+            docker run "${common[@]}" -v "$AUDIT_WORK/base:/audit" -w /audit "$AUDIT_IMAGE" npm install --package-lock-only --strict-peer-deps --ignore-scripts --no-audit --no-fund
           elif [ "$DEPENDENCY_POLICY" != original ]; then
             exit 1
           fi
@@ -140,7 +140,7 @@ jobs:
           fi
           # Preserve the actual SDK name and retain official identity verification.
           docker run "${common[@]}" -v "$AUDIT_WORK/candidate:/audit" -w /audit "$AUDIT_IMAGE" \
-            npm install --ignore-scripts --no-audit --no-fund --save-exact gitplog@1.1.1
+            npm install --strict-peer-deps --ignore-scripts --no-audit --no-fund --save-exact gitplog@1.1.1
           python3 - "$AUDIT_WORK" <<'PY'
           import json,pathlib,sys
           p=pathlib.Path(sys.argv[1]); c=json.loads((p/"provider/candidate.json").read_text())
@@ -168,13 +168,37 @@ jobs:
           for mode,entries in (("base",base),("candidate",candidate)):
               image_versions={n:sorted({v.get("version") for k,v in entries.items() if k.endswith("/"+n)}) for n in ("jimp","zod")}
               print("REGRESSION_IMAGE_VERSIONS",mode,policy,json.dumps(image_versions))
-              if policy=="targeted-jimp" and image_versions!={"jimp":["2.3.1"],"zod":["4.6.7"]}:
+              if policy=="targeted-jimp" and image_versions!={"jimp":["1.7.0"],"zod":["4.6.7"]}:
                   raise SystemExit("JIMP_REGRESSION_LOCK_MISMATCH:"+mode)
           changed=sorted(k for k in base.keys() & candidate.keys() if base[k]!=candidate[k])
           print("INTEGRATED_LOCK_VERIFIED",entry["version"])
           print("EXISTING_LOCK_ENTRIES_CHANGED",len(changed))
           (p/"integrated-lock-report.json").write_text(json.dumps({"changed_existing_entries":changed,"added_entries":sorted(candidate.keys()-base.keys()),"removed_entries":sorted(base.keys()-candidate.keys())},indent=2))
           PY
+          if [ "$DEPENDENCY_POLICY" = targeted-jimp ]; then
+            for stage in base candidate; do
+              docker run "${common[@]}" -v "$AUDIT_WORK/$stage:/audit" -w /audit "$AUDIT_IMAGE" sh -eu -c '
+                rc=0
+                npm audit --package-lock-only --ignore-scripts --omit=dev --json > dependency-audit.json || rc=$?
+                printf "%s\n" "$rc" > dependency-audit-exit.txt
+              '
+            done
+            python3 - "$AUDIT_WORK" <<'PY'
+          import json,pathlib,sys
+          p=pathlib.Path(sys.argv[1])
+          prior={"1113459","1113538","1113546","1251030","1118723","1164702","1253787","1243066"}
+          for stage in ("base","candidate"):
+              q=p/stage
+              a=json.loads((q/"dependency-audit.json").read_text())
+              if int((q/"dependency-audit-exit.txt").read_text()) not in (0,1) or a.get("error") or "vulnerabilities" not in a or "vulnerabilities" not in a.get("metadata",{}):
+                  raise SystemExit("REGRESSION_AUDIT_INCOMPLETE:"+stage)
+              direct={str(v.get("source")) for e in a["vulnerabilities"].values() for v in e.get("via",[]) if isinstance(v,dict)}
+              print("REGRESSION_AUDIT",stage,json.dumps(a["metadata"]["vulnerabilities"]))
+              if prior&direct:
+                  raise SystemExit("PRIOR_TARGET_REINTRODUCED:"+stage+":"+",".join(sorted(prior&direct)))
+          print("TARGETED_REGRESSION_ADVISORY_CHECK_OK; RELEASE_GATE_REMAINS")
+          PY
+          fi
           python3 "$AUDIT_WORK/base/scripts/gitplog-migration-imports.py" "$AUDIT_WORK/candidate" "$AUDIT_WORK/import-migration.json"
           echo "EXPLICIT_GITPLOG_IMPORTS_READY"
       - name: Verify exact installed candidate and guarded offline runtime
@@ -304,6 +328,8 @@ jobs:
             ${{ runner.temp }}/runner-gitplog-candidate/provider/license-review.txt
             ${{ runner.temp }}/runner-gitplog-candidate/provider/package-lock.json
             ${{ runner.temp }}/runner-gitplog-candidate/base/package-lock.json
+            ${{ runner.temp }}/runner-gitplog-candidate/base/dependency-audit.json
+            ${{ runner.temp }}/runner-gitplog-candidate/candidate/dependency-audit.json
             ${{ runner.temp }}/runner-gitplog-candidate/base/package.json
             ${{ runner.temp }}/runner-gitplog-candidate/candidate/package.json
             ${{ runner.temp }}/runner-gitplog-candidate/candidate/package-lock.json
