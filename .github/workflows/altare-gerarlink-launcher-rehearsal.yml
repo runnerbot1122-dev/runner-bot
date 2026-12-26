@@ -1,0 +1,124 @@
+name: Altare gerarlink launcher rehearsal
+on:
+  push:
+    branches: [release/altare-gerarlink-launcher]
+    paths: ['.github/workflows/altare-gerarlink-launcher-rehearsal.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  launcher:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Generate exact main snapshot allowlist without changing runtime files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/launcher-evidence"
+          python3 - "$RUNNER_TEMP/launcher-evidence" <<'PY'
+          import hashlib,json,pathlib,re,subprocess,sys
+          output=pathlib.Path(sys.argv[1])
+          target="ef675a448b650d6bcd28011c4d14ef53a377daf8"
+          previous_main="09273a1007972fc29938722e1d02572f113e34f5"
+          launcher_path="scripts/altare-local-transcription-launch.js"
+          def git(*args):
+              return subprocess.check_output(["git",*args],timeout=90)
+          assert git("rev-parse",target).decode().strip()==target
+          assert subprocess.run(["git","merge-base","--is-ancestor",target,"origin/main"]).returncode==0
+          source=git("show",target+":"+launcher_path).decode("utf-8")
+          match=re.search(r"const targetCommit='([a-f0-9]{40})';",source)
+          assert match
+          old_target=match.group(1)
+          start=source.index("const expectedChanges=")+len("const expectedChanges=")
+          end=source.index("\n};",start)+2
+          original=json.loads(source[start:end])
+          assert len(original)==23
+          bases=list(dict.fromkeys([*original,old_target,previous_main]))
+          mapping={}
+          rows=[]
+          forbidden=re.compile(r"(^|/)(sessions?|creds\.json|\.env[^/]*|auth|secrets|credentials|storage)(/|$)",re.I)
+          for base in bases:
+              assert re.fullmatch(r"[a-f0-9]{40}",base)
+              if subprocess.run(["git","cat-file","-e",base+"^{commit}"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode:
+                  subprocess.run(["git","fetch","--no-tags","origin",base],check=True,timeout=60)
+              assert git("rev-parse",base).decode().strip()==base
+              raw=git("diff","--name-only","-z",base,target)
+              names=sorted(x.decode("utf-8") for x in raw.split(b"\0") if x)
+              assert names and len(names)==len(set(names)) and len(names)<=200
+              assert all(re.fullmatch(r"[A-Za-z0-9_./-]+",p) and not forbidden.search(p) for p in names)
+              assert not {"package.json","package-lock.json"}.intersection(names)
+              assert all(p in names for p in ("src/commands/member/gerarlink.js","src/utils/publicMediaLink.js","tests/public-media-link.test.js"))
+              mapping[base]=names
+              rows.append({"base":base,"changed_files":len(names),"ancestor":subprocess.run(["git","merge-base","--is-ancestor",base,target]).returncode==0})
+          updated=source[:start]+json.dumps(mapping,indent=2)+source[end:]
+          updated=updated.replace(match.group(0),"const targetCommit='"+target+"';",1)
+          anchor="   updateCommand(process.execPath,['--test','tests/ai-rich-classic3.test.js'"
+          assert updated.count(anchor)==1
+          extra="   for(const p of ['src/commands/member/gerarlink.js','src/utils/publicMediaLink.js','src/utils/aiRichObserver.js'])updateCommand(process.execPath,['--check',p]);\n   updateCommand(process.execPath,['--test','tests/public-media-link.test.js','tests/ai-rich-observer.test.js']);\n"
+          updated=updated.replace(anchor,extra+anchor,1)
+          (output/"altare-local-transcription-launch.js").write_text(updated,encoding="utf-8")
+          report={"target":target,"previous_target":old_target,"supported_bases":rows,"source_sha256":hashlib.sha256(source.encode()).hexdigest(),"generated_sha256":hashlib.sha256(updated.encode()).hexdigest(),"real_session_used":False,"deployment_performed":False}
+          (output/"launcher-report.json").write_text(json.dumps(report,indent=2)+"\n")
+          print("ALTARE_LAUNCHER_PREPARED",json.dumps(report))
+          PY
+      - name: Exercise update guard and rollback using only mocked Git operations
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/launcher-evidence"
+          node --check "$evidence/altare-local-transcription-launch.js"
+          node - "$evidence/altare-local-transcription-launch.js" <<'JS'
+          const fs=require("node:fs"),vm=require("node:vm"),assert=require("node:assert/strict");
+          const source=fs.readFileSync(process.argv[2],"utf8");
+          const target=source.match(/const targetCommit='([a-f0-9]{40})';/)[1];
+          const a=source.indexOf("const expectedChanges=")+"const expectedChanges=".length;
+          const b=source.indexOf("\n};",a)+2;
+          const map=JSON.parse(source.slice(a,b));
+          const start=source.indexOf("function updateCandidate(){");
+          const end=source.indexOf("\nfunction localPreflight()",start);
+          assert.ok(start>=0&&end>start);
+          const fn=source.slice(start,end);
+          const base="09273a1007972fc29938722e1d02572f113e34f5";
+          assert.equal(Object.keys(map).length,25);
+          function scenario(opts={}){
+            const calls=[];
+            const current=opts.current||base;
+            const context={targetCommit:target,expectedChanges:map,playPaths:[],process:{execPath:"node"},console:{log(){}},Error,updateCommand(cmd,args,capture){
+              calls.push([cmd,...args]);
+              if(cmd==="git"){
+                if(args[0]==="rev-parse")return args[1]==="HEAD"?current:opts.badFetch?"bad":target;
+                if(args[0]==="diff")return opts.badDiff?"unexpected.js":map[current].slice().sort().join("\n");
+                if(args[0]==="status")return opts.dirty?" M changed.js":"";
+                return;
+              }
+              if(opts.failTest&&args[0]==="--test")throw Error("mock test failure");
+            }};
+            let error;
+            try{vm.runInNewContext(fn+"\nupdateCandidate()",context,{timeout:1000});}catch(e){error=e.message;}
+            return {calls,error};
+          }
+          const normal=scenario();
+          assert.equal(normal.error,undefined);
+          assert.ok(normal.calls.some(x=>x[0]==="git"&&x[1]==="checkout"&&x[3]===target));
+          assert.ok(normal.calls.some(x=>x.includes("tests/public-media-link.test.js")));
+          assert.ok(normal.calls.some(x=>x.includes("tests/ai-rich-observer.test.js")));
+          const same=scenario({current:target});assert.equal(same.error,undefined);assert.equal(same.calls.length,1);
+          for(const [opts,expected] of [[{current:"a".repeat(40)},"CANDIDATE_MISMATCH"],[{badFetch:true},"FETCH_MISMATCH"],[{badDiff:true},"UNEXPECTED_CHANGED_FILES"],[{dirty:true},"LOCAL_CHANGES_PRESENT"]]){
+            const r=scenario(opts);assert.equal(r.error,expected);assert.ok(!r.calls.some(x=>x[0]==="git"&&x[1]==="checkout"));
+          }
+          const failed=scenario({failTest:true});assert.equal(failed.error,"UPDATE_TEST_FAILED_ROLLED_BACK");
+          assert.deepEqual(failed.calls.filter(x=>x[0]==="git"&&x[1]==="checkout").map(x=>x[3]),[target,base]);
+          console.log("ALTARE_LAUNCHER_GUARDS_AND_ROLLBACK_MOCK_OK");
+          JS
+      - name: Retain generated launcher and review evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: altare-gerarlink-launcher-rehearsal
+          path: ${{ runner.temp }}/launcher-evidence/
+          if-no-files-found: error
+          retention-days: 7
