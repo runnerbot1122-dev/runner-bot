@@ -1,0 +1,29 @@
+name: Gitplog poll media public contract review
+on:
+  push:
+    branches: [migration/gitplog]
+    paths: ['tools/gitplog-table-contract/poll-media-review.py','.github/workflows/gitplog-poll-media-review.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Inspect verified original package as data
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/gitplog-poll-media"
+          mkdir -p "$work"
+          curl -fsSL --proto '=https' --max-time 60 --max-filesize 67108864 https://registry.npmjs.org/gitplog/-/gitplog-1.1.1.tgz -o "$work/package.tgz"
+          python3 tools/gitplog-table-contract/poll-media-review.py "$work/package.tgz" "$work/poll-media-review.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gitplog-poll-media-review
+          path: ${{ runner.temp }}/gitplog-poll-media/poll-media-review.json
+          if-no-files-found: error
+          retention-days: 7
