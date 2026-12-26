@@ -2,7 +2,7 @@ name: Runner diagnostic mission receipts
 on:
   push:
     branches: [migration/gitplog]
-    paths: ['src/utils/aiMissionReceipts.js','src/utils/aiNaturalDiagnostics.js','src/utils/aiConversation.js','tests/ai-mission-receipts.test.js','.github/workflows/runner-mission-receipts.yml']
+    paths: ['src/utils/aiMissionReceipts.js','src/utils/aiNaturalDiagnostics.js','src/utils/aiDiagnosticGoals.js','tests/ai-diagnostic-goals.test.js','src/utils/aiConversation.js','tests/ai-mission-receipts.test.js','.github/workflows/runner-mission-receipts.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,4 +20,4 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: |
           node --check src/utils/aiConversation.js
-          node --test tests/ai-mission-receipts.test.js tests/ai-natural-diagnostics.test.js tests/ai-agent-orchestrator.test.js tests/ai-diagnostic-planner.test.js tests/ai-diagnostic-recovery.test.js
+          node --test tests/ai-diagnostic-goals.test.js tests/ai-mission-receipts.test.js tests/ai-natural-diagnostics.test.js tests/ai-agent-orchestrator.test.js tests/ai-diagnostic-planner.test.js tests/ai-diagnostic-recovery.test.js

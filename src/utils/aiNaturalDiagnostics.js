@@ -1,6 +1,7 @@
 "use strict";
 const {allowed}=require("./aiDeveloperInspector");
 const {missionReceipts,missionQuery}=require("./aiMissionReceipts");
+const {resolveGoal,previewGoal}=require("./aiDiagnosticGoals");
 const {snapshot}=require("./aiHostingStatus");
 const {interpretResources}=require("./aiDiagnosticInterpretation");
 const {catalogFor,validateSelection,validateGoal}=require("./aiToolSelection");
@@ -32,9 +33,10 @@ function createNaturalDiagnostics({registry,readHosting=snapshot,readTool=create
             return text===null?{text:"O histórico de diagnóstico fica disponível no privado do dono.",provider:"local",diagnostic:true}:{text,provider:"local",diagnostic:true};
         }
         const name=botName();
+        const goal=resolveGoal(ctx?.text,name);
         const ids=[...new Set([...(hostingGoal(ctx?.text,name)||[]),...(diagnosticGoal(ctx?.text,name)||[])])];
         const explicitPlan=typeof ctx?.text==="string"&&/^(?:diagnóstico|diagnostico|diagnosticar)\s+(?:completo|do bot|geral|integrado)(?:[.!?])?$/iu.test(ctx.text.trim());
-        if(!ids.length&&!explicitPlan)return null;
+        if(!goal&&!ids.length&&!explicitPlan)return null;
         const reply=text=>({text,provider:"local",diagnostic:true});
         // The handler independently verifies the origin for this new path.
         if(!allowed(ctx)||ctx.sender!==ctx.chat||ctx.naturalOwnerVerified!==true)return reply("As consultas de diagnóstico ficam disponíveis no privado do dono.");
@@ -46,9 +48,10 @@ function createNaturalDiagnostics({registry,readHosting=snapshot,readTool=create
             let steps;
             const catalog=catalogFor(registry.list(ctx));
             try{
-                const selection=explicitPlan&&!ids.length?(typeof selectTools==="function"?await selectTools({goal:validateGoal(ctx.text),catalog:structuredClone(catalog)}):{steps:["hosting_status","hosting_resources","github_ci","update"]}):{steps:ids};
+                const selection=goal?{steps:goal.steps}:explicitPlan&&!ids.length?(typeof selectTools==="function"?await selectTools({goal:validateGoal(ctx.text),catalog:structuredClone(catalog)}):{steps:["hosting_status","hosting_resources","github_ci","update"]}):{steps:ids};
                 steps=validateSelection(selection,catalog);
             }catch{return reply("Não consegui confirmar as ferramentas de diagnóstico disponíveis ou o pedido excede quatro consultas. Nenhuma consulta realizada.");}
+            if(goal?.preview)return reply(previewGoal(goal,steps));
             mission=receipts.begin(ctx,steps);
             const hostingOnly=steps.every(s=>s.name==="query_hosting");
             const lines=[hostingOnly?"Consultei o processo do bot:":"Consultei os dados solicitados:"];
@@ -90,6 +93,7 @@ function createNaturalDiagnostics({registry,readHosting=snapshot,readTool=create
             }
             if(!completed)lines[0]=hostingOnly?"Não consegui obter os dados do processo.":"Não consegui obter os dados solicitados.";
             else if(completed!==steps.length)lines[0]=hostingOnly?"Consegui consultar parte dos dados do processo:":"Consegui consultar parte dos dados solicitados:";
+            if(goal)lines.push("",goal.limit);
             if(findings)lines.push("Encontrei "+findings+" verificação(ões) de sintaxe com falha; nenhuma correção aplicada.");
             return reply(lines.join("\n"));
         }finally{receipts.finish(mission);busy.delete(key);active--;}
