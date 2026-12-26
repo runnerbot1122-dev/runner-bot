@@ -1,0 +1,157 @@
+name: Gitplog network and authentication context review
+on:
+  push:
+    branches: [migration/gitplog]
+    paths: ['.github/workflows/gitplog-network-context-review.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  static-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact archives and extract bounded source without running SDK code
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/gitplog-context-review"
+          mkdir -p "$work/sdk" "$work/parser"
+          curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 67108864 https://registry.npmjs.org/gitplog/-/gitplog-1.1.1.tgz -o "$work/sdk.tgz"
+          python3 - "$work" <<'PY'
+          import base64,hashlib,json,pathlib,sys,tarfile
+          p=pathlib.Path(sys.argv[1]); raw=(p/"sdk.tgz").read_bytes()
+          assert "sha512-"+base64.b64encode(hashlib.sha512(raw).digest()).decode()=="sha512-LgJcyWAKMWGxaxGt7D6pouAbawNWp4N9aYuHrgCQ7ys8vPtbjiKz+/F8cb92UjLVu0PToRTJzv+v4SZa6V3W6Q=="
+          with tarfile.open(p/"sdk.tgz","r:gz") as tar:
+              m=json.load(tar.extractfile("package/package.json"))
+              assert m["name"]=="gitplog" and m["version"]=="1.1.1"
+              count=0; size=0
+              for e in tar.getmembers():
+                  path=pathlib.PurePosixPath(e.name)
+                  if not e.isfile() or path.suffix not in (".js",".cjs",".mjs"): continue
+                  assert path.parts[0]=="package" and ".." not in path.parts and 0<e.size<=16*1024*1024
+                  count+=1; size+=e.size
+                  assert count<=1000 and size<=64*1024*1024
+                  dest=p/"sdk"/pathlib.Path(*path.parts[1:])
+                  dest.parent.mkdir(parents=True,exist_ok=True)
+                  assert not dest.exists()
+                  dest.write_bytes(tar.extractfile(e).read())
+              assert count
+              print("VERIFIED_JS_SOURCE_INVENTORY",count,size)
+          lock=json.loads(pathlib.Path("package-lock.json").read_text())["packages"]["node_modules/meriyah"]
+          assert lock["version"]=="7.4.2" and lock["resolved"]=="https://registry.npmjs.org/meriyah/-/meriyah-7.4.2.tgz"
+          (p/"parser-integrity").write_text(lock["integrity"])
+          PY
+          curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 16777216 https://registry.npmjs.org/meriyah/-/meriyah-7.4.2.tgz -o "$work/parser.tgz"
+          python3 - "$work" <<'PY'
+          import base64,hashlib,json,pathlib,sys,tarfile
+          p=pathlib.Path(sys.argv[1]); raw=(p/"parser.tgz").read_bytes()
+          assert "sha512-"+base64.b64encode(hashlib.sha512(raw).digest()).decode()==(p/"parser-integrity").read_text()
+          with tarfile.open(p/"parser.tgz","r:gz") as t:
+              m=json.load(t.extractfile("package/package.json")); assert m["name"]=="meriyah" and m["version"]=="7.4.2" and not m.get("dependencies")
+              for e in t.getmembers():
+                  q=pathlib.PurePosixPath(e.name)
+                  if not e.isfile(): continue
+                  assert q.parts[0]=="package" and ".." not in q.parts and e.size<=16*1024*1024
+                  dest=p/"parser"/pathlib.Path(*q.parts[1:]); dest.parent.mkdir(parents=True,exist_ok=True)
+                  dest.write_bytes(t.extractfile(e).read())
+          PY
+          echo "WORK=$work" >> "$GITHUB_ENV"
+      - name: Inspect AST call sites and sensitive references offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$WORK/review.cjs" <<'JS'
+          const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto');
+          const assert=require('node:assert/strict');
+          const parser=require('/review/parser');
+          const root='/review/sdk';
+          function files(dir){return fs.readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?files(path.join(dir,e.name)):[path.join(dir,e.name)]);}
+          function name(n){
+            if(!n)return '';
+            if(n.type==='Identifier'||n.type==='PrivateIdentifier')return n.name;
+            if(n.type==='Literal')return typeof n.value==='string'&&/^[A-Za-z_$][\w$]{0,80}$/.test(n.value)?n.value:'[literal]';
+            if(n.type==='MemberExpression')return [name(n.object),name(n.property)].filter(Boolean).join('.');
+            if(n.type==='ThisExpression')return 'this';
+            if(n.type==='ChainExpression')return name(n.expression);
+            return '';
+          }
+          function hosts(value){
+            if(typeof value!=='string')return [];
+            const r=[];
+            for(const m of value.matchAll(/(?:https?|wss?):\/\/([a-z0-9.-]+)(?=[:/?#\s]|$)/gi))r.push(m[1].toLowerCase());
+            if(value.toLowerCase().includes('pair.crysnovax.link'))r.push('pair.crysnovax.link');
+            return [...new Set(r)];
+          }
+          const sensitive=/\b(?:creds|credentials|authState|auth|registrationId|identityKey|signedIdentityKey|noiseKey|pairingCode|advSecretKey|session|keys|token|password|secret)\b/i;
+          const network=/(?:^|\.)(?:fetch|axios|request|httpRequest|httpsRequest|post|get|put|patch|delete|connect|WebSocket|send|sendNode|query|relayMessage|download|upload|exec|spawn|execFile|eval|Function)$/i;
+          const report={sdk:'gitplog@1.1.1',sdk_executed:false,network_enabled:false,files:[],parse_errors:[],external_host_sites:[],sensitive_call_sites:[],limits:'AST lexical references only; dynamic destinations, aliasing, reachability and complete data flow are not proven',release_approved:false};
+          for(const file of files(root).sort()){
+            const src=fs.readFileSync(file,'utf8'),rel=path.relative(root,file);
+            let ast;
+            try{ast=parser.parseModule(src,{loc:true,ranges:true,next:true,webcompat:true});}
+            catch(first){try{ast=parser.parseScript(src,{loc:true,ranges:true,next:true,webcompat:true});}catch(second){report.parse_errors.push({file:rel,line:second.line||null});continue;}}
+            const fileRow={file:rel,sha256:createHash('sha256').update(src).digest('hex'),external_hosts:[],auth_reference_count:0};
+            report.files.push(fileRow);
+            function walk(n,anc){
+              if(!n||typeof n.type!=='string')return;
+              const parent=anc.at(-1);
+              const fn=[...anc].reverse().find(x=>/Function|MethodDefinition/.test(x.type));
+              const owner=fn&&anc[anc.indexOf(fn)-1];
+              const context=fn?(name(fn.id)||name(owner?.id)||name(owner?.key)||'anonymous'):'module';
+              if(n.type==='Identifier'&&sensitive.test(n.name))fileRow.auth_reference_count++;
+              if(n.type==='Literal'||n.type==='TemplateElement'){
+                const found=hosts(n.type==='Literal'?n.value:n.value?.raw).filter(h=>!/(^|\.)(whatsapp\.com|whatsapp\.net|whatsapp\.biz)$/.test(h));
+                if(found.length){
+                  const call=[...anc].reverse().find(x=>x.type==='CallExpression'||x.type==='NewExpression');
+                  const variable=[...anc].reverse().find(x=>x.type==='VariableDeclarator');
+                  for(const host of found){
+                    if(!fileRow.external_hosts.includes(host))fileRow.external_hosts.push(host);
+                    report.external_host_sites.push({file:rel,line:n.loc.start.line,host,context,call:name(call?.callee)||null,binding:name(variable?.id)||null,parent:parent?.type||null});
+                  }
+                }
+              }
+              if(n.type==='CallExpression'||n.type==='NewExpression'){
+                const callee=name(n.callee);
+                if(network.test(callee)){
+                  const args=n.arguments||[];
+                  const identifiers=new Set(),argHosts=new Set();
+                  function collect(v){
+                    if(!v||typeof v.type!=='string')return;
+                    if(v.type==='Identifier'&&sensitive.test(v.name))identifiers.add(v.name);
+                    if(v.type==='Literal'||v.type==='TemplateElement')for(const h of hosts(v.type==='Literal'?v.value:v.value?.raw))argHosts.add(h);
+                    for(const [k,c] of Object.entries(v)){if(['loc','range','start','end'].includes(k))continue;if(Array.isArray(c))c.forEach(collect);else if(c&&typeof c==='object')collect(c);}
+                  }
+                  args.forEach(collect);
+                  if(identifiers.size||argHosts.size)report.sensitive_call_sites.push({file:rel,line:n.loc.start.line,context,callee,argument_types:args.map(a=>a.type),sensitive_identifiers:[...identifiers].sort(),literal_hosts:[...argHosts].sort()});
+                }
+              }
+              for(const [k,v] of Object.entries(n)){if(['loc','range','start','end'].includes(k))continue;if(Array.isArray(v))v.forEach(c=>walk(c,[...anc,n]));else if(v&&typeof v==='object')walk(v,[...anc,n]);}
+            }
+            walk(ast,[]);
+          }
+          const focus=report.external_host_sites.filter(x=>x.host==='pair.crysnovax.link');
+          report.focus_sites=focus;
+          const counts={parsed:report.files.length,parse_errors:report.parse_errors.length,external_host_sites:report.external_host_sites.length,sensitive_call_sites:report.sensitive_call_sites.length,focus_sites:focus.length};
+          fs.writeFileSync('/evidence/network-context.json',JSON.stringify(report,null,2)+'\n');
+          console.log('AST_CONTEXT_COUNTS',JSON.stringify(counts));
+          console.log('PAIR_HOST_CONTEXT',JSON.stringify(focus));
+          console.log('AUTH_ADJACENT_NETWORK_COUNTS',JSON.stringify(report.sensitive_call_sites.filter(x=>x.sensitive_identifiers.length).reduce((a,x)=>(a[x.file]=(a[x.file]||0)+1,a),{})));
+          assert.ok(report.files.length&&focus.length,'expected prior reference not found');
+          assert.equal(report.parse_errors.length,0,'static coverage incomplete');
+          console.log('STATIC_CONTEXT_INVENTORY_COMPLETE; MANUAL_FLOW_REVIEW_REQUIRED');
+          JS
+          mkdir -p "$WORK/evidence"
+          docker pull node:24-bookworm-slim
+          timeout 150s docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 2g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp --tmpfs /tmp:rw,noexec,nosuid,size=64m -v "$WORK:/review:ro" -v "$WORK/evidence:/evidence" -w /review node:24-bookworm-slim node --max-old-space-size=1536 review.cjs
+      - name: Retain static review evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitplog-network-context-review
+          path: ${{ runner.temp }}/gitplog-context-review/evidence/network-context.json
+          if-no-files-found: warn
+          retention-days: 7
