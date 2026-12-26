@@ -1,5 +1,6 @@
 name: Runner gerarlink upload diagnostics
 on:
+  workflow_dispatch:
   push:
     branches: [fix/gerarlink-upload-diagnostics]
   pull_request:
@@ -24,6 +25,8 @@ jobs:
           node -e 'const p=require("./package.json"); if(p.dependencies.gitplog||p.dependencies["@whiskeysockets/baileys"]!=="7.2.1")process.exit(1)'
           node --check src/commands/member/gerarlink.js
           node --check src/utils/publicMediaLink.js
+      - name: Validate isolated private storage adapter
+        run: node --test tests/signed-media-storage.test.js
       - name: Run mocked command and bounded media tests without network
         run: |
           set -euo pipefail
@@ -37,6 +40,8 @@ jobs:
 
 
   catbox-synthetic-probe:
+    # Explicit manual probe only; prior HTTP 412 remains unresolved.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
