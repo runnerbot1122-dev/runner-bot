@@ -2,7 +2,7 @@ name: Gitplog Domutils public export compatibility experiment
 on:
   push:
     branches: [migration/gitplog]
-    paths: ['.github/workflows/gitplog-domutils-export-rehearsal-rehearsal.yml']
+    paths: ['.github/workflows/gitplog-domutils-export-rehearsal.yml']
   workflow_dispatch:
 permissions:
   contents: read
