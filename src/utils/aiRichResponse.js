@@ -51,7 +51,13 @@ function createRichResponse({continuity=require("./aiRichContinuity").richContin
             if(!plan){
                 await ctx.sock.sendMessage(ctx.chat,{text:"Não consegui estruturar essa resposta agora. Você pode pedir uma explicação em texto ou tentar novamente."},{quoted:ctx.message});return true;
             }
-            if(plan.format==="text"){await ctx.sock.sendMessage(ctx.chat,{text:plan.text},{quoted:ctx.message});return true;}
+            const composed=require("./aiRichComposer").compose(plan,ctx.text,{validate:parsePlan,flatten:fallbackText});
+            if(!composed){
+                await ctx.sock.sendMessage(ctx.chat,{text:"Não consegui validar o formato dessa resposta."},{quoted:ctx.message});
+                return true;
+            }
+            if(composed.kind==="text"){await ctx.sock.sendMessage(ctx.chat,{text:composed.text},{quoted:ctx.message});return true;}
+            plan=composed.plan;
             const delivered=await deliver(ctx,plan);
             if(delivered===false)await ctx.sock.sendMessage(ctx.chat,{text:fallbackText(plan)},{quoted:ctx.message});
             if(delivered!==false)continuity.remember(ctx,plan,token);

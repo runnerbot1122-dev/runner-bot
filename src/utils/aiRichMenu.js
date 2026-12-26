@@ -105,4 +105,4 @@ function createRichMenu({now=Date.now,sendMenu=sendDraftMenu,sendCarousel=requir
     }
     return {open,select,presentPlan,clear};
 }
-module.exports={recognizes,recognizesQuick,recognizesCarousel,parseAction,createRichMenu,richMenu:createRichMenu(),MENU,QUICK,CAROUSEL,TTL};
+module.exports={recognizes,recognizesQuick,recognizesCarousel,parseAction,createRichMenu,richMenu:createRichMenu(),MENU,QUICK,CAROUSEL,TTL,CAPABILITIES:OPTIONS};

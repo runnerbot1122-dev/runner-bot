@@ -2,7 +2,7 @@ name: Runner rich conversation continuity
 on:
   push:
     branches: [migration/gitplog]
-    paths: ['src/utils/aiRichContinuity.js','src/utils/aiRichResponse.js','src/utils/aiNaturalConversation.js','src/utils/aiConversation.js','tests/ai-rich-continuity.test.js','.github/workflows/runner-rich-continuity.yml']
+    paths: ['src/utils/aiRichContinuity.js','src/utils/aiRichResponse.js','src/utils/aiRichComposer.js','src/utils/aiRichMenu.js','tests/ai-rich-composer.test.js','src/utils/aiNaturalConversation.js','src/utils/aiConversation.js','tests/ai-rich-continuity.test.js','.github/workflows/runner-rich-continuity.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,4 +21,4 @@ jobs:
       - run: |
           node --check src/utils/aiNaturalConversation.js
           node --check src/utils/aiConversation.js
-          node --test tests/ai-rich-continuity.test.js tests/ai-rich-response.test.js tests/ai-interactive-context.test.js tests/ai-multimodal-context.test.js
+          node --test tests/ai-rich-composer.test.js tests/ai-rich-continuity.test.js tests/ai-rich-response.test.js tests/ai-interactive-context.test.js tests/ai-multimodal-context.test.js
