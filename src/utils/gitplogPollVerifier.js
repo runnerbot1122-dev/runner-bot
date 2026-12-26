@@ -1,5 +1,5 @@
 "use strict";
-// Gitplog 1.1.1 wire contract observed in isolated CI 51885665645.
+// Gitplog 1.1.1 wire contract observed in isolated CI 51885665645 and 51886205192.
 // Caller must bind the exact SDK factory; never use this as a generic SDK verifier.
 const {validateAdvancedPoll,sendContent}=require("./aiAdvancedPolls");
 async function verifyGitplogPoll(input,{baileys,now=Date.now}={}){
@@ -14,9 +14,8 @@ async function verifyGitplogPoll(input,{baileys,now=Date.now}={}){
  if(wire.name!==p.name||!Array.isArray(wire.options)||JSON.stringify(wire.options.map(o=>o.optionName))!==JSON.stringify(p.values)||wire.selectableOptionsCount!==p.selectableCount)unsupported.push("seleção ou opções");
  if(Object.hasOwn(p,"endDate")&&(!Object.hasOwn(wire,"endTime")||Number(wire.endTime)!==Date.parse(p.endDate)))unsupported.push("expiração");
  if(Object.hasOwn(p,"canAddOption")&&(!Object.hasOwn(wire,"allowAddOption")||wire.allowAddOption!==p.canAddOption))unsupported.push("adição de opções");
- // Fail closed for explicit privacy requests until both values are proven
- // in the exact candidate. Never assume an omitted field means anonymous.
- if(Object.hasOwn(p,"hideVoter"))unsupported.push("privacidade dos votos");
+ // Require the exact explicit value: an absent field never implies anonymity.
+ if(Object.hasOwn(p,"hideVoter")&&(!Object.hasOwn(wire,"hideParticipantName")||wire.hideParticipantName!==p.hideVoter))unsupported.push("privacidade dos votos");
  return {supported:unsupported.length===0,unsupported};
 }
 module.exports={verifyGitplogPoll};

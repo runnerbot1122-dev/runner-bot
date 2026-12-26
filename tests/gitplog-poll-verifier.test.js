@@ -9,6 +9,7 @@ function sdk(change=()=>{}){
   const wire={name:poll.name,options:poll.values.map(optionName=>({optionName})),selectableOptionsCount:poll.selectableCount};
   if(poll.endDate)wire.endTime=poll.endDate.getTime();
   if(Object.hasOwn(poll,"canAddOption"))wire.allowAddOption=poll.canAddOption;
+  if(Object.hasOwn(poll,"hideVoter"))wire.hideParticipantName=poll.hideVoter;
   change(wire);return {pollCreationMessageV3:wire};
  },proto:{Message:{fromObject:x=>x,encode:x=>({finish:()=>Buffer.from(JSON.stringify(x))}),decode:x=>JSON.parse(Buffer.from(x).toString())}}};
 }
@@ -21,6 +22,9 @@ test("missing or altered values never pass including explicit false",async()=>{
  const result=await verifyGitplogPoll({...base,endDate,canAddOption:false},{baileys:sdk(w=>{w.endTime++;delete w.allowAddOption;}),now});
  assert.deepEqual(result.unsupported,["expiração","adição de opções"]);assert.equal(result.supported,false);
 });
-test("unconfirmed privacy must remain blocked for both values",async()=>{
- for(const hideVoter of [true,false])assert.deepEqual(await verifyGitplogPoll({...base,hideVoter},{baileys:sdk(),now}),{supported:false,unsupported:["privacidade dos votos"]});
+test("privacy preserves both explicit values in combination with expiry and add-option controls",async()=>{
+ for(const hideVoter of [true,false])for(const canAddOption of [true,false])assert.deepEqual(await verifyGitplogPoll({...base,endDate,hideVoter,canAddOption},{baileys:sdk(),now}),{supported:true,unsupported:[]});
+});
+test("missing or inverted privacy never passes for either explicit value",async()=>{
+ for(const hideVoter of [true,false])for(const change of [w=>delete w.hideParticipantName,w=>{w.hideParticipantName=!hideVoter;}])assert.deepEqual(await verifyGitplogPoll({...base,hideVoter},{baileys:sdk(change),now}),{supported:false,unsupported:["privacidade dos votos"]});
 });

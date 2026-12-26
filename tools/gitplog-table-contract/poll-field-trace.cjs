@@ -42,7 +42,7 @@ async function run(){
  }
  const now=Date.now;
  const expiry=future.toISOString();
- for(const [name,extra,want] of [["expiry",{endDate:expiry},true],["add_true",{canAddOption:true},true],["add_false",{canAddOption:false},true],["combined",{endDate:expiry,canAddOption:false},true],["privacy_true",{hideVoter:true},false],["privacy_false",{hideVoter:false},false]]){
+ for(const [name,extra,want] of [["expiry",{endDate:expiry},true],["add_true",{canAddOption:true},true],["add_false",{canAddOption:false},true],["combined",{endDate:expiry,canAddOption:false},true],["privacy_true",{hideVoter:true},true],["privacy_false",{hideVoter:false},true],["all_hidden_locked",{endDate:expiry,hideVoter:true,canAddOption:false},true],["all_visible_open",{endDate:expiry,hideVoter:false,canAddOption:true},true],["multi_hidden_locked",{selectableCount:0,endDate:expiry,hideVoter:true,canAddOption:false},true]]){
   const result=await verifyGitplogPoll({...base,...extra},{baileys:sdk,now});
   assert.equal(result.supported,want,name);
   console.log("GITPLOG_POLL_VERIFIER_RESULT",JSON.stringify({name,...result}));
