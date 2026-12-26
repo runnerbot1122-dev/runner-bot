@@ -1,5 +1,6 @@
 const replyNYX = require("../../utils/replyNYX");
 const fonteNYX = require("../../utils/fonteNYX");
+const {isAdvancedPollCommand,previewAdvancedPoll}=require("../../utils/gitplogPollCommand");
 
 const LIMITE_PERGUNTA = 300;
 const LIMITE_OPCAO = 100;
@@ -28,10 +29,14 @@ module.exports = {
     execute: async (ctx) => {
         const entrada = (ctx.args || []).join(" ").trim();
 
+        if (isAdvancedPollCommand(entrada)) {
+            return replyNYX(ctx, previewAdvancedPoll(ctx, entrada), "bot");
+        }
+
         if (!entrada) {
             return replyNYX(
                 ctx,
-                `📊 *ENQUETE*\n\nUso: *${ctx.prefix}enquete Pergunta | Opção 1 | Opção 2*\nExemplo: *${ctx.prefix}enquete Qual fruta você prefere? | Maçã | Banana | Uva*`,
+                `📊 *ENQUETE*\n\nUso: *${ctx.prefix}enquete Pergunta | Opção 1 | Opção 2*\nExemplo: *${ctx.prefix}enquete Qual fruta você prefere? | Maçã | Banana | Uva*\nPrévia experimental (dono): *${ctx.prefix}enquete avancada Qual? | A | B --end 1h --hide-voter*`,
                 "bot"
             );
         }
