@@ -59,6 +59,12 @@ function createMissionReceipts({now=Date.now}={}){
   return {record:r,steps,indices};
  }
  function clear(ctx){try{records.delete(scopeFor(ctx).key);}catch{}}
+ function snapshot(ctx){
+  if(!authorized(ctx))return null;
+  prune();const r=records.get(scopeFor(ctx).key);
+  if(!r)return null;
+  return {active:r.active,steps:r.steps.map(s=>({label:s.label,status:s.status}))};
+ }
  function report(ctx,view="all"){
   if(!["all","findings","pending","next"].includes(view))return null;
   if(!authorized(ctx))return null;
@@ -73,6 +79,6 @@ function createMissionReceipts({now=Date.now}={}){
   const labels={pending:"não concluída",checked:"consulta confirmada",finding:"falha de sintaxe observada",unconfirmed:"sem confirmação"};
   return [r.active?"Diagnóstico em andamento":"Último diagnóstico",known+"/"+r.steps.length+" consultas com resultado confirmado.",...r.steps.map((s,i)=>(i+1)+". "+s.label+" — "+labels[s.status]),"Consultas somente leitura. Resultado confirmado não significa que todo o bot está saudável. Nenhuma correção ou reexecução automática."].join("\n");
  }
- return {begin,mark,finish,clear,report,recover};
+ return {begin,mark,finish,clear,report,recover,snapshot};
 }
 module.exports={createMissionReceipts,missionReceipts:createMissionReceipts(),statusRequest,missionQuery,recoveryRequest,TTL};

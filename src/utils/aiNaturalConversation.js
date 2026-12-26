@@ -91,6 +91,7 @@ async function answerWithPresence(ctx,provider){
         if(await require("./aiRichContinuity").richContinuity.reformat(ctx))return;
         // Explicit, authenticated local mission questions must not reach an unrelated media or tool planner.
         if(process.env.BOT_DEV_ORCHESTRATOR==="true"&&typeof directText==="string"&&directText.trim()===ctx.text.trim()&&!ctx.message?.message?.extendedTextMessage?.contextInfo?.quotedMessage){
+            if(await require("./aiMissionPresentation").missionPresentation(ctx))return;
             const {missionReceipts,missionQuery}=require("./aiMissionReceipts");
             const view=missionQuery(ctx.text);
             if(view){
