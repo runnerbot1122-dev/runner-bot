@@ -31,10 +31,21 @@ function fileNameFor(type, content) {
 }
 
 
-let active=0;
+let active=0,signedRuntime;
+function signedMode(){return typeof process!=="undefined"&&process.env?.RUNNER_MEDIA_LINK_PROVIDER==="supabase";}
+function ownImage(ctx,media){
+ if(ctx.isOwner!==true||ctx.isInternal===true||ctx.aiToolCall===true||media.type!=="imageMessage"||ctx.message?.key?.fromMe!==false||ctx.message?.key?.remoteJid!==ctx.chat||typeof ctx.sender!=="string"||!ctx.sender)return false;
+ if(ctx.isGroup===true&&ctx.message.key.participant!==ctx.sender&&ctx.message.key.participantAlt!==ctx.sender)return false;
+ if(ctx.isGroup!==true&&ctx.chat!==ctx.sender)return false;
+ return !media.quoted||media.author===ctx.sender;
+}
 // Never expose request headers, response bodies, URLs, media or raw exceptions.
 function failureCode(error,stage){
  if(error?.message==="media_size_limit")return "MEDIA_SIZE";
+ if(stage==="storage"){
+  const code=error?.message;
+  return ["storage_configuration_invalid","storage_auth_failed","storage_auth_invalid","storage_image_invalid","storage_session_invalid","storage_object_invalid","storage_upload_failed","storage_sign_failed","storage_signed_url_invalid","storage_pilot_quota"].includes(code)?code.toUpperCase():"STORAGE_FAILED";
+ }
  if(stage==="upload"){
   if(error?.message==="invalid_upload_url")return "CATBOX_INVALID_RESPONSE";
   const status=error?.response?.status;
@@ -63,14 +74,24 @@ module.exports={
   let media;
   try{media=selectPublicMedia(ctx.message);}
   catch{return say("❌ Mídia temporária, de visualização única ou inválida não pode ser publicada.");}
-  if(!media)return say(`🔗 Envie uma mídia própria ou responda a uma mídia autorizada com ${ctx.prefix}gerarlink. O arquivo ficará público no Catbox.`);
+  const useSigned=signedMode();
+  if(!media)return say(useSigned?`🔗 Envie uma imagem própria ou responda à sua própria imagem com ${ctx.prefix}gerarlink. O link dura uma hora.`:`🔗 Envie uma mídia própria ou responda a uma mídia autorizada com ${ctx.prefix}gerarlink. O arquivo ficará público no Catbox.`);
+  if(useSigned&&!ownImage(ctx,media))return say("❌ Neste piloto, use uma imagem própria no chat autorizado do dono.");
   if(active>=2)return say("⏳ Já existem uploads em andamento. Tente mais tarde.");
   active++;
   let stage="download";
   try{
    try{await ctx.react("🔗");}catch{}
-   const buffer=await readLimitedMedia(media,downloadContentFromMessage);
+   const buffer=await readLimitedMedia(media,downloadContentFromMessage,useSigned?{limit:2*1024*1024}:{});
    const mime=media.content?.mimetype||"application/octet-stream";
+   if(useSigned){
+    stage="storage";
+    if(!signedRuntime)signedRuntime=require("../../utils/signedMediaRuntime").createSignedMediaRuntime({post:(...args)=>axios.post(...args)});
+    await ctx.reply("🔗 Gerando link temporário (1 hora)...");
+    const result=await signedRuntime.uploadImage(buffer,mime);
+    stage="reply";
+    return say("✅ Link temporário gerado!\n\n🔗 "+result.url+"\n\n⏳ Expira em 1 hora. Compartilhe apenas se desejar dar acesso à imagem.");
+   }
    await ctx.reply("🔗 Publicando arquivo no Catbox...");
    stage="upload";
    const url=await upload(buffer,fileNameFor(media.type,media.content),mime);
@@ -91,7 +112,7 @@ module.exports={
   }catch(error){
    const code=failureCode(error,stage);
    console.warn("[GERARLINK]",code);
-   return say(code==="MEDIA_SIZE"?"❌ A mídia deve ter no máximo 50 MB.":`❌ Não consegui gerar o link.\nDiagnóstico: ${code}`);
+   return say(code==="MEDIA_SIZE"?(useSigned?"❌ A imagem deve ter no máximo 2 MB.":"❌ A mídia deve ter no máximo 50 MB."):`❌ Não consegui gerar o link.\nDiagnóstico: ${code}`);
   }finally{active--;}
  }
 };
