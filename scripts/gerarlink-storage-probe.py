@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Synthetic Storage probe; Python 3 standard library only."""
+import getpass
+import json
+import re
+import struct
+import sys
+import urllib.error
+import urllib.request
+import uuid
+import zlib
+
+UUID = re.compile(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\Z')
+TOKEN = re.compile(r'[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\Z')
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def png():
+    def chunk(name, data):
+        body = name + data
+        return struct.pack('>I', len(data)) + body + struct.pack('>I', zlib.crc32(body) & 0xffffffff)
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 2, 2, 8, 2, 0, 0, 0))
+            + chunk(b'IDAT', zlib.compress(bytes([0,20,90,160,20,90,160]*2))) + chunk(b'IEND', b''))
+
+
+def request(url, method, headers, data=None):
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.build_opener(NoRedirect(), urllib.request.ProxyHandler({})).open(req, timeout=25) as res:
+            body = res.read(32769)
+            if len(body) > 32768:
+                raise ValueError('RESPONSE_LIMIT')
+            return res.status, body
+    except urllib.error.HTTPError as e:
+        code = e.code
+        e.close()
+        return code, b''
+
+
+def run(origin, key, uid, email, password, call=request, report=print):
+    if not re.fullmatch(r'https://[a-z0-9]{20}\.supabase\.co', origin) or not re.fullmatch(r'sb_publishable_[A-Za-z0-9_-]{10,200}', key) or not UUID.fullmatch(uid) or '@' not in email or len(password) < 16:
+        raise ValueError('CONFIG_INVALID')
+    base = origin + '/storage/v1'
+    bucket = 'runner-media-private'
+    path = uid + '/' + str(uuid.uuid4()) + '.png'
+    obj = bucket + '/' + path
+    image = png()
+    stage, uploaded, success = 'AUTH', False, False
+    headers = {}
+    def check(status):
+        if not 200 <= status < 300:
+            raise ValueError('HTTP_' + str(status))
+    def post(url, data, hdr):
+        return call(url, 'POST', dict(hdr, **{'Content-Type':'application/json'}), json.dumps(data).encode())
+    try:
+        status, body = post(origin+'/auth/v1/token?grant_type=password', {'email':email,'password':password}, {'apikey':key})
+        check(status)
+        data = json.loads(body)
+        token = data.get('access_token', '')
+        if data.get('user', {}).get('id') != uid or not isinstance(token, str) or len(token)>8192 or not TOKEN.fullmatch(token):
+            raise ValueError('AUTH_IDENTITY_INVALID')
+        headers = {'apikey':key,'Authorization':'Bearer '+token}
+        report('AUTH_OK')
+        stage = 'UPLOAD'
+        status, _ = call(base+'/object/'+obj, 'POST', dict(headers, **{'Content-Type':'image/png','x-upsert':'false'}), image)
+        check(status)
+        uploaded = True
+        report('UPLOAD_OK')
+        stage = 'UNSIGNED_ACCESS'
+        status, _ = call(base+'/object/public/'+obj,'GET',{})
+        if status not in (400,401,403,404):
+            raise ValueError('UNSIGNED_ACCESS_UNEXPECTED')
+        report('UNSIGNED_ACCESS_DENIED')
+        stage = 'SIGN'
+        status, body = post(base+'/object/sign/'+obj,{'expiresIn':3600},headers)
+        check(status)
+        rel = json.loads(body).get('signedURL','')
+        prefix = '/object/sign/'+obj+'?token='
+        if not isinstance(rel,str) or len(rel)>8192 or not rel.startswith(prefix) or not TOKEN.fullmatch(rel[len(prefix):]):
+            raise ValueError('SIGNED_URL_INVALID')
+        report('SIGNED_URL_OK')
+        stage = 'DOWNLOAD'
+        status, body = call(base+rel,'GET',{})
+        check(status)
+        if body != image:
+            raise ValueError('SYNTHETIC_BYTES_DIFFER')
+        report('SIGNED_DOWNLOAD_BYTES_OK')
+        success = True
+    except Exception as e:
+        msg = str(e)
+        safe = re.fullmatch(r'HTTP_[1-5][0-9]{2}|AUTH_IDENTITY_INVALID|UNSIGNED_ACCESS_UNEXPECTED|SIGNED_URL_INVALID|SYNTHETIC_BYTES_DIFFER|RESPONSE_LIMIT',msg)
+        report('PROBE_FAILED '+stage+' '+(msg if safe else 'TRANSPORT_OR_RESPONSE_ERROR'))
+    finally:
+        if uploaded:
+            try:
+                status, _ = call(base+'/object/'+bucket,'DELETE',dict(headers,**{'Content-Type':'application/json'}),json.dumps({'prefixes':[path]}).encode())
+                check(status)
+                status, _ = call(base+'/object/authenticated/'+obj,'GET',headers)
+                if status not in (400,403,404):
+                    raise ValueError('CLEANUP_NOT_VERIFIED')
+                report('CLEANUP_OK')
+            except Exception:
+                report('CLEANUP_FAILED: synthetic object may remain')
+                success = False
+    if success:
+        report('RUNNER_STORAGE_PROBE_OK')
+    return success
+
+
+def main():
+    if len(sys.argv)!=4 or not sys.stdin.isatty():
+        print('INTERACTIVE_TERMINAL_REQUIRED'); return 1
+    try:
+        # Fail closed if getpass cannot disable terminal echo.
+        import warnings
+        warnings.simplefilter('error', getpass.GetPassWarning)
+        email = input('E-mail do usuario exclusivo: ').strip()
+        password = getpass.getpass('Senha (oculta): ')
+        return 0 if run(*sys.argv[1:],email,password) else 1
+    except (Exception, KeyboardInterrupt):
+        print('TESTE_NAO_APROVADO: CONFIG_OU_TERMINAL'); return 1
+
+if __name__ == '__main__':
+    sys.exit(main())
