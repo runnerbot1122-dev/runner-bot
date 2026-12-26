@@ -1,0 +1,137 @@
+name: Gitplog integrated Jimp remediation
+on:
+  push:
+    branches: [migration/gitplog]
+    paths: ['.github/workflows/gitplog-integrated-jimp-rehearsal.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve validated baseline and published Jimp upgrade
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/gitplog-integrated-jimp"
+          mkdir -p "$work/before" "$work/after"
+          cp package.json package-lock.json "$work/before/"
+          git grep -il -E "require\(['\"]jimp['\"]\)|from ['\"]jimp['\"]|import\(['\"]jimp['\"]\)" -- '*.js' '*.cjs' '*.mjs' > "$work/jimp-consumers.txt" || test "$?" = 1
+          python3 - "$work/before/package.json" <<'PY'
+          import json,pathlib,sys
+          p=pathlib.Path(sys.argv[1]); d=json.loads(p.read_text())
+          assert d["dependencies"]["jimp"]=="^1.6.1"
+          overrides=d.setdefault("overrides",{})
+          for k,v in {"minimatch":"3.1.4","ws":"8.23.0","link-preview-js":"4.0.4","parse5":"8.1.1"}.items():
+              if k in overrides or k in d.get("dependencies",{}):
+                  raise SystemExit("EXISTING_POLICY_REVIEW_REQUIRED:"+k)
+              overrides[k]=v
+          p.write_text(json.dumps(d,indent=2)+"\n")
+          PY
+          docker pull node:24-bookworm-slim
+          common=(--rm --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 3g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache)
+          docker run "${common[@]}" -v "$work/before:/audit" -w /audit node:24-bookworm-slim npm install --package-lock-only --ignore-scripts --no-audit --no-fund --save-exact gitplog@1.1.1
+          cp "$work/before/"{package.json,package-lock.json} "$work/after/"
+          docker run "${common[@]}" -v "$work/after:/audit" -w /audit node:24-bookworm-slim npm install --package-lock-only --ignore-scripts --no-audit --no-fund --save-exact jimp@2.3.1
+          for stage in before after; do
+            docker run "${common[@]}" -v "$work/$stage:/audit" -w /audit node:24-bookworm-slim sh -eu -c '
+              rc=0
+              npm audit --package-lock-only --ignore-scripts --omit=dev --json > audit.json || rc=$?
+              printf "%s\n" "$rc" > audit-exit.txt
+            '
+          done
+          echo "WORK=$work" >> "$GITHUB_ENV"
+      - name: Compare audit IDs and validate actual resolved Jimp family
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$WORK" <<'PY'
+          import json,pathlib,sys
+          p=pathlib.Path(sys.argv[1])
+          prior={"1113459","1113538","1113546","1251030","1118723","1164702","1253787"}
+          target="1243066"
+          def read(stage):
+              folder=p/stage
+              lock=json.loads((folder/"package-lock.json").read_text())["packages"]
+              a=json.loads((folder/"audit.json").read_text())
+              assert int((folder/"audit-exit.txt").read_text()) in (0,1) and not a.get("error") and "vulnerabilities" in a and "vulnerabilities" in a.get("metadata",{})
+              sdk=lock["node_modules/gitplog"]
+              assert sdk["version"]=="1.1.1" and sdk["integrity"]=="sha512-LgJcyWAKMWGxaxGt7D6pouAbawNWp4N9aYuHrgCQ7ys8vPtbjiKz+/F8cb92UjLVu0PToRTJzv+v4SZa6V3W6Q=="
+              for name,version in {"minimatch":"3.1.4","ws":"8.23.0","link-preview-js":"4.0.4","parse5":"8.1.1"}.items():
+                  got={v["version"] for k,v in lock.items() if k.endswith("/"+name)}
+                  assert got=={version},(name,got)
+              direct={str(v.get("source") or v.get("url")):{"package":k,"severity":v.get("severity"),"url":v.get("url")} for k,e in a["vulnerabilities"].items() for v in e.get("via",[]) if isinstance(v,dict)}
+              family={k:v["version"] for k,v in lock.items() if k.endswith("/jimp") or k.endswith("/zod") or "/@jimp/" in k and "/node_modules/" not in k.split("/@jimp/",1)[1]}
+              return lock,direct,family,a["metadata"]["vulnerabilities"]
+          b,bd,bf,bc=read("before"); a,ad,af,ac=read("after")
+          report={"before":bc,"after":ac,"family_before":bf,"family_after":af,"removed_direct":{k:bd[k] for k in sorted(bd.keys()-ad.keys())},"new_direct":{k:ad[k] for k in sorted(ad.keys()-bd.keys())},"remaining_prior_targets":sorted(prior&ad.keys()),"zod_target_remaining":target in ad,"changed_existing_entries":sorted(k for k in b.keys()&a.keys() if k and b[k]!=a[k]),"added_entries":sorted(a.keys()-b.keys()),"removed_entries":sorted(b.keys()-a.keys()),"release_approved":False}
+          (p/"comparison.json").write_text(json.dumps(report,indent=2)+"\n")
+          print("JIMP_COMPARISON",json.dumps(report))
+          assert b["node_modules/jimp"]["version"]=="1.6.1"
+          assert a["node_modules/jimp"]["version"]=="2.3.1"
+          assert target in bd and target not in ad and not prior&ad.keys()
+          assert not any(v["severity"] in ("high","critical") for v in report["new_direct"].values())
+          zod={v for k,v in af.items() if k.endswith("/zod")}
+          assert zod=={"4.6.7"},zod
+          print("ZOD_TARGET_CLEARED; RELEASE_GATE_REMAINS")
+          PY
+      - name: Compare representative image operations offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$WORK/image-check.cjs" <<'JS'
+          const assert=require('node:assert/strict');
+          const {Jimp,JimpMime}=require('jimp');
+          const {createHash}=require('node:crypto');
+          (async()=>{
+            assert.equal(typeof Jimp,'function');
+            assert.equal(typeof Jimp.read,'function');
+            assert.equal(JimpMime.png,'image/png');
+            const img=new Jimp({width:32,height:24,color:0x336699ff});
+            const fixture=await img.getBuffer(JimpMime.png);
+            const decoded=await Jimp.read(fixture);
+            assert.equal(decoded.bitmap.width,32);
+            assert.equal(decoded.bitmap.height,24);
+            assert.equal(decoded.getPixelColor(0,0),0x336699ff);
+            const resized=decoded.clone().resize({w:16,h:12});
+            assert.equal(resized.bitmap.width,16);
+            assert.equal(resized.bitmap.height,12);
+            const cropped=decoded.clone().crop({x:2,y:3,w:12,h:10});
+            assert.equal(cropped.bitmap.width,12);
+            assert.equal(cropped.bitmap.height,10);
+            const overlay=new Jimp({width:4,height:4,color:0xff0000ff});
+            const composited=decoded.clone().blit({src:overlay,x:1,y:1});
+            assert.equal(composited.getPixelColor(1,1),0xff0000ff);
+            const jpeg=await composited.getBuffer(JimpMime.jpeg,{quality:80});
+            const jpegDecoded=await Jimp.read(jpeg);
+            assert.equal(jpegDecoded.bitmap.width,32);
+            assert.equal(jpegDecoded.bitmap.height,24);
+            console.log('JIMP_IMAGE_OPERATIONS_OK',JSON.stringify({png:createHash('sha256').update(fixture).digest('hex'),jpegBytes:jpeg.length}));
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          JS
+          for stage in before after; do
+            cp "$WORK/image-check.cjs" "$WORK/$stage/"
+            docker run --rm --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 3g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache -v "$WORK/$stage:/audit" -w /audit node:24-bookworm-slim npm ci --ignore-scripts --no-audit --no-fund
+            echo "IMAGE_TEST_STAGE $stage"
+            timeout 60s docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 1g --cpus 1 --user "$(id -u):$(id -g)" -e HOME=/tmp --tmpfs /tmp:rw,noexec,nosuid,size=64m -v "$WORK/$stage:/audit:ro" -w /audit node:24-bookworm-slim node image-check.cjs
+          done
+      - name: Retain comparison evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitplog-integrated-jimp
+          path: |
+            ${{ runner.temp }}/gitplog-integrated-jimp/comparison.json
+            ${{ runner.temp }}/gitplog-integrated-jimp/jimp-consumers.txt
+            ${{ runner.temp }}/gitplog-integrated-jimp/before/package-lock.json
+            ${{ runner.temp }}/gitplog-integrated-jimp/before/audit.json
+            ${{ runner.temp }}/gitplog-integrated-jimp/after/package.json
+            ${{ runner.temp }}/gitplog-integrated-jimp/after/package-lock.json
+            ${{ runner.temp }}/gitplog-integrated-jimp/after/audit.json
+          if-no-files-found: warn
+          retention-days: 7
