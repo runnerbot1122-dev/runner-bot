@@ -1,0 +1,40 @@
+name: Rich message cross codec compatibility
+on:
+  push:
+    branches: [migration/gitplog]
+    paths: ['tools/table-sdk-comparison/cross-codec.mjs','.github/workflows/rich-cross-codec.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare disposable packages without lifecycle scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/rich-cross-codec"
+          mkdir -p "$work"
+          cp tools/table-sdk-comparison/cross-codec.mjs "$work/"
+          printf '%s\n' '{"name":"runner-cross-codec-probe","private":true,"version":"0.0.0","dependencies":{"@whiskeysockets/baileys":"7.3.0","@cielstave/baileys":"1.0.0"}}' > "$work/package.json"
+          docker pull node:24-bookworm-slim
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --pids-limit 128 --memory 2g -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache -v "$work:/audit" -w /audit node:24-bookworm-slim sh -eu -c '
+            npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+            node -e "const p=require(\"./package-lock.json\").packages;for(const [n,v,h] of [[\"@whiskeysockets/baileys\",\"7.3.0\",\"sha512-TP6vhA/AfAQAiuaJNpp9X05GN0QAPQAnlDxGGuCzXGE4jhjnLauPeCTwoKjJXFA1TdmZ87uTbY76XYDiV9ltgQ==\"],[\"@cielstave/baileys\",\"1.0.0\",\"sha512-nCIMz34bE1gFQ/UACspPU4Oob9wbWkjxJOnRNneIXm2MBmqTISnIxseucgxnq/AQeA+K+oz1I9FsgCuWzmhl3Q==\"]]){const x=p[\"node_modules/\"+n];if(x?.version!==v||x.integrity!==h)throw Error(\"integrity_mismatch\");}console.log(\"CROSS_CODEC_LOCK_VERIFIED\");"
+            npm ci --ignore-scripts --no-audit --no-fund
+          '
+      - name: Compare synthetic rich payloads offline
+        run: |
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --pids-limit 128 --memory 1g --tmpfs /tmp:rw,noexec,nosuid,size=64m -e HOME=/tmp -v "$RUNNER_TEMP/rich-cross-codec:/audit:ro" -w /audit node:24-bookworm-slim node cross-codec.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rich-cross-codec-lock
+          path: ${{ runner.temp }}/rich-cross-codec/package-lock.json
+          if-no-files-found: warn
+          retention-days: 7
