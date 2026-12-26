@@ -49,8 +49,6 @@ module.exports={
   try{media=selectPublicMedia(ctx.message);}
   catch{return say("❌ Mídia temporária, de visualização única ou inválida não pode ser publicada.");}
   if(!media)return say(`🔗 Envie uma mídia própria ou responda a uma mídia autorizada com ${ctx.prefix}gerarlink. O arquivo ficará público no Catbox.`);
-  const args=(ctx.args||[]).join(" ").trim().toLowerCase();
-  if(media.quoted&&args!=="publico"&&args!=="público")return say(`⚠️ O arquivo respondido ficará público no Catbox. Se você tem autorização para publicá-lo, responda à mesma mídia com ${ctx.prefix}gerarlink publico.`);
   if(active>=2)return say("⏳ Já existem uploads em andamento. Tente mais tarde.");
   active++;
   try{

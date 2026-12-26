@@ -32,3 +32,26 @@ test("poll hint checks file signatures and size, not just MIME",()=>{
  assert.equal(pollImageCompatible(jpg,"image/png"),false);
  assert.equal(pollImageCompatible(Buffer.alloc(2*1024*1024+1),"image/jpeg"),false);
 });
+
+test("gerarlink accepts an ordinary quoted image without additional arguments",async()=>{
+ const fs=require("node:fs"),vm=require("node:vm"),path=require("node:path");
+ const helper=require("../src/utils/publicMediaLink");
+ const source=fs.readFileSync(path.join(__dirname,"../src/commands/member/gerarlink.js"),"utf8");
+ const bytes=Buffer.from([255,216,255,...Array(16).fill(1),255,217]);
+ const calls=[],replies=[];
+ class Form {append(){} getHeaders(){return {};}}
+ const module={exports:{}};
+ vm.runInNewContext(source,{module,Buffer,Error,require:id=>{
+  if(id==="axios")return {post:async(url)=>{calls.push(url);return {data:"https://files.catbox.moe/test.jpg"};}};
+  if(id==="form-data")return Form;
+  if(id==="@whiskeysockets/baileys")return {downloadContentFromMessage:async()=> (async function*(){yield bytes;})()};
+  if(id==="../../utils/replyNYX")return async(ctx,text)=>{replies.push(text);};
+  if(id==="../../utils/publicMediaLink")return helper;
+  if(id==="../../utils/soundStickerKit")return {};
+  throw Error("unexpected dependency");
+ }});
+ await module.exports.execute({prefix:"7",args:[],message:{message:{extendedTextMessage:{contextInfo:{quotedMessage:{imageMessage:{mimetype:"image/jpeg",fileLength:bytes.length}}}}}},react:async()=>{},reply:async()=>{}});
+ assert.deepEqual(calls,["https://catbox.moe/user/api.php"]);
+ assert.match(replies.at(-1),/Link público gerado/);
+ assert.match(replies.at(-1),/Nome :: https:\/\/files.catbox.moe\/test.jpg/);
+});
