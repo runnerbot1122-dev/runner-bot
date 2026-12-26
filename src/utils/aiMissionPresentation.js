@@ -1,15 +1,9 @@
 "use strict";
 // Build presentation from authenticated diagnostic receipts, not model output.
 // No raw tool data, command execution, client identity, or unverified table send.
-const {validateTable}=require("./aiRichTable");
+const {buildMissionTable,STATUS}=require("./aiMissionTable");
 const {parsePlan,fallbackText}=require("./aiRichResponse");
 const {allowedOwnerChat}=require("./aiOwnerChatAccess");
-const STATUS=Object.freeze({
- checked:Object.freeze({label:"Consulta confirmada",detail:"A consulta retornou dados verificáveis. Isso não significa que o componente está saudável."}),
- finding:Object.freeze({label:"Falha de sintaxe observada",detail:"A verificação encontrou uma falha de sintaxe. Nenhuma correção foi aplicada."}),
- unconfirmed:Object.freeze({label:"Sem confirmação",detail:"Não foi possível confirmar o resultado desta consulta. Isso não comprova uma falha do componente."}),
- pending:Object.freeze({label:"Não concluída",detail:"A consulta ainda não tem resultado confirmado neste registro."})
-});
 function requestedPresentation(text){
  if(typeof text!=="string"||text.length>180)return null;
  const s=text.trim().normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().replace(/\s+/g," ");
@@ -18,11 +12,11 @@ function requestedPresentation(text){
  return match[1].includes("lista")?"list":match[1].includes("botoes")?"quick":"table";
 }
 function presentation(snapshot,format){
- if(!snapshot||typeof snapshot.active!=="boolean"||!Array.isArray(snapshot.steps)||!snapshot.steps.length||snapshot.steps.length>4||!snapshot.steps.every(s=>s&&typeof s.label==="string"&&Object.hasOwn(STATUS,s.status)))return null;
- const title=snapshot.active?"Diagnóstico em andamento":"Último diagnóstico";
+ const table=buildMissionTable(snapshot);
+ if(!table)return null;
+ const title=table.title;
  const confirmed=snapshot.steps.filter(s=>s.status==="checked"||s.status==="finding").length;
  const text=title+" — "+confirmed+"/"+snapshot.steps.length+" consultas com resultado confirmado.\nRegistro do momento da solicitação; selecione uma etapa. Nenhuma consulta será repetida.";
- const table=validateTable({title,headers:["Consulta","Resultado"],rows:snapshot.steps.map(s=>[s.label,STATUS[s.status].label])});
  if(format==="table")return {kind:"table_draft",table};
  if(!["quick","list"].includes(format))return null;
  const options=snapshot.steps.map((s,i)=>({label:(i+1)+". "+s.label,description:STATUS[s.status].label,answer:s.label+": "+STATUS[s.status].label+". "+STATUS[s.status].detail+" Registro anterior; não é uma nova medição."}));

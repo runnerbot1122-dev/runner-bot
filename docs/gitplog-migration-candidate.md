@@ -62,3 +62,11 @@ None of the candidates is approved. No more blind major-version overrides. Retai
 The Railway service is the health-only image pinned to 2f3c9d0d618412877b2a4af13a58bbe119bb8f3b; SDK not installed in the running image, no pairing route. Verified deployment fb214d04-3a1a-48b5-9cbf-ef7d50c31503. Keep it unchanged. No production code, database, volume contents or session migration.
 
 Next acceptance gate: a released, exact compatible package/lock with audit and functional checks, followed by bounded offline SDK verification and separate explicit review of any live test. If unavailable, reassess SDK choice rather than relaxing checks or claiming native rendering.
+
+## Return to Gitplog after alternative builder comparison
+
+Run 51882943169 demonstrated byte-identical direct table payloads between the existing builder and Cielstave for the synthetic fixture. Do not add the alternative SDK to the application. The migration focus returns to the pinned Gitplog 1.1.1 public sendRichAIResponse contract, following the owner's maintainer discussion. The previously retrieved regression report 17872429392 identifies 42 of 50 additional failures with explicit version guards; seven are unclassified poll tests and one is an assertion in the old table matrix. None is waived.
+
+The diagnostic presentation and Gitplog adapter now share the same table data model via aiMissionTable.js and prepareGitplogTable. The integration test exercises this exact public-method shape using a mock socket only. No runtime approval or client rendering claim.
+
+Additional review item: public OSV advisory MAL-2026-16199 concerns the distinct npm package plogme versions 1.0.0–1.0.3, not a demonstrated finding in the exact gitplog 1.1.1 archive. Review source: https://osv.dev/vulnerability/MAL-2026-16199 . Do not conflate the packages or infer credential compromise from the advisory alone. Existing dependency and auth/network review gates remain unresolved. Keep the production runtime and Railway health-only service unchanged.
