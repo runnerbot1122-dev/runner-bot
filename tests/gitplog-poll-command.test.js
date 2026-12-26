@@ -88,3 +88,14 @@ test("rejects unsafe URL forms and never downloads for unauthorized requests",as
  await previewLocalPoll(localCtx,"Q | A :: https://files.catbox.moe/a.jpg | B",{authorize:()=>false,now,resolveRemote:async()=>{calls++;}});
  assert.equal(calls,0);
 });
+
+test("shared preparation rejects scope changes before resolving remaining URLs",async()=>{
+ const {prepareParsedImagePoll}=require("../src/utils/gitplogPollInput");
+ const bytes=await resolvePollAsset("menu-principal");
+ const parsed=parseAdvancedPollCommand("Q | A :: https://files.catbox.moe/a.jpg | B :: https://files.catbox.moe/b.jpg --end 1h",{now});
+ let current=true,calls=0;
+ await assert.rejects(prepareParsedImagePoll(parsed,{now,current:()=>current,resolveRemote:async()=>{calls++;current=false;return bytes;}}),/poll_asset_unavailable/);
+ assert.equal(calls,1);
+ await assert.rejects(prepareParsedImagePoll(parsed,{now,resolveRemote:async()=>{calls++;return bytes;}}),/poll_asset_unavailable/);
+ assert.equal(calls,1);
+});

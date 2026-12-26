@@ -2,7 +2,7 @@ name: Gitplog extended poll field trace
 on:
   push:
     branches: [migration/gitplog]
-    paths: ['tools/gitplog-table-contract/poll-field-trace.cjs','tools/gitplog-table-contract/poll-image-probe.cjs','tools/gitplog-table-contract/poll-image-dedicated.cjs','src/utils/gitplogPollVerifier.js','tests/gitplog-poll-verifier.test.js','.github/workflows/gitplog-poll-field-trace.yml']
+    paths: ['tools/gitplog-table-contract/poll-field-trace.cjs','tools/gitplog-table-contract/poll-image-probe.cjs','tools/gitplog-table-contract/poll-image-dedicated.cjs','src/utils/gitplogPollVerifier.js','src/utils/gitplogPollInput.js','src/utils/gitplogPollRemoteAssets.js','src/utils/gitplogPollAssets.js','src/utils/gitplogPollImages.js','tests/gitplog-poll-verifier.test.js','.github/workflows/gitplog-poll-field-trace.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,7 +20,7 @@ jobs:
           set -euo pipefail
           work="$RUNNER_TEMP/gitplog-poll-trace"
           mkdir -p "$work/src/utils" "$work/tests"
-          cp src/utils/gitplogPollVerifier.js src/utils/aiAdvancedPolls.js src/utils/gitplogPollImages.js "$work/src/utils/"
+          cp src/utils/gitplogPollVerifier.js src/utils/aiAdvancedPolls.js src/utils/gitplogPollImages.js src/utils/gitplogPollInput.js src/utils/gitplogPollAssets.js src/utils/gitplogPollRemoteAssets.js "$work/src/utils/"
           cp tests/gitplog-poll-verifier.test.js "$work/tests/"
           cp tools/gitplog-table-smoke/package.json tools/gitplog-security-audit/package-lock.json tools/gitplog-table-contract/poll-field-trace.cjs tools/gitplog-table-contract/poll-image-dedicated.cjs "$work/"
           node -e 'const p=require(process.argv[1]).packages["node_modules/gitplog"];if(p.version!=="1.1.1"||p.integrity!=="sha512-LgJcyWAKMWGxaxGt7D6pouAbawNWp4N9aYuHrgCQ7ys8vPtbjiKz+/F8cb92UjLVu0PToRTJzv+v4SZa6V3W6Q==")throw Error("LOCK_MISMATCH")' "$work/package-lock.json"

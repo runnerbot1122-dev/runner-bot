@@ -10,6 +10,7 @@ const path=require("node:path");
 const sdk=require("gitplog");
 const codec=sdk.proto.Message;
 const {prepareImagePoll}=require("./src/utils/gitplogPollImages");
+const {parseAdvancedPollCommand,prepareParsedImagePoll}=require("./src/utils/gitplogPollInput");
 function crc(buf){
  let c=0xffffffff;
  for(const x of buf){c^=x;for(let k=0;k<8;k++)c=(c>>>1)^((c&1)?0xedb88320:0);}
@@ -54,7 +55,8 @@ function locate(v){
  if(candidates.length!==1)throw Error("POLL_CONTAINER_NOT_IDENTIFIED");
  return {key:candidates[0],poll:v[candidates[0]]};
 }
-async function trial(name,values,shape){
+async function trial(name,input,shape){
+ const values=Array.isArray(input)?input:input.values;
  let uploads=0;
  const relays=[];
  const relayIds=[];
@@ -71,8 +73,8 @@ async function trial(name,values,shape){
   uploads++;
   return {mediaUrl:"https://example.invalid/synthetic-"+uploads,directPath:"/offline-test/"+uploads};
  };
- const end=new Date(Date.now()+3600000);
- const poll={name:"Synthetic image poll",values,selectableCount:1,endDate:end,hideVoter:true,canAddOption:false};
+ const end=Array.isArray(input)?new Date(Date.now()+3600000):input.endDate;
+ const poll=Array.isArray(input)?{name:"Synthetic image poll",values,selectableCount:1,endDate:end,hideVoter:true,canAddOption:false}:input;
  const mockRelay=async(message,...args)=>{
   // CI 51890189691 demonstrated that the first argument is a Message,
   // not a destination. All later arguments are synthetic metadata only.
@@ -108,10 +110,10 @@ async function trial(name,values,shape){
  // Metadata can be outside protobuf. Record it separately, without treating
  // arbitrary additional nodes as proof of correct image-option association.
  assert.equal(observed.name,poll.name);
- assert.deepEqual(observed.labels,["Alpha","Beta"]);
- assert.equal(observed.selectableCount,1);
+ assert.deepEqual(observed.labels,values.map(v=>typeof v==="string"?v:v.name));
+ assert.equal(observed.selectableCount,poll.selectableCount);
  assert.equal(observed.endTime,end.getTime());
- assert.equal(observed.hideParticipantName,true);assert.equal(observed.allowAddOption,false);
+ assert.equal(observed.hideParticipantName,poll.hideVoter);assert.equal(observed.allowAddOption,poll.canAddOption);
  assert.equal(uploads,expectedImages.length,"wrong upload count");
  assert.equal(relays.length,1+expectedImages.length,"wrong relay count");
  assert.ok(typeof relayIds[0]==="string"&&relayIds[0].length>0,"missing parent relay id");
@@ -143,7 +145,15 @@ async function trial(name,values,shape){
   const props=[...new Set([...source.matchAll(/\b(?:options|opts|config)\s*(?:\?\.|\.)\s*([A-Za-z_$][\w$]*)/g)].map(m=>m[1]))].sort();
   console.log("GITPLOG_DEDICATED_IMAGE_EXPORT",JSON.stringify({arity:helper.length,parameterIdentifiers:(signature.match(/[A-Za-z_$][\w$]*/g)||[]).slice(0,15),optionPropertyIdentifiers:props}));
   // Probe bounded, synthetic public-call shapes only, without a socket.
-  const cases=[["buffer_both",()=>[{name:"Alpha",image:Buffer.from(red)},{name:"Beta",image:Buffer.from(blue)}]],["local_url_both",()=>[{name:"Alpha",image:{url:redPath}},{name:"Beta",image:{url:bluePath}}]],["local_url_mixed",()=>[{name:"Alpha",image:{url:redPath}},"Beta"]],["buffer_swapped",()=>[{name:"Alpha",image:Buffer.from(blue)},{name:"Beta",image:Buffer.from(red)}]],["text_then_image",()=>["Alpha",{name:"Beta",image:Buffer.from(blue)}]],["application_prepared",async()=>{const p=await prepareImagePoll({name:"Synthetic image poll",values:[{name:"Alpha",imageId:"red"},{name:"Beta",imageId:"blue"}],selectableCount:1,hideVoter:true,canAddOption:false},{resolveAsset:async id=>id==="red"?red:blue});return p.poll.values;}]];
+  const cases=[["buffer_both",()=>[{name:"Alpha",image:Buffer.from(red)},{name:"Beta",image:Buffer.from(blue)}]],["local_url_both",()=>[{name:"Alpha",image:{url:redPath}},{name:"Beta",image:{url:bluePath}}]],["local_url_mixed",()=>[{name:"Alpha",image:{url:redPath}},"Beta"]],["buffer_swapped",()=>[{name:"Alpha",image:Buffer.from(blue)},{name:"Beta",image:Buffer.from(red)}]],["text_then_image",()=>["Alpha",{name:"Beta",image:Buffer.from(blue)}]],["application_prepared",async()=>{const p=await prepareImagePoll({name:"Synthetic image poll",values:[{name:"Alpha",imageId:"red"},{name:"Beta",imageId:"blue"}],selectableCount:1,hideVoter:true,canAddOption:false},{resolveAsset:async id=>id==="red"?red:blue});return p.poll.values;}],["command_catbox_pipeline",async()=>{
+ const parsed=parseAdvancedPollCommand("Synthetic image poll | Alpha :: https://files.catbox.moe/red.png | Beta :: https://files.catbox.moe/blue.png --select 1 --end 1h --hide-voter --no-add-option");
+ const requested=[];
+ const prepared=await prepareParsedImagePoll(parsed,{current:()=>true,resolveRemote:async url=>{requested.push(url);return url.endsWith("/red.png")?red:blue;}});
+ assert.deepEqual(requested,["https://files.catbox.moe/red.png","https://files.catbox.moe/blue.png"]);
+ assert.deepEqual(prepared.poll.values.map(v=>v.name),["Alpha","Beta"]);
+ assert.equal(prepared.poll.hideVoter,true);assert.equal(prepared.poll.canAddOption,false);
+ return prepared.poll;
+ }]];
   const outcomes=[];
   for(const [name,make] of cases){
    for(const shape of ["jid_poll"]){
