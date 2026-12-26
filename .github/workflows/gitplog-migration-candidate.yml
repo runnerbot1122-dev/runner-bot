@@ -10,6 +10,12 @@ jobs:
   regression:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        dependency-policy: [original, targeted]
+    env:
+      DEPENDENCY_POLICY: ${{ matrix.dependency-policy }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -81,6 +87,22 @@ jobs:
         run: |
           set -euo pipefail
           common=(--rm --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 5g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache)
+          if [ "$DEPENDENCY_POLICY" = targeted ]; then
+            python3 - "$AUDIT_WORK/base/package.json" <<'PY'
+          import json,pathlib,sys
+          p=pathlib.Path(sys.argv[1])
+          d=json.loads(p.read_text())
+          overrides=d.setdefault("overrides",{})
+          for k,v in {"minimatch":"3.1.4","ws":"8.23.0"}.items():
+              if k in overrides or k in d.get("dependencies",{}):
+                  raise SystemExit("EXISTING_DEPENDENCY_POLICY_REVIEW_REQUIRED:"+k)
+              overrides[k]=v
+          p.write_text(json.dumps(d,indent=2)+"\n")
+          PY
+            docker run "${common[@]}" -v "$AUDIT_WORK/base:/audit" -w /audit "$AUDIT_IMAGE" npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          elif [ "$DEPENDENCY_POLICY" != original ]; then
+            exit 1
+          fi
           docker run "${common[@]}" -v "$AUDIT_WORK/base:/audit" -w /audit "$AUDIT_IMAGE" npm ci --no-audit --no-fund
           docker run "${common[@]}" -v "$AUDIT_WORK/provider:/audit" -w /audit "$AUDIT_IMAGE" npm install --ignore-scripts --no-audit --no-fund --save-exact ./package.tgz
           python3 - "$AUDIT_WORK/provider" <<'PY'
@@ -101,6 +123,13 @@ jobs:
           assert entry["version"]=="1.1.1" and entry["integrity"]==c["integrity"]
           base=json.loads((p/"base/package-lock.json").read_text())["packages"]
           candidate=lock["packages"]
+          import os
+          policy=os.environ["DEPENDENCY_POLICY"]
+          for mode,entries in (("base",base),("candidate",candidate)):
+              versions={n:sorted({v.get("version") for k,v in entries.items() if k.endswith("/"+n)}) for n in ("minimatch","ws")}
+              print("REGRESSION_DEPENDENCY_VERSIONS",mode,policy,json.dumps(versions))
+              if policy=="targeted" and versions!={"minimatch":["3.1.4"],"ws":["8.23.0"]}:
+                  raise SystemExit("TARGETED_REGRESSION_LOCK_MISMATCH:"+mode)
           changed=sorted(k for k in base.keys() & candidate.keys() if base[k]!=candidate[k])
           print("INTEGRATED_LOCK_VERIFIED",entry["version"])
           print("EXISTING_LOCK_ENTRIES_CHANGED",len(changed))
@@ -228,12 +257,14 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: runner-gitplog-candidate-summary
+          name: runner-gitplog-candidate-summary-${{ matrix.dependency-policy }}
           path: |
             ${{ runner.temp }}/runner-gitplog-candidate/regression-summary.json
             ${{ runner.temp }}/runner-gitplog-candidate/provider/candidate.json
             ${{ runner.temp }}/runner-gitplog-candidate/provider/license-review.txt
             ${{ runner.temp }}/runner-gitplog-candidate/provider/package-lock.json
+            ${{ runner.temp }}/runner-gitplog-candidate/base/package-lock.json
+            ${{ runner.temp }}/runner-gitplog-candidate/base/package.json
             ${{ runner.temp }}/runner-gitplog-candidate/candidate/package-lock.json
             ${{ runner.temp }}/runner-gitplog-candidate/import-migration.json
             ${{ runner.temp }}/runner-gitplog-candidate/scoped-import-report.json
