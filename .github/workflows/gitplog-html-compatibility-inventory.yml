@@ -1,0 +1,123 @@
+name: Gitplog HTML compatibility inventory
+on:
+  push:
+    branches: [migration/gitplog]
+    paths: ['.github/workflows/gitplog-html-compatibility-inventory.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve the validated experimental policy without installing packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/gitplog-html-inventory"
+          mkdir -p "$work"
+          cp package.json package-lock.json "$work/"
+          python3 - "$work/package.json" <<'PY'
+          import json,pathlib,sys
+          p=pathlib.Path(sys.argv[1]); d=json.loads(p.read_text())
+          overrides=d.setdefault("overrides",{})
+          for k,v in {"minimatch":"3.1.4","ws":"8.23.0","link-preview-js":"4.0.4","parse5":"8.1.1"}.items():
+              if k in overrides or k in d.get("dependencies",{}):
+                  raise SystemExit("EXISTING_POLICY_REVIEW_REQUIRED:"+k)
+              overrides[k]=v
+          p.write_text(json.dumps(d,indent=2)+"\n")
+          PY
+          docker pull node:24-bookworm-slim
+          common=(--rm --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache)
+          docker run "${common[@]}" -v "$work:/audit" -w /audit node:24-bookworm-slim sh -eu -c '
+            npm install --package-lock-only --ignore-scripts --no-audit --no-fund --save-exact gitplog@1.1.1
+            rc=0
+            npm audit --package-lock-only --ignore-scripts --omit=dev --json > audit.json || rc=$?
+            printf "%s\n" "$rc" > audit-exit.txt
+          '
+          echo "WORK=$work" >> "$GITHUB_ENV"
+      - name: Inspect published versions, advisory ranges and declared parent compatibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$WORK/inventory.cjs" <<'JS'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const cp = require('node:child_process');
+          const assert = require('node:assert/strict');
+          const npmRoot=cp.execFileSync('npm',['root','-g'],{encoding:'utf8',timeout:15000}).trim();
+          const semver=require(path.join(npmRoot,'npm','node_modules','semver'));
+          const lock=JSON.parse(fs.readFileSync('package-lock.json')).packages;
+          const audit=JSON.parse(fs.readFileSync('audit.json'));
+          assert.ok([0,1].includes(Number(fs.readFileSync('audit-exit.txt','utf8').trim())));
+          assert.ok(!audit.error && audit.vulnerabilities && audit.metadata?.vulnerabilities);
+          assert.equal(lock['node_modules/gitplog'].version,'1.1.1');
+          assert.equal(lock['node_modules/gitplog'].integrity,'sha512-LgJcyWAKMWGxaxGt7D6pouAbawNWp4N9aYuHrgCQ7ys8vPtbjiKz+/F8cb92UjLVu0PToRTJzv+v4SZa6V3W6Q==');
+          const exact={minimatch:'3.1.4',ws:'8.23.0','link-preview-js':'4.0.4',parse5:'8.1.1'};
+          for (const [n,v] of Object.entries(exact)) {
+            const got=Object.entries(lock).filter(([k])=>k.endsWith('/'+n)).map(([,e])=>e.version);
+            assert.ok(got.length && got.every(x=>x===v),'prior policy mismatch: '+n);
+          }
+          const prior=new Set(['1113459','1113538','1113546','1251030','1118723','1164702','1253787']);
+          for(const item of Object.values(audit.vulnerabilities)) for(const a of item.via||[]) if(typeof a==='object') assert.ok(!prior.has(String(a.source)),'prior advisory returned');
+          function view(spec,field) {
+            const out=cp.execFileSync('npm',['view',spec,field,'--json','--registry=https://registry.npmjs.org'],{encoding:'utf8',timeout:30000,maxBuffer:4*1024*1024});
+            return out.trim()?JSON.parse(out):null;
+          }
+          const names=['domutils','css-what','zod'];
+          const report={scope:'published metadata and current direct advisories only',release_approved:false,affected:audit.metadata.vulnerabilities,packages:{}};
+          for(const name of names) {
+            const entry=audit.vulnerabilities[name];
+            const advisories=(entry?.via||[]).filter(a=>typeof a==='object').map(a=>({id:String(a.source),range:a.range,severity:a.severity,url:a.url}));
+            assert.ok(advisories.length,'direct advisory missing: '+name);
+            assert.ok(advisories.every(a=>semver.validRange(a.range)!==null),'invalid advisory range: '+name);
+            const raw=view(name,'versions');
+            assert.ok(Array.isArray(raw)&&raw.length);
+            const stable=raw.filter(v=>semver.valid(v)&&!semver.prerelease(v)).sort(semver.rcompare);
+            const safe=stable.filter(v=>advisories.every(a=>!semver.satisfies(v,a.range)));
+            const parents=Object.entries(lock).flatMap(([k,e])=>{
+              if(!k)return [];
+              const r=e.dependencies?.[name]||e.optionalDependencies?.[name];
+              if(!r)return [];
+              assert.ok(semver.validRange(r)!==null,'unrecognized declared range: '+k);
+              return [{path:k,name:k.split('node_modules/').at(-1),version:e.version,range:r}];
+            });
+            assert.ok(parents.length,'no declared parents: '+name);
+            const installed=Object.entries(lock).filter(([k])=>k.endsWith('/'+name)).map(([k,e])=>({path:k,version:e.version}));
+            assert.ok(installed.length);
+            const floor=installed.map(x=>x.version).sort(semver.rcompare)[0];
+            const newer=safe.filter(v=>semver.gte(v,floor));
+            const compatible=newer.filter(v=>parents.every(p=>semver.satisfies(v,p.range)));
+            const choices=parents.map(p=>({...p,compatiblePublished:newer.filter(v=>semver.satisfies(v,p.range)).slice(0,12)}));
+            const parentMetadata=[];
+            for(const parentName of [...new Set(parents.map(p=>p.name))]) {
+              const latest=view(parentName+'@latest','version');
+              assert.ok(typeof latest==='string'&&semver.valid(latest));
+              const deps=view(parentName+'@'+latest,'dependencies')||{};
+              const optional=view(parentName+'@'+latest,'optionalDependencies')||{};
+              const range=deps[name]||optional[name]||null;
+              parentMetadata.push({name:parentName,latest,range,compatiblePublished:range&&semver.validRange(range)?newer.filter(v=>semver.satisfies(v,range)).slice(0,12):[]});
+            }
+            report.packages[name]={installed,advisories,nonDowngradeOutsideObservedRanges:newer.slice(0,30),commonDeclaredRangeCandidates:compatible.slice(0,30),parents:choices,latestParentMetadata:parentMetadata};
+            console.log('HTML_COMPATIBILITY_INVENTORY',JSON.stringify({name,...report.packages[name]}));
+          }
+          fs.writeFileSync('compatibility.json',JSON.stringify(report,null,2)+'\n');
+          console.log('METADATA_REVIEW_COMPLETE; NO_RUNTIME_OR_RELEASE_APPROVAL');
+          JS
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 1g --cpus 1 --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache -v "$WORK:/audit" -w /audit node:24-bookworm-slim node inventory.cjs
+      - name: Retain lock, audit and compatibility evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitplog-html-compatibility-inventory
+          path: |
+            ${{ runner.temp }}/gitplog-html-inventory/compatibility.json
+            ${{ runner.temp }}/gitplog-html-inventory/package.json
+            ${{ runner.temp }}/gitplog-html-inventory/package-lock.json
+            ${{ runner.temp }}/gitplog-html-inventory/audit.json
+          if-no-files-found: warn
+          retention-days: 7
