@@ -2,7 +2,7 @@ name: Rich message cross codec compatibility
 on:
   push:
     branches: [migration/gitplog]
-    paths: ['tools/table-sdk-comparison/cross-codec.mjs','tools/table-sdk-comparison/runner-adapter-probe.mjs','packages/runner-baileys/offline-rich-builder.js','packages/runner-baileys/test/offline-rich-builder.test.js','.github/workflows/rich-cross-codec.yml']
+    paths: ['tools/table-sdk-comparison/cross-codec.mjs','tools/table-sdk-comparison/compare-existing.mjs','tools/table-sdk-comparison/runner-adapter-probe.mjs','packages/runner-baileys/offline-rich-builder.js','packages/runner-baileys/test/offline-rich-builder.test.js','.github/workflows/rich-cross-codec.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,7 +20,9 @@ jobs:
           set -euo pipefail
           work="$RUNNER_TEMP/rich-cross-codec"
           mkdir -p "$work"
-          cp tools/table-sdk-comparison/cross-codec.mjs tools/table-sdk-comparison/runner-adapter-probe.mjs "$work/"
+          cp tools/table-sdk-comparison/cross-codec.mjs tools/table-sdk-comparison/runner-adapter-probe.mjs tools/table-sdk-comparison/compare-existing.mjs "$work/"
+          mkdir -p "$work/existing"
+          cp src/utils/aiRichTable.js "$work/existing/"
           cp -R packages/runner-baileys "$work/runner-baileys"
           printf '%s\n' '{"name":"runner-cross-codec-probe","private":true,"version":"0.0.0","dependencies":{"@whiskeysockets/baileys":"7.3.0","@cielstave/baileys":"1.0.0"}}' > "$work/package.json"
           docker pull node:24-bookworm-slim
@@ -35,6 +37,9 @@ jobs:
       - name: Validate independent offline adapter
         run: |
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --pids-limit 128 --memory 1g --tmpfs /tmp:rw,noexec,nosuid,size=64m -e HOME=/tmp -v "$RUNNER_TEMP/rich-cross-codec:/audit:ro" -w /audit node:24-bookworm-slim sh -ec "node --test runner-baileys/test/offline-rich-builder.test.js && node runner-adapter-probe.mjs"
+      - name: Compare existing and alternative synthetic message structures
+        run: |
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --pids-limit 128 --memory 1g --tmpfs /tmp:rw,noexec,nosuid,size=64m -e HOME=/tmp -v "$RUNNER_TEMP/rich-cross-codec:/audit:ro" -w /audit node:24-bookworm-slim node compare-existing.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
