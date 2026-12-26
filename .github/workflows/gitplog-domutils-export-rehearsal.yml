@@ -1,0 +1,234 @@
+name: Gitplog Domutils public export compatibility experiment
+on:
+  push:
+    branches: [migration/gitplog]
+    paths: ['.github/workflows/gitplog-domutils-export-rehearsal-rehearsal.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['4.1.2']
+    env:
+      DOMUTILS_VERSION: ${{ matrix.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve integrated disposable locks with targeted dependency policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/gitplog-domutils-export-rehearsal"
+          mkdir -p "$work/before" "$work/after"
+          cp package.json package-lock.json "$work/before/"
+          python3 - "$work/before/package.json" <<'PY'
+          import json,pathlib,sys
+          p=pathlib.Path(sys.argv[1]); d=json.loads(p.read_text())
+          overrides=d.setdefault("overrides",{})
+          assert d["dependencies"]["jimp"]=="^1.6.1" and d["dependencies"]["axios"]=="^1.21.1"
+          d["dependencies"].update({"jimp":"1.7.0","axios":"1.22.0","gitplog":"1.1.1"})
+          for k,v in {"minimatch":"3.1.4","ws":"8.23.0","link-preview-js":"4.0.4","parse5":"8.1.1","semver":"7.8.6","css-what":"8.1.0"}.items():
+              if k in overrides or k in d.get("dependencies",{}):
+                  raise SystemExit("EXISTING_POLICY_REVIEW_REQUIRED:"+k)
+              overrides[k]=v
+          p.write_text(json.dumps(d,indent=2)+"\n")
+          PY
+          docker pull node:24-bookworm-slim
+          common=(--rm --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 3g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache)
+          docker run "${common[@]}" -v "$work/before:/audit" -w /audit node:24-bookworm-slim npm install --package-lock-only --strict-peer-deps --ignore-scripts --no-audit --no-fund
+          cp "$work/before/"{package.json,package-lock.json} "$work/after/"
+          python3 - "$work/after/package.json" "$DOMUTILS_VERSION" <<'PY'
+          import json,pathlib,sys
+          p=pathlib.Path(sys.argv[1]); d=json.loads(p.read_text())
+          assert sys.argv[2] in ("4.1.0","4.1.1","4.1.2")
+          extra={"domutils":sys.argv[2]}
+          for k,v in extra.items():
+              if k in d["overrides"] or k in d.get("dependencies",{}):
+                  raise SystemExit("EXISTING_HTML_POLICY_REVIEW_REQUIRED:"+k)
+              d["overrides"][k]=v
+          p.write_text(json.dumps(d,indent=2)+"\n")
+          PY
+          docker run "${common[@]}" -v "$work/after:/audit" -w /audit node:24-bookworm-slim npm install --package-lock-only --strict-peer-deps --ignore-scripts --no-audit --no-fund
+          for stage in before after; do
+            docker run "${common[@]}" -v "$work/$stage:/audit" -w /audit node:24-bookworm-slim sh -eu -c '
+              rc=0
+              npm audit --package-lock-only --ignore-scripts --omit=dev --json > audit.json || rc=$?
+              printf "%s\n" "$rc" > audit-exit.txt
+            '
+          done
+          echo "WORK=$work" >> "$GITHUB_ENV"
+      - name: Compare exact advisory IDs and lock changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$WORK" "$DOMUTILS_VERSION" <<'PY'
+          import json,pathlib,sys
+          p=pathlib.Path(sys.argv[1]); variant=sys.argv[2]
+          targets={"1254456","1254457","1254458","1254459","1254460","1254538"}
+          prior_targets={"1113459","1113538","1113546","1251030","1118723","1164702","1253787","1243066","1254618","1253088","1252497","1252498","1252499"}
+          integrity="sha512-LgJcyWAKMWGxaxGt7D6pouAbawNWp4N9aYuHrgCQ7ys8vPtbjiKz+/F8cb92UjLVu0PToRTJzv+v4SZa6V3W6Q=="
+          def read(stage):
+              folder=p/stage
+              lock=json.loads((folder/"package-lock.json").read_text())["packages"]
+              a=json.loads((folder/"audit.json").read_text())
+              if int((folder/"audit-exit.txt").read_text()) not in (0,1) or a.get("error") or "vulnerabilities" not in a or "vulnerabilities" not in a.get("metadata",{}):
+                  raise SystemExit("AUDIT_INCOMPLETE:"+stage)
+              sdk=lock.get("node_modules/gitplog",{})
+              if sdk.get("version")!="1.1.1" or sdk.get("integrity")!=integrity:
+                  raise SystemExit("SDK_LOCK_MISMATCH")
+              versions={n:sorted({v.get("version") for k,v in lock.items() if k.endswith("/"+n)}) for n in ("ws","minimatch","link-preview-js","parse5","jimp","zod","axios","semver","css-what","css-select","cheerio-select","domutils")}
+              exact={"ws":"8.23.0","minimatch":"3.1.4","link-preview-js":"4.0.4","parse5":"8.1.1","jimp":"1.7.0","zod":"4.6.7","axios":"1.22.0","semver":"7.8.6","css-what":"8.1.0"}
+              if any(versions[n]!=[v] for n,v in exact.items()):
+                  raise SystemExit("PRIOR_TARGET_VERSION_MISMATCH")
+              direct={str(v.get("source") or v.get("url")):{"package":k,"severity":v.get("severity"),"url":v.get("url")} for k,e in a["vulnerabilities"].items() for v in e.get("via",[]) if isinstance(v,dict)}
+              return lock,versions,direct,a["metadata"]["vulnerabilities"]
+          b,bv,bd,bc=read("before"); a,av,ad,ac=read("after")
+          report={"variant":variant,"before":bc,"after":ac,"versions_before":bv,"versions_after":av,"new_direct":{k:ad[k] for k in sorted(ad.keys()-bd.keys())},"removed_direct":{k:bd[k] for k in sorted(bd.keys()-ad.keys())},"remaining_domutils_targets":sorted(targets&ad.keys()),"remaining_prior_targets":sorted(prior_targets&ad.keys()),"changed_existing_entries":sorted(k for k in b.keys()&a.keys() if k and b[k]!=a[k]),"added_entries":sorted(a.keys()-b.keys()),"removed_entries":sorted(b.keys()-a.keys()),"release_approved":False}
+          (p/"comparison.json").write_text(json.dumps(report,indent=2)+"\n")
+          print("INTEGRATED_DOMUTILS_COMPARISON",json.dumps(report))
+          expected={"domutils":[variant]}
+          if any(av[k]!=v for k,v in expected.items()) or not targets<=bd.keys() or targets&ad.keys() or prior_targets&ad.keys():
+              raise SystemExit("TARGETED_DOMUTILS_REVIEW_REQUIRED")
+          if any(bv[n]!=av[n] for n in ("css-what","css-select","cheerio-select")):
+              raise SystemExit("UNEXPECTED_HTML_CONSUMER_CHANGE")
+          if report["new_direct"]:
+              raise SystemExit("NEW_DIRECT_ADVISORY")
+          print("TARGETED_DOMUTILS_ADVISORIES_CLEARED; RELEASE_GATE_REMAINS")
+          PY
+      - name: Rehearse a minimal public export restoration and verify parsers offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp tools/gitplog-table-contract/coherent-check.cjs "$WORK/after/"
+          cat > "$WORK/after/verify-html-consumers.cjs" <<'JS'
+          const assert = require('node:assert/strict');
+          const {createRequire} = require('node:module');
+          const path = require('node:path');
+          const lock = require('./package-lock.json').packages;
+          const fixture = '<html><head><title>Runner</title></head><body><main><p class="item">Alpha &amp; Beta</p><p>Gamma</p></main></body></html>';
+          const entries = Object.keys(lock).filter(k => k.endsWith('/cheerio'));
+          assert.ok(entries.length);
+          for (const entry of entries) {
+            const req = createRequire(path.resolve(entry, 'package.json'));
+            const cheerio = req('cheerio');
+            for (const options of [{}, {xml: {xmlMode:false}}]) {
+              const $ = cheerio.load(fixture, options);
+              assert.equal($('title').text(), 'Runner');
+              assert.equal($('main p.item').text(), 'Alpha & Beta');
+              assert.equal($('main p').length, 2);
+              assert.match($.html(), /Gamma/);
+            }
+            const $=cheerio.load('<main><ul><li data-kind="a">Alpha</li><li class="selected" data-kind="b">Beta</li><li data-kind="c">Gamma</li></ul></main>');
+            assert.equal($('main > ul > li.selected').text(),'Beta');
+            assert.equal($('li[data-kind="b"]').text(),'Beta');
+            assert.equal($('li:not(.selected)').length,2);
+            assert.equal($('li:nth-child(2)').text(),'Beta');
+            assert.equal($('li.selected + li').text(),'Gamma');
+            assert.equal($('ul').find('li').filter('[data-kind]').length,3);
+            console.log('CHEERIO_CONSUMER_OK', entry);
+          }
+          const {JSDOM}=require('jsdom');
+          const dom=new JSDOM(fixture);
+          assert.equal(dom.window.document.querySelector('p.item').textContent,'Alpha & Beta');
+          dom.window.close();
+          console.log('JSDOM_CONSUMER_OK');
+          JS
+          cat > "$WORK/after/inspect-domutils.cjs" <<'JS'
+          const {createRequire}=require('node:module');
+          const path=require('node:path');
+          const lock=require('./package-lock.json').packages;
+          const expected=['isTag','getParent','getChildren','getSiblings','getName','getAttributeValue','hasAttrib','getText','textContent','removeElement','appendChild','findAll','existsOne','removeSubsets'];
+          for(const [entry,metadata] of Object.entries(lock)){
+            if(!metadata.dependencies?.domutils)continue;
+            const req=createRequire(path.resolve(entry||'.','package.json'));
+            try{
+              const mod=req('domutils');
+              console.log('DOMUTILS_CONSUMER_EXPORTS',JSON.stringify({entry,resolved:path.relative(process.cwd(),req.resolve('domutils')),missing:expected.filter(k=>typeof mod[k]!=='function'),defaultType:typeof mod.default,defaultMissing:mod.default?expected.filter(k=>typeof mod.default[k]!=='function'):null}));
+            }catch(e){
+              console.log('DOMUTILS_CONSUMER_IMPORT_ERROR',JSON.stringify({entry,code:e.code,message:String(e.message).slice(0,300)}));
+            }
+          }
+          JS
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 3g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache -v "$WORK/after:/audit" -w /audit node:24-bookworm-slim npm ci --strict-peer-deps --ignore-scripts --no-audit --no-fund
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 3g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache -v "$WORK/before:/audit" -w /audit node:24-bookworm-slim npm ci --strict-peer-deps --ignore-scripts --no-audit --no-fund
+          cat > "$WORK/after/plan-export.mjs" <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import {createRequire} from 'node:module';
+          import {fileURLToPath} from 'node:url';
+          import {createHash} from 'node:crypto';
+          const before=createRequire('/baseline/package.json');
+          const after=createRequire('/audit/package.json');
+          const old=before('domutils');
+          const oldHandler=createRequire(before.resolve('domutils'))('domhandler');
+          const fresh=after('domutils');
+          const newHandler=createRequire(after.resolve('domutils'))('domhandler');
+          assert.equal(typeof old.isTag,'function');
+          assert.equal(old.isTag,oldHandler.isTag,'old export must be the public domhandler function');
+          assert.equal(typeof fresh.isTag,'undefined');
+          assert.equal(typeof newHandler.isTag,'function');
+          const fixtures=[{type:'tag',name:'p'},{type:'script',name:'script'},{type:'style',name:'style'},{type:'text',data:'x'},{type:'comment',data:'x'},{type:'root',children:[]}];
+          for(const node of fixtures) assert.equal(newHandler.isTag(node),old.isTag(node));
+          const root=fs.realpathSync('/audit/node_modules/domutils');
+          const manifest=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
+          assert.equal(manifest.version,'4.1.2');
+          const entries=[...new Set([after.resolve('domutils'),fileURLToPath(import.meta.resolve('domutils'))])];
+          const plan=entries.map(entry=>{
+            const actual=fs.realpathSync(entry);
+            assert.ok(actual.startsWith(root+path.sep),'outside package');
+            const text=fs.readFileSync(actual,'utf8');
+            assert.ok(text.length<100000&&!text.includes('RUNNER_EXPERIMENTAL_EXPORT_RESTORATION'));
+            const esm=actual.endsWith('.mjs')||(actual.endsWith('.js')&&manifest.type==='module');
+            assert.ok(esm||actual.endsWith('.cjs')||actual.endsWith('.js'));
+            return {path:path.relative(root,actual),sha256:createHash('sha256').update(text).digest('hex'),format:esm?'esm':'cjs'};
+          });
+          console.log('PUBLIC_EXPORT_IDENTITY_AND_FIXTURES_OK');
+          console.log('DOMUTILS_EXPERIMENT_PLAN',JSON.stringify(plan));
+          fs.writeFileSync('/evidence/export-plan.json',JSON.stringify(plan,null,2)+'\n');
+          JS
+          mkdir -p "$WORK/evidence"
+          timeout 60s docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 1g --cpus 1 --user "$(id -u):$(id -g)" -e HOME=/tmp --tmpfs /tmp:rw,noexec,nosuid,size=64m -v "$WORK/before:/baseline:ro" -v "$WORK/after:/audit:ro" -v "$WORK/evidence:/evidence" -w /audit node:24-bookworm-slim node plan-export.mjs
+          python3 - "$WORK" <<'PY'
+          import pathlib,json,hashlib,sys,difflib
+          p=pathlib.Path(sys.argv[1]); root=(p/"after/node_modules/domutils").resolve()
+          plan=json.loads((p/"evidence/export-plan.json").read_text())
+          assert 1<=len(plan)<=2
+          diffs=[]
+          for item in plan:
+              target=(root/item["path"]).resolve()
+              assert root in target.parents and target.is_file()
+              raw=target.read_bytes()
+              assert hashlib.sha256(raw).hexdigest()==item["sha256"]
+              old=raw.decode("utf8")
+              assert item["format"] in ("esm","cjs")
+              export='export { isTag } from "domhandler";' if item["format"]=="esm" else 'Object.defineProperty(exports, "isTag", { enumerable: true, get: () => require("domhandler").isTag });'
+              new=old+"\n// RUNNER_EXPERIMENTAL_EXPORT_RESTORATION (disposable test only)\n"+export+"\n"
+              target.write_text(new)
+              diffs.extend(difflib.unified_diff(old.splitlines(True),new.splitlines(True),fromfile=item["path"]+" (published)",tofile=item["path"]+" (experiment)"))
+          (p/"evidence/export-experiment.diff").write_text("".join(diffs))
+          print("DISPOSABLE_PUBLIC_EXPORT_EXPERIMENT_APPLIED; PUBLISHED_ARTIFACT_AUDIT_IS_NOT_PATCH_APPROVAL")
+          PY
+          timeout 60s docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 1g --cpus 1 --user "$(id -u):$(id -g)" -e HOME=/tmp --tmpfs /tmp:rw,noexec,nosuid,size=64m -v "$WORK/after:/audit:ro" -w /audit node:24-bookworm-slim sh -eu -c 'node inspect-domutils.cjs; node coherent-check.cjs; node verify-html-consumers.cjs'
+      - name: Retain comparison evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitplog-domutils-export-rehearsal-${{ matrix.version }}
+          path: |
+            ${{ runner.temp }}/gitplog-domutils-export-rehearsal/comparison.json
+            ${{ runner.temp }}/gitplog-domutils-export-rehearsal/before/package-lock.json
+            ${{ runner.temp }}/gitplog-domutils-export-rehearsal/before/audit.json
+            ${{ runner.temp }}/gitplog-domutils-export-rehearsal/after/package.json
+            ${{ runner.temp }}/gitplog-domutils-export-rehearsal/after/package-lock.json
+            ${{ runner.temp }}/gitplog-domutils-export-rehearsal/after/audit.json
+            ${{ runner.temp }}/gitplog-domutils-export-rehearsal/evidence/export-plan.json
+            ${{ runner.temp }}/gitplog-domutils-export-rehearsal/evidence/export-experiment.diff
+          if-no-files-found: warn
+          retention-days: 7
