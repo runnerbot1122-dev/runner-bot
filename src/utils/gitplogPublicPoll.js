@@ -4,8 +4,9 @@
 const {allowedOwnerChat}=require("./aiOwnerChatAccess");
 const {validateAdvancedPoll,sendContent}=require("./aiAdvancedPolls");
 const {verifyGitplogPoll}=require("./gitplogPollVerifier");
+const {prepareImagePoll}=require("./gitplogPollImages");
 const {exactGitplogFactory}=require("./gitplogTablePilot");
-function createPublicPollRegistry({authorize=allowedOwnerChat,verifyFactory=exactGitplogFactory,verify=verifyGitplogPoll}={}){
+function createPublicPollRegistry({authorize=allowedOwnerChat,verifyFactory=exactGitplogFactory,verify=verifyGitplogPoll,imageDeliveryApproved=()=>false}={}){
  const bindings=new WeakMap();
  function bind({socket,sdk,factory,sessionId,provider}){
   if(provider!=="gitplog"||sessionId!=="gitplog-candidate"||!socket||typeof socket!=="object"||
@@ -44,7 +45,32 @@ function createPublicPollRegistry({authorize=allowedOwnerChat,verifyFactory=exac
    return state.send.call(state.socket,scope.chat,content);
   };
  }
- return Object.freeze({bind,has,verifyFor,prepare});
+ // Candidate image adapter; default approval is deliberately closed. No
+ // production call site supplies an approval or a trusted asset resolver.
+ async function prepareImage(ctx,input,{resolveAsset,now=Date.now}={}){
+  const state=bindings.get(ctx?.sock);
+  if(!check(ctx,state)||imageDeliveryApproved(ctx)!==true||typeof state.sdk.generateWAMessageFromImagePoll!=="function")throw Error("gitplog_image_poll_unavailable");
+  const scope={chat:ctx.chat,sender:ctx.sender,sessionId:ctx.sessionId,id:ctx.message.key.id};
+  const current=()=>check(ctx,state)&&imageDeliveryApproved(ctx)===true&&ctx.chat===scope.chat&&ctx.sender===scope.sender&&ctx.sessionId===scope.sessionId&&ctx.message.key.id===scope.id;
+  const content=await prepareImagePoll(input,{resolveAsset:async id=>{
+   if(!current())throw Error("gitplog_image_poll_unavailable");
+   if(typeof resolveAsset!=="function")throw Error("poll_asset_resolver_required");
+   return resolveAsset(id,ctx);
+  },now});
+  if(!current())throw Error("gitplog_image_poll_unavailable");
+  const textProjection={...content.poll,values:content.poll.values.map(v=>typeof v==="string"?v:v.name)};
+  if(textProjection.endDate instanceof Date)textProjection.endDate=textProjection.endDate.toISOString();
+  const validated=validateAdvancedPoll(textProjection,{now});
+  if(!(await verifyFor(ctx,validated,{now})).supported||!current())throw Error("gitplog_poll_fields_unverified");
+  let used=false;
+  return async()=>{
+   if(used||!current())throw Error("gitplog_image_poll_unavailable");
+   validateAdvancedPoll(validated,{now});
+   used=true; // Multi-message submission can fail partially. Never auto-retry.
+   return state.send.call(state.socket,scope.chat,content);
+  };
+ }
+ return Object.freeze({bind,has,verifyFor,prepare,prepareImage});
 }
 const registry=createPublicPollRegistry();
 module.exports={createPublicPollRegistry,registry};

@@ -1,12 +1,12 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict");
 const {createPublicPollRegistry}=require("../src/utils/gitplogPublicPoll");
-function setup(supported=true){
- const factory=()=>{},sdk={default:factory};
+function setup(supported=true,imageDeliveryApproved=()=>false){
+ const factory=()=>{},sdk={default:factory,generateWAMessageFromImagePoll:()=>{throw Error("fixture must not call real helper");}};
  const calls=[],verified=[];
  const socket={async sendMessage(...a){calls.push(a);return {key:{id:"synthetic",remoteJid:a[0]}};}};
  const now=()=>Date.parse("2026-01-01T00:00:00Z");
- const registry=createPublicPollRegistry({verifyFactory:f=>f===factory,verify:async(p,o)=>{assert.equal(o.baileys,sdk);verified.push(p);return {supported};}});
+ const registry=createPublicPollRegistry({imageDeliveryApproved,verifyFactory:f=>f===factory,verify:async(p,o)=>{assert.equal(o.baileys,sdk);verified.push(p);return {supported};}});
  const opts={socket,sdk,factory,provider:"gitplog",sessionId:"gitplog-candidate"};
  const chat="123@s.whatsapp.net";
  const ctx={sock:socket,chat,sender:chat,sessionId:opts.sessionId,isOwner:true,isGroup:false,message:{key:{id:"command",fromMe:false,remoteJid:chat}}};
@@ -60,4 +60,37 @@ test("rechecks expiry and chat after preparation",async()=>{
  clock=Date.parse(poll.endDate);
  await assert.rejects(send(),/invalid_poll_expiry/);
  assert.equal(calls.length,0);
+});
+
+const png=()=>Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10,0,0,0,13]),Buffer.from("IHDR"),Buffer.alloc(17)]);
+const withImage=p=>({...p,values:[{name:"Alfa",imageId:"red"},"Beta"]});
+test("image preparation is disabled by default and never resolves assets",async()=>{
+ const f=setup();f.registry.bind(f.opts).open();let resolved=0;
+ await assert.rejects(f.registry.prepareImage(f.ctx,withImage(f.poll),{now:f.now,resolveAsset:async()=>{resolved++;return png();}}),/image_poll_unavailable/);
+ assert.equal(resolved,0);assert.equal(f.calls.length,0);
+});
+test("approved synthetic image adapter preserves settings and submits exactly once via public method",async()=>{
+ const f=setup(true,()=>true);f.registry.bind(f.opts).open();const bytes=png();
+ const send=await f.registry.prepareImage(f.ctx,withImage(f.poll),{now:f.now,resolveAsset:async id=>{assert.equal(id,"red");return bytes;}});
+ assert.equal(f.calls.length,0);assert.deepEqual(f.verified,[f.poll]);
+ const original=Buffer.from(bytes);bytes[20]=7;
+ await send();
+ assert.deepEqual(f.calls,[[f.ctx.chat,{poll:{...f.poll,values:[{name:"Alfa",image:original},"Beta"],endDate:new Date(f.poll.endDate)}}]]);
+ await assert.rejects(send(),/image_poll_unavailable/);
+});
+test("image preparation rejects unverified settings or changed context",async()=>{
+ const f=setup(false,()=>true);f.registry.bind(f.opts).open();
+ await assert.rejects(f.registry.prepareImage(f.ctx,withImage(f.poll),{now:f.now,resolveAsset:async()=>png()}),/fields_unverified/);
+ assert.equal(f.calls.length,0);
+ const g=setup(true,()=>true);g.registry.bind(g.opts).open();
+ await assert.rejects(g.registry.prepareImage(g.ctx,withImage(g.poll),{now:g.now,resolveAsset:async()=>{g.ctx.message.key.id="changed";return png();}}),/image_poll_unavailable/);
+ assert.equal(g.calls.length,0);
+});
+test("prepared image submission rechecks approval, message scope and expiration",async()=>{
+ let allowed=true;const f=setup(true,()=>allowed);f.registry.bind(f.opts).open();
+ let clock=f.now();const o={now:()=>clock,resolveAsset:async()=>png()};
+ const send=await f.registry.prepareImage(f.ctx,withImage(f.poll),o);
+ allowed=false;await assert.rejects(send(),/image_poll_unavailable/);
+ allowed=true;clock=Date.parse(f.poll.endDate);await assert.rejects(send(),/invalid_poll_expiry/);
+ assert.equal(f.calls.length,0);
 });

@@ -9,6 +9,7 @@ const os=require("node:os");
 const path=require("node:path");
 const sdk=require("gitplog");
 const codec=sdk.proto.Message;
+const {prepareImagePoll}=require("./src/utils/gitplogPollImages");
 function crc(buf){
  let c=0xffffffff;
  for(const x of buf){c^=x;for(let k=0;k<8;k++)c=(c>>>1)^((c&1)?0xedb88320:0);}
@@ -142,11 +143,11 @@ async function trial(name,values,shape){
   const props=[...new Set([...source.matchAll(/\b(?:options|opts|config)\s*(?:\?\.|\.)\s*([A-Za-z_$][\w$]*)/g)].map(m=>m[1]))].sort();
   console.log("GITPLOG_DEDICATED_IMAGE_EXPORT",JSON.stringify({arity:helper.length,parameterIdentifiers:(signature.match(/[A-Za-z_$][\w$]*/g)||[]).slice(0,15),optionPropertyIdentifiers:props}));
   // Probe bounded, synthetic public-call shapes only, without a socket.
-  const cases=[["buffer_both",()=>[{name:"Alpha",image:Buffer.from(red)},{name:"Beta",image:Buffer.from(blue)}]],["local_url_both",()=>[{name:"Alpha",image:{url:redPath}},{name:"Beta",image:{url:bluePath}}]],["local_url_mixed",()=>[{name:"Alpha",image:{url:redPath}},"Beta"]],["buffer_swapped",()=>[{name:"Alpha",image:Buffer.from(blue)},{name:"Beta",image:Buffer.from(red)}]],["text_then_image",()=>["Alpha",{name:"Beta",image:Buffer.from(blue)}]]];
+  const cases=[["buffer_both",()=>[{name:"Alpha",image:Buffer.from(red)},{name:"Beta",image:Buffer.from(blue)}]],["local_url_both",()=>[{name:"Alpha",image:{url:redPath}},{name:"Beta",image:{url:bluePath}}]],["local_url_mixed",()=>[{name:"Alpha",image:{url:redPath}},"Beta"]],["buffer_swapped",()=>[{name:"Alpha",image:Buffer.from(blue)},{name:"Beta",image:Buffer.from(red)}]],["text_then_image",()=>["Alpha",{name:"Beta",image:Buffer.from(blue)}]],["application_prepared",async()=>{const p=await prepareImagePoll({name:"Synthetic image poll",values:[{name:"Alpha",imageId:"red"},{name:"Beta",imageId:"blue"}],selectableCount:1,hideVoter:true,canAddOption:false},{resolveAsset:async id=>id==="red"?red:blue});return p.poll.values;}]];
   const outcomes=[];
   for(const [name,make] of cases){
    for(const shape of ["jid_poll"]){
-    try{await trial(name,make(),shape);outcomes.push({name,shape,observed:true});break;}
+    try{await trial(name,await make(),shape);outcomes.push({name,shape,observed:true});break;}
     catch(e){console.log("GITPLOG_DEDICATED_IMAGE_ERROR",JSON.stringify({name,shape,error:e?.name||"Error",message:String(e?.message||"").slice(0,200),frames:String(e?.stack||"").split("\n").slice(1,5).map(x=>x.trim())}));outcomes.push({name,shape,observed:false});}
    }
   }
