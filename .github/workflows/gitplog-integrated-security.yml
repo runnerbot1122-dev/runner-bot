@@ -1,0 +1,50 @@
+name: Gitplog integrated dependency security comparison
+on:
+  push:
+    branches: [migration/gitplog]
+    paths: ['.github/workflows/gitplog-integrated-security.yml', 'tools/gitplog-security-audit/compare-integrated.py', 'package.json', 'package-lock.json']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve lockfiles without installing or executing dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/gitplog-integrated-security"
+          mkdir -p "$work/base" "$work/candidate"
+          for mode in base candidate; do
+            cp package.json package-lock.json "$work/$mode/"
+          done
+          docker pull node:24-bookworm-slim
+          common=(--rm --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 2g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache)
+          docker run "${common[@]}" -v "$work/candidate:/audit" -w /audit node:24-bookworm-slim \
+            npm install --package-lock-only --ignore-scripts --no-audit --no-fund --save-exact gitplog@1.1.1
+          for mode in base candidate; do
+            docker run "${common[@]}" -v "$work/$mode:/audit" -w /audit node:24-bookworm-slim sh -eu -c '
+              rc=0
+              npm audit --package-lock-only --ignore-scripts --omit=dev --json > audit.json || rc=$?
+              printf "%s\n" "$rc" > audit-exit.txt
+            '
+          done
+          python3 tools/gitplog-security-audit/compare-integrated.py "$work"
+      - name: Retain dependency reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitplog-integrated-security-report
+          path: |
+            ${{ runner.temp }}/gitplog-integrated-security/base/package-lock.json
+            ${{ runner.temp }}/gitplog-integrated-security/candidate/package-lock.json
+            ${{ runner.temp }}/gitplog-integrated-security/base/audit.json
+            ${{ runner.temp }}/gitplog-integrated-security/candidate/audit.json
+            ${{ runner.temp }}/gitplog-integrated-security/security-comparison.json
+          if-no-files-found: warn
+          retention-days: 7
