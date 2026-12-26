@@ -1,0 +1,151 @@
+name: Gitplog Axios and Semver targeted remediation
+on:
+  push:
+    branches: [migration/gitplog]
+    paths: ['.github/workflows/gitplog-axios-semver-rehearsal.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve baseline and select published corrections from audit ranges
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/gitplog-axios-semver"
+          mkdir -p "$work/before" "$work/after"
+          cp package.json package-lock.json "$work/before/"
+          python3 - "$work/before/package.json" <<'PY'
+          import json,pathlib,sys
+          p=pathlib.Path(sys.argv[1]); d=json.loads(p.read_text())
+          assert d["dependencies"]["jimp"]=="^1.6.1"
+          d["dependencies"].update({"jimp":"1.7.0","gitplog":"1.1.1"})
+          o=d.setdefault("overrides",{})
+          for k,v in {"minimatch":"3.1.4","ws":"8.23.0","link-preview-js":"4.0.4","parse5":"8.1.1"}.items():
+              assert k not in o and k not in d["dependencies"]
+              o[k]=v
+          p.write_text(json.dumps(d,indent=2)+"\n")
+          PY
+          docker pull node:24-bookworm-slim
+          common=(--rm --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 3g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache)
+          docker run "${common[@]}" -v "$work/before:/audit" -w /audit node:24-bookworm-slim sh -eu -c '
+            npm install --package-lock-only --strict-peer-deps --ignore-scripts --no-audit --no-fund
+            rc=0
+            npm audit --package-lock-only --ignore-scripts --omit=dev --json > audit.json || rc=$?
+            printf "%s\n" "$rc" > audit-exit.txt
+          '
+          cp "$work/before/"{package.json,package-lock.json,audit.json,audit-exit.txt} "$work/after/"
+          cat > "$work/after/select.cjs" <<'JS'
+          const fs=require('node:fs'), cp=require('node:child_process'), path=require('node:path'), assert=require('node:assert/strict');
+          const semver=require(path.join(cp.execFileSync('npm',['root','-g'],{encoding:'utf8'}).trim(),'npm','node_modules','semver'));
+          const lock=JSON.parse(fs.readFileSync('package-lock.json')).packages;
+          const audit=JSON.parse(fs.readFileSync('audit.json'));
+          const pkg=JSON.parse(fs.readFileSync('package.json'));
+          assert.ok([0,1].includes(Number(fs.readFileSync('audit-exit.txt','utf8').trim())) && !audit.error && audit.vulnerabilities && audit.metadata?.vulnerabilities);
+          const targets={axios:'1254618',semver:'1253088'}, selection={};
+          for(const [name,id] of Object.entries(targets)){
+            const advisory=(audit.vulnerabilities[name]?.via||[]).filter(v=>typeof v==='object');
+            assert.ok(advisory.some(v=>String(v.source)===id) && advisory.every(v=>semver.validRange(v.range)!==null));
+            const versions=Object.entries(lock).filter(([k])=>k.endsWith('/'+name)).map(([,v])=>v.version);
+            assert.ok(versions.length && new Set(versions.map(semver.major)).size===1);
+            const floor=versions.sort(semver.rcompare)[0];
+            const parents=Object.entries(lock).flatMap(([k,v])=>{const range=v.dependencies?.[name]||v.optionalDependencies?.[name];return range?[{path:k,range}]:[]});
+            assert.ok(parents.every(p=>semver.validRange(p.range)!==null));
+            const published=JSON.parse(cp.execFileSync('npm',['view',name,'versions','--json','--registry=https://registry.npmjs.org'],{encoding:'utf8',timeout:30000,maxBuffer:4194304}));
+            const choices=published.filter(v=>semver.valid(v)&&!semver.prerelease(v)&&semver.major(v)===semver.major(floor)&&semver.gte(v,floor)&&advisory.every(a=>!semver.satisfies(v,a.range))).sort(semver.compare);
+            // Prefer all declared ranges; only the explicitly identified PM2 exact pin may be exceeded in a disposable experiment.
+            const chosen=choices.find(v=>parents.every(p=>semver.satisfies(v,p.range))) || (name==='semver'?choices.find(v=>parents.every(p=>semver.satisfies(v,p.range)||p.path==='node_modules/pm2')):undefined);
+            assert.ok(chosen,'NO_COMPATIBLE_CORRECTION:'+name);
+            const mismatches=parents.filter(p=>!semver.satisfies(chosen,p.range));
+            selection[name]={version:chosen,installed:versions,advisories:advisory.map(a=>({id:String(a.source),range:a.range})),parents,mismatches};
+            if(name==='axios'){assert.ok(pkg.dependencies.axios&&!pkg.overrides?.axios);pkg.dependencies.axios=chosen;}
+            else {assert.ok(!pkg.dependencies.semver&&!pkg.overrides?.semver);pkg.overrides.semver=chosen;}
+          }
+          fs.writeFileSync('selection.json',JSON.stringify(selection,null,2)+'\n');
+          fs.writeFileSync('package.json',JSON.stringify(pkg,null,2)+'\n');
+          console.log('TARGET_SELECTION',JSON.stringify(selection));
+          JS
+          docker run "${common[@]}" -v "$work/after:/audit" -w /audit node:24-bookworm-slim sh -eu -c '
+            node select.cjs
+            npm install --package-lock-only --strict-peer-deps --ignore-scripts --no-audit --no-fund
+            rc=0
+            npm audit --package-lock-only --ignore-scripts --omit=dev --json > audit.json || rc=$?
+            printf "%s\n" "$rc" > audit-exit.txt
+          '
+          echo "WORK=$work" >> "$GITHUB_ENV"
+      - name: Verify actual lock versions and advisory delta
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$WORK" <<'PY'
+          import json,pathlib,sys
+          p=pathlib.Path(sys.argv[1]); selection=json.loads((p/"after/selection.json").read_text())
+          prior={"1113459","1113538","1113546","1251030","1118723","1164702","1253787","1243066"}
+          targets={"1254618","1253088"}
+          def read(stage):
+              q=p/stage; l=json.loads((q/"package-lock.json").read_text())["packages"]; a=json.loads((q/"audit.json").read_text())
+              assert int((q/"audit-exit.txt").read_text()) in (0,1) and not a.get("error") and "vulnerabilities" in a and "vulnerabilities" in a.get("metadata",{})
+              sdk=l["node_modules/gitplog"]
+              assert sdk["version"]=="1.1.1" and sdk["integrity"]=="sha512-LgJcyWAKMWGxaxGt7D6pouAbawNWp4N9aYuHrgCQ7ys8vPtbjiKz+/F8cb92UjLVu0PToRTJzv+v4SZa6V3W6Q=="
+              for n,v in {"minimatch":"3.1.4","ws":"8.23.0","link-preview-js":"4.0.4","parse5":"8.1.1","jimp":"1.7.0","zod":"4.6.7"}.items():
+                  assert {e["version"] for k,e in l.items() if k.endswith("/"+n)}=={v}
+              direct={str(v.get("source")):{"package":k,"severity":v.get("severity"),"url":v.get("url")} for k,e in a["vulnerabilities"].items() for v in e.get("via",[]) if isinstance(v,dict)}
+              return l,direct,a["metadata"]["vulnerabilities"]
+          b,bd,bc=read("before"); a,ad,ac=read("after")
+          report={"before":bc,"after":ac,"selection":selection,"removed_direct":{k:bd[k] for k in sorted(bd.keys()-ad.keys())},"new_direct":{k:ad[k] for k in sorted(ad.keys()-bd.keys())},"remaining_direct":ad,"release_approved":False}
+          (p/"comparison.json").write_text(json.dumps(report,indent=2)+"\n")
+          print("AXIOS_SEMVER_COMPARISON",json.dumps(report))
+          for n,s in selection.items(): assert {e["version"] for k,e in a.items() if k.endswith("/"+n)}=={s["version"]},n
+          assert targets<=bd.keys() and not (prior|targets)&ad.keys()
+          assert not report["new_direct"]
+          print("TARGET_ADVISORIES_CLEARED; RELEASE_GATE_REMAINS")
+          PY
+      - name: Check published APIs and dependency consumers offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$WORK/after/check.cjs" <<'JS'
+          const assert=require('node:assert/strict'), path=require('node:path'), {createRequire}=require('node:module');
+          const lock=require('./package-lock.json').packages, selected=require('./selection.json');
+          for(const [entry,e] of Object.entries(lock)) {
+            for(const name of Object.keys(selected)) {
+              if(!entry || entry.endsWith('/'+name) || e.dependencies?.[name] || e.optionalDependencies?.[name]) {
+                const req=createRequire(path.resolve(entry||'.','package.json'));
+                assert.equal(req(name+'/package.json').version,selected[name].version);
+                const api=req(name);
+                if(name==='axios'){
+                  const client=api.create({adapter:async config=>({data:{ok:true},status:200,statusText:'OK',headers:{},config})});
+                  assert.equal(typeof client.get,'function');
+                  checks.push(client.get('/fixture').then(r=>assert.deepEqual(r.data,{ok:true})));
+                } else {
+                  assert.equal(api.satisfies('7.8.5','^7.0.0'),true);
+                  assert.equal(api.inc('7.8.5','patch'),'7.8.6');
+                }
+                console.log('DEPENDENCY_API_OK',entry||'root',name);
+              }
+            }
+          }
+          JS
+          # Declare asynchronous checks before executing the loop and await all results.
+          sed -i '/^const lock=/a const checks=[];' "$WORK/after/check.cjs"
+          printf '%s\n' 'Promise.all(checks).then(()=>console.log("OFFLINE_APIS_OK")).catch(e=>{console.error(e);process.exitCode=1;});' >> "$WORK/after/check.cjs"
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 3g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache -v "$WORK/after:/audit" -w /audit node:24-bookworm-slim npm ci --strict-peer-deps --ignore-scripts --no-audit --no-fund
+          timeout 60s docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 1g --cpus 1 --user "$(id -u):$(id -g)" -e HOME=/tmp --tmpfs /tmp:rw,noexec,nosuid,size=64m -v "$WORK/after:/audit:ro" -w /audit node:24-bookworm-slim node check.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gitplog-axios-semver-evidence
+          path: |
+            ${{ runner.temp }}/gitplog-axios-semver/comparison.json
+            ${{ runner.temp }}/gitplog-axios-semver/after/selection.json
+            ${{ runner.temp }}/gitplog-axios-semver/after/package.json
+            ${{ runner.temp }}/gitplog-axios-semver/after/package-lock.json
+            ${{ runner.temp }}/gitplog-axios-semver/after/audit.json
+          if-no-files-found: warn
+          retention-days: 7
