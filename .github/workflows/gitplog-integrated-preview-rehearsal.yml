@@ -1,0 +1,116 @@
+name: Gitplog integrated preview remediation
+on:
+  push:
+    branches: [migration/gitplog]
+    paths: ['.github/workflows/gitplog-integrated-preview-rehearsal.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        preview: ['4.0.4', '6.0.1']
+    env:
+      PREVIEW: ${{ matrix.preview }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve integrated disposable locks with targeted dependency policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/gitplog-integrated-preview"
+          mkdir -p "$work/before" "$work/after"
+          cp package.json package-lock.json "$work/before/"
+          python3 - "$work/before/package.json" <<'PY'
+          import json,pathlib,sys
+          p=pathlib.Path(sys.argv[1]); d=json.loads(p.read_text())
+          overrides=d.setdefault("overrides",{})
+          for k,v in {"minimatch":"3.1.4","ws":"8.23.0"}.items():
+              if k in overrides or k in d.get("dependencies",{}):
+                  raise SystemExit("EXISTING_POLICY_REVIEW_REQUIRED:"+k)
+              overrides[k]=v
+          p.write_text(json.dumps(d,indent=2)+"\n")
+          PY
+          docker pull node:24-bookworm-slim
+          common=(--rm --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 3g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache)
+          docker run "${common[@]}" -v "$work/before:/audit" -w /audit node:24-bookworm-slim npm install --package-lock-only --ignore-scripts --no-audit --no-fund --save-exact gitplog@1.1.1
+          cp "$work/before/"{package.json,package-lock.json} "$work/after/"
+          python3 - "$work/after/package.json" "$PREVIEW" <<'PY'
+          import json,pathlib,sys
+          p=pathlib.Path(sys.argv[1]); d=json.loads(p.read_text())
+          assert sys.argv[2] in ("4.0.4","6.0.1")
+          if "link-preview-js" in d["overrides"] or "link-preview-js" in d.get("dependencies",{}):
+              raise SystemExit("EXISTING_PREVIEW_POLICY_REVIEW_REQUIRED")
+          d["overrides"]["link-preview-js"]=sys.argv[2]
+          p.write_text(json.dumps(d,indent=2)+"\n")
+          PY
+          docker run "${common[@]}" -v "$work/after:/audit" -w /audit node:24-bookworm-slim npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          for stage in before after; do
+            docker run "${common[@]}" -v "$work/$stage:/audit" -w /audit node:24-bookworm-slim sh -eu -c '
+              rc=0
+              npm audit --package-lock-only --ignore-scripts --omit=dev --json > audit.json || rc=$?
+              printf "%s\n" "$rc" > audit-exit.txt
+            '
+          done
+          echo "WORK=$work" >> "$GITHUB_ENV"
+      - name: Compare exact advisory IDs and lock changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$WORK" "$PREVIEW" <<'PY'
+          import json,pathlib,sys
+          p=pathlib.Path(sys.argv[1]); preview=sys.argv[2]
+          targets={"1118723","1164702"}
+          prior_targets={"1113459","1113538","1113546","1251030"}
+          integrity="sha512-LgJcyWAKMWGxaxGt7D6pouAbawNWp4N9aYuHrgCQ7ys8vPtbjiKz+/F8cb92UjLVu0PToRTJzv+v4SZa6V3W6Q=="
+          def read(stage):
+              folder=p/stage
+              lock=json.loads((folder/"package-lock.json").read_text())["packages"]
+              a=json.loads((folder/"audit.json").read_text())
+              if int((folder/"audit-exit.txt").read_text()) not in (0,1) or a.get("error") or "vulnerabilities" not in a or "vulnerabilities" not in a.get("metadata",{}):
+                  raise SystemExit("AUDIT_INCOMPLETE:"+stage)
+              sdk=lock.get("node_modules/gitplog",{})
+              if sdk.get("version")!="1.1.1" or sdk.get("integrity")!=integrity:
+                  raise SystemExit("SDK_LOCK_MISMATCH")
+              versions={n:sorted({v.get("version") for k,v in lock.items() if k.endswith("/"+n)}) for n in ("ws","minimatch","link-preview-js")}
+              if versions["ws"]!=["8.23.0"] or versions["minimatch"]!=["3.1.4"]:
+                  raise SystemExit("PRIOR_TARGET_VERSION_MISMATCH")
+              direct={str(v.get("source") or v.get("url")):{"package":k,"severity":v.get("severity"),"url":v.get("url")} for k,e in a["vulnerabilities"].items() for v in e.get("via",[]) if isinstance(v,dict)}
+              return lock,versions,direct,a["metadata"]["vulnerabilities"]
+          b,bv,bd,bc=read("before"); a,av,ad,ac=read("after")
+          report={"preview":preview,"before":bc,"after":ac,"versions_before":bv,"versions_after":av,"new_direct":{k:ad[k] for k in sorted(ad.keys()-bd.keys())},"removed_direct":{k:bd[k] for k in sorted(bd.keys()-ad.keys())},"remaining_preview_targets":sorted(targets&ad.keys()),"remaining_prior_targets":sorted(prior_targets&ad.keys()),"changed_existing_entries":sorted(k for k in b.keys()&a.keys() if k and b[k]!=a[k]),"added_entries":sorted(a.keys()-b.keys()),"removed_entries":sorted(b.keys()-a.keys()),"release_approved":False}
+          (p/"comparison.json").write_text(json.dumps(report,indent=2)+"\n")
+          print("INTEGRATED_PREVIEW_COMPARISON",json.dumps(report))
+          if av["link-preview-js"]!=[preview] or not targets<=bd.keys() or targets&ad.keys() or prior_targets&ad.keys():
+              raise SystemExit("TARGETED_PREVIEW_REVIEW_REQUIRED")
+          if any(v["severity"] in ("high","critical") for v in report["new_direct"].values()):
+              raise SystemExit("NEW_HIGH_SEVERITY_ADVISORY")
+          print("TARGETED_PREVIEW_ADVISORIES_CLEARED; RELEASE_GATE_REMAINS")
+          PY
+      - name: Install without lifecycle scripts and check SDK and parser offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp tools/gitplog-table-contract/coherent-check.cjs "$WORK/after/"
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 3g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache -v "$WORK/after:/audit" -w /audit node:24-bookworm-slim npm ci --ignore-scripts --no-audit --no-fund
+          timeout 60s docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 1g --cpus 1 --user "$(id -u):$(id -g)" -e HOME=/tmp --tmpfs /tmp:rw,noexec,nosuid,size=64m -v "$WORK/after:/audit:ro" -w /audit node:24-bookworm-slim node coherent-check.cjs
+      - name: Retain comparison evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitplog-integrated-preview-${{ matrix.preview }}
+          path: |
+            ${{ runner.temp }}/gitplog-integrated-preview/comparison.json
+            ${{ runner.temp }}/gitplog-integrated-preview/before/package-lock.json
+            ${{ runner.temp }}/gitplog-integrated-preview/before/audit.json
+            ${{ runner.temp }}/gitplog-integrated-preview/after/package.json
+            ${{ runner.temp }}/gitplog-integrated-preview/after/package-lock.json
+            ${{ runner.temp }}/gitplog-integrated-preview/after/audit.json
+          if-no-files-found: warn
+          retention-days: 7
