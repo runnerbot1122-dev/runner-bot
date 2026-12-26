@@ -1,12 +1,12 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict");
 const {createPublicPollRegistry}=require("../src/utils/gitplogPublicPoll");
-function setup(supported=true,imageDeliveryApproved=()=>false){
+function setup(supported=true,imageDeliveryApproved=()=>false,commandDeliveryApproved=()=>false){
  const factory=()=>{},sdk={default:factory,generateWAMessageFromImagePoll:()=>{throw Error("fixture must not call real helper");}};
  const calls=[],verified=[];
  const socket={async sendMessage(...a){calls.push(a);return {key:{id:"synthetic",remoteJid:a[0]}};}};
  const now=()=>Date.parse("2026-01-01T00:00:00Z");
- const registry=createPublicPollRegistry({imageDeliveryApproved,verifyFactory:f=>f===factory,verify:async(p,o)=>{assert.equal(o.baileys,sdk);verified.push(p);return {supported};}});
+ const registry=createPublicPollRegistry({imageDeliveryApproved,commandDeliveryApproved,verifyFactory:f=>f===factory,verify:async(p,o)=>{assert.equal(o.baileys,sdk);verified.push(p);return {supported};}});
  const opts={socket,sdk,factory,provider:"gitplog",sessionId:"gitplog-candidate"};
  const chat="123@s.whatsapp.net";
  const ctx={sock:socket,chat,sender:chat,sessionId:opts.sessionId,isOwner:true,isGroup:false,message:{key:{id:"command",fromMe:false,remoteJid:chat}}};
@@ -123,4 +123,36 @@ test("native report verifies both boolean values and never claims delivery",asyn
  assert.equal(calls.length,8);assert.equal(r.pollExpiry,"encoded");
  assert.equal(r.pollVoterPrivacy,"not_verified");assert.equal(r.pollAddOption,"encoded");
  assert.equal(r.pollCombined,"encoded");assert.equal(r.nativeTable,"encoded");assert.equal(r.delivery,"not_tested");
+});
+
+test("command submission gate stays closed by default even on a bound open synthetic socket",async()=>{
+ const f=setup(true,()=>true);f.registry.bind(f.opts).open();
+ let resolved=0;
+ assert.equal(f.registry.commandAvailable(f.ctx),false);
+ await assert.rejects(f.registry.prepareCommand(f.ctx,"Q | A :: https://files.catbox.moe/a.png | B",{now:f.now,resolveRemote:async()=>{resolved++;return png();}}),/command_unavailable/);
+ assert.equal(resolved,0);assert.equal(f.calls.length,0);
+});
+test("approved synthetic command resolves external image once, preserves settings, and submits once",async()=>{
+ const f=setup(true,()=>true,()=>true);f.registry.bind(f.opts).open();
+ const requested=[];
+ const send=await f.registry.prepareCommand(f.ctx,"Q | A :: https://files.catbox.moe/a.png | B --select 1 --end 1h --hide-voter --no-add-option",{now:f.now,resolveRemote:async url=>{requested.push(url);return png();}});
+ assert.deepEqual(requested,["https://files.catbox.moe/a.png"]);
+ assert.equal(f.calls.length,0);
+ await send();
+ const [chat,content]=f.calls[0];
+ assert.equal(chat,f.ctx.chat);
+ assert.deepEqual(content.poll,{name:"Q",values:[{name:"A",image:png()},"B"],selectableCount:1,endDate:new Date(f.now()+3600000),hideVoter:true,canAddOption:false});
+ await assert.rejects(send(),/command_unavailable/);
+ assert.equal(f.calls.length,1);
+});
+test("command image gate and exact message scope are rechecked before resolution and submission",async()=>{
+ const f=setup(true,()=>false,()=>true);f.registry.bind(f.opts).open();
+ let calls=0;
+ await assert.rejects(f.registry.prepareCommand(f.ctx,"Q | A :: https://files.catbox.moe/a.png | B",{now:f.now,resolveRemote:async()=>{calls++;return png();}}),/command_unavailable/);
+ assert.equal(calls,0);
+ const g=setup(true,()=>true,()=>true);g.registry.bind(g.opts).open();
+ const send=await g.registry.prepareCommand(g.ctx,"Q | A | B --end 1h",{now:g.now});
+ g.ctx.message.key.id="other";
+ await assert.rejects(send(),/command_unavailable/);
+ assert.equal(g.calls.length,0);
 });

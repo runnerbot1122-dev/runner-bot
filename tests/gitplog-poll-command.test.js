@@ -99,3 +99,17 @@ test("shared preparation rejects scope changes before resolving remaining URLs",
  await assert.rejects(prepareParsedImagePoll(parsed,{now,resolveRemote:async()=>{calls++;return bytes;}}),/poll_asset_unavailable/);
  assert.equal(calls,1);
 });
+
+test("advanced command handler preserves preview and never retries uncertain submission",async()=>{
+ const {handleAdvancedPoll}=require("../src/utils/gitplogPollCommand");
+ let previews=0,submissions=0;
+ const preview=async()=>{previews++;return "preview";};
+ const text="Q | A | B --end 1h";
+ const blocked={commandAvailable:()=>false,prepareCommand:async()=>{throw Error("must not prepare");}};
+ assert.deepEqual(await handleAdvancedPoll(localCtx,text,{registry:blocked,preview,now}),{text:"preview"});
+ const enabled={commandAvailable:()=>true,prepareCommand:async()=>async()=>{submissions++;throw Error("uncertain");}};
+ const r=await handleAdvancedPoll(localCtx,text,{registry:enabled,preview,now});
+ assert.equal(r.status,"submission_uncertain");assert.equal(submissions,1);assert.equal(previews,1);
+ const ok={commandAvailable:()=>true,prepareCommand:async()=>async()=>({key:{id:"synthetic"}})};
+ assert.deepEqual(await handleAdvancedPoll(localCtx,text,{registry:ok,preview,now}),{status:"submitted_unverified",result:{key:{id:"synthetic"}}});
+});

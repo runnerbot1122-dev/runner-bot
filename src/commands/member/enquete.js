@@ -1,6 +1,6 @@
 const replyNYX = require("../../utils/replyNYX");
 const fonteNYX = require("../../utils/fonteNYX");
-const {isAdvancedPollCommand,previewLocalPoll}=require("../../utils/gitplogPollCommand");
+const {isAdvancedPollCommand,handleAdvancedPoll}=require("../../utils/gitplogPollCommand");
 
 const LIMITE_PERGUNTA = 300;
 const LIMITE_OPCAO = 100;
@@ -30,7 +30,8 @@ module.exports = {
         const entrada = (ctx.args || []).join(" ").trim();
 
         if (isAdvancedPollCommand(entrada)) {
-            return replyNYX(ctx, await previewLocalPoll(ctx, entrada), "bot");
+            const result=await handleAdvancedPoll(ctx,entrada);
+            return result.text?replyNYX(ctx,result.text,"bot"):result.result;
         }
 
         if (!entrada) {

@@ -6,8 +6,9 @@ const {validateAdvancedPoll,sendContent}=require("./aiAdvancedPolls");
 const {verifyGitplogPoll}=require("./gitplogPollVerifier");
 const {probeGitplogCapabilities}=require("./gitplogCapabilities");
 const {prepareImagePoll}=require("./gitplogPollImages");
+const {parseAdvancedPollCommand,prepareParsedImagePoll}=require("./gitplogPollInput");
 const {exactGitplogFactory}=require("./gitplogTablePilot");
-function createPublicPollRegistry({authorize=allowedOwnerChat,verifyFactory=exactGitplogFactory,verify=verifyGitplogPoll,imageDeliveryApproved=()=>false,capabilityProbe=probeGitplogCapabilities}={}){
+function createPublicPollRegistry({authorize=allowedOwnerChat,verifyFactory=exactGitplogFactory,verify=verifyGitplogPoll,imageDeliveryApproved=()=>false,capabilityProbe=probeGitplogCapabilities,commandDeliveryApproved=()=>false}={}){
  const bindings=new WeakMap();
  function bind({socket,sdk,factory,sessionId,provider}){
   if(provider!=="gitplog"||sessionId!=="gitplog-candidate"||!socket||typeof socket!=="object"||
@@ -21,7 +22,7 @@ function createPublicPollRegistry({authorize=allowedOwnerChat,verifyFactory=exac
  function check(ctx,state){
   return state&&state.open&&!state.closed&&ctx?.sock===state.socket&&ctx.sessionId===state.sessionId&&
    ctx.message?.key?.fromMe===false&&typeof ctx.message.key.id==="string"&&ctx.message.key.id.length>0&&
-   ctx.message.key.remoteJid===ctx.chat&&authorize(ctx)&&state.socket.sendMessage===state.send;
+   ctx.message.key.remoteJid===ctx.chat&&!ctx.isInternal&&ctx.aiToolCall!==true&&authorize(ctx)&&state.socket.sendMessage===state.send;
  }
  async function verifyFor(ctx,p,{now=Date.now}={}){
   const state=bindings.get(ctx?.sock);
@@ -43,12 +44,13 @@ function createPublicPollRegistry({authorize=allowedOwnerChat,verifyFactory=exac
   const state=bindings.get(ctx?.sock);
   if(!check(ctx,state))throw Error("gitplog_poll_unavailable");
   const poll=validateAdvancedPoll(p,{now});
-  const scope={chat:ctx.chat,sender:ctx.sender,sessionId:ctx.sessionId};
-  if(!(await verifyFor(ctx,poll,{now})).supported)throw Error("gitplog_poll_fields_unverified");
+  const scope={chat:ctx.chat,sender:ctx.sender,sessionId:ctx.sessionId,id:ctx.message.key.id};
+  const current=()=>check(ctx,state)&&ctx.chat===scope.chat&&ctx.sender===scope.sender&&ctx.sessionId===scope.sessionId&&ctx.message.key.id===scope.id;
+  if(!(await verifyFor(ctx,poll,{now})).supported||!current())throw Error("gitplog_poll_fields_unverified");
   const content=sendContent(poll,{now});
   let used=false;
   return async()=>{
-   if(used||!check(ctx,state)||ctx.chat!==scope.chat||ctx.sender!==scope.sender||ctx.sessionId!==scope.sessionId)throw Error("gitplog_poll_unavailable");
+   if(used||!current())throw Error("gitplog_poll_unavailable");
    // Validate expiration again before submission, and never retry on uncertainty.
    validateAdvancedPoll(poll,{now});
    used=true;
@@ -80,7 +82,34 @@ function createPublicPollRegistry({authorize=allowedOwnerChat,verifyFactory=exac
    return state.send.call(state.socket,scope.chat,content);
   };
  }
- return Object.freeze({bind,has,verifyFor,capabilitiesFor,prepare,prepareImage});
+
+ // Application command integration: independent explicit approval remains
+ // closed in the singleton. No SDK pairing or release approval is implied.
+ function commandAvailable(ctx){
+  const state=bindings.get(ctx?.sock);
+  return Boolean(check(ctx,state)&&commandDeliveryApproved(ctx)===true);
+ }
+ async function prepareCommand(ctx,text,{now=Date.now,resolveAsset,resolveRemote}={}){
+  const state=bindings.get(ctx?.sock);
+  if(!commandAvailable(ctx))throw Error("gitplog_command_unavailable");
+  const scope={chat:ctx.chat,sender:ctx.sender,sessionId:ctx.sessionId,id:ctx.message.key.id};
+  const parsed=parseAdvancedPollCommand(text,{now});
+  const hasImages=parsed.values.some(v=>typeof v==="object");
+  const current=()=>commandAvailable(ctx)&&ctx.sock===state.socket&&ctx.chat===scope.chat&&ctx.sender===scope.sender&&ctx.sessionId===scope.sessionId&&ctx.message.key.id===scope.id&&(!hasImages||(imageDeliveryApproved(ctx)===true&&typeof state.sdk.generateWAMessageFromImagePoll==="function"));
+  if(!current())throw Error("gitplog_command_unavailable");
+  const content=hasImages?await prepareParsedImagePoll(parsed,{now,resolveAsset,resolveRemote,current}):sendContent(parsed,{now});
+  const projection={...parsed,values:parsed.values.map(v=>typeof v==="string"?v:v.name)};
+  const validated=validateAdvancedPoll(projection,{now});
+  if(!current()||!(await verifyFor(ctx,validated,{now})).supported||!current())throw Error("gitplog_poll_fields_unverified");
+  let used=false;
+  return async()=>{
+   if(used||!current())throw Error("gitplog_command_unavailable");
+   validateAdvancedPoll(validated,{now});
+   used=true;
+   return state.send.call(state.socket,scope.chat,content);
+  };
+ }
+ return Object.freeze({bind,has,verifyFor,capabilitiesFor,prepare,prepareImage,commandAvailable,prepareCommand});
 }
 const registry=createPublicPollRegistry();
 module.exports={createPublicPollRegistry,registry};

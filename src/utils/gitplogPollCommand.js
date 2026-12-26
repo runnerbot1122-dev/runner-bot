@@ -32,4 +32,15 @@ async function previewLocalPoll(ctx,text,{authorize=allowedOwnerChat,now=Date.no
   return formatPreview(parsed).replace("imagens não resolvidas",(count-remoteCount)+" imagem(ns) local(is) verificadas e "+remoteCount+" externa(s) verificadas por assinatura e tamanho");
  }catch{return "❌ Imagem local/remota indisponível ou inválida. Use JPEG/PNG público HTTPS até 2 MB; consulte enquete avancada imagens. Nenhuma enquete enviada.";}
 }
-module.exports={isAdvancedPollCommand,parseAdvancedPollCommand,formatPreview,previewAdvancedPoll,previewLocalPoll};
+
+// The command continues to preview when no approved candidate is bound.
+// A failed or uncertain submission must never fall back to a second send.
+async function handleAdvancedPoll(ctx,text,{registry=require("./gitplogPublicPoll").registry,preview=previewLocalPoll,now=Date.now}={}){
+ if(/^\s*(?:avancada|avançada|advanced)\s+(?:imagens|images)\s*$/i.test(text)||!registry.commandAvailable(ctx))return {text:await preview(ctx,text,{now})};
+ let submit;
+ try{submit=await registry.prepareCommand(ctx,text,{now});}
+ catch{return {text:"❌ Enquete avançada indisponível ou inválida. Nenhuma enquete enviada."};}
+ try{return {status:"submitted_unverified",result:await submit()};}
+ catch{return {text:"⚠️ Não consegui confirmar o envio da enquete. Confira a conversa antes de repetir.",status:"submission_uncertain"};}
+}
+module.exports={isAdvancedPollCommand,parseAdvancedPollCommand,formatPreview,previewAdvancedPoll,previewLocalPoll,handleAdvancedPoll};
