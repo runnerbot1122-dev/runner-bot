@@ -76,7 +76,10 @@ function createCapabilityReader({probe=probeCapabilities,getRegistry=()=>require
 function formatCapabilities(r){
     const items=[["basicPoll","Enquete simples"],["multiPoll","Seleção múltipla"],["pollExpiry","Expiração da enquete"],["pollVoterPrivacy","Privacidade dos votos"],["pollAddOption","Adicionar opções"],["nativeTable","Tabela nativa (codec)"],["quickReplySchema","Botão interativo (codec)"],["listSchema","Lista (codec)"]];
     if(Object.hasOwn(r,"pollCombined"))items.push(["pollCombined","Configurações combinadas"]);
-    return ["Capacidades locais de mensagens",...items.map(([k,label])=>label+": "+(r[k]==="encoded"?"codificação verificada":"não verificada")),"Nenhuma mensagem de teste enviada. Codificação local não comprova aceitação ou renderização pelo WhatsApp."].join("\n");
+    const restrictions=[];
+    if(r.miniApp==="blocked_external_trust")restrictions.push("MiniApp: não aprovado (dependência externa)");
+    if(r.richHtml==="not_approved")restrictions.push("Rich HTML: não aprovado");
+    return ["Capacidades locais de mensagens",...items.map(([k,label])=>label+": "+(r[k]==="encoded"?"codificação verificada":"não verificada")),...restrictions,"Nenhuma mensagem de teste enviada. Codificação local não comprova aceitação ou renderização pelo WhatsApp."].join("\n");
 }
 const readCapabilities=createCapabilityReader();
 module.exports={probeCapabilities,createCapabilityReader,readCapabilities,formatCapabilities};
