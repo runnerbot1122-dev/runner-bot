@@ -2,7 +2,7 @@ name: Gitplog migration candidate — explicit imports
 on:
   push:
     branches: [migration/gitplog]
-    paths: ['.github/workflows/gitplog-migration-candidate.yml']
+    paths: ['.github/workflows/gitplog-migration-candidate.yml', 'scripts/gitplog-migration-imports.py', 'scripts/gitplog-public-capabilities.cjs', 'src/utils/gitplog*.js', 'src/utils/publicMediaLink.js', 'src/commands/member/gerarlink.js', 'src/commands/member/enquete.js', 'tests/public-media-link.test.js', 'tests/gitplog-*.test.js']
   workflow_dispatch:
 permissions:
   contents: read
@@ -190,7 +190,16 @@ jobs:
           for name in (new or [])[:50]:
               # Test names only, never raw stack traces or credentials.
               print("NEW_FAILURE",json.dumps(name[:240]))
-          report={"baseline":baseline,"candidate":candidate,"new_failures":new,"live_session_tested":False,"client_rendering_tested":False}
+          resolved=sorted(set(baseline["failures"])-set(candidate["failures"])) if complete else None
+          groups={}
+          for name in (new or []):
+              tags=candidate["failure_classifications"].get(name,["unclassified"])
+              # A version guard is a migration blocker, not a passing test.
+              key="explicit_version_guard" if "explicit_version_guard" in tags else "other"
+              groups.setdefault(key,[]).append(name)
+          print("CANDIDATE_ONLY_FAILURE_GROUPS",json.dumps({k:len(v) for k,v in groups.items()}))
+          print("BASELINE_ONLY_FAILURE_COUNT",len(resolved) if resolved is not None else "UNKNOWN")
+          report={"baseline":baseline,"candidate":candidate,"new_failures":new,"baseline_only_failures":resolved,"candidate_only_groups":groups,"live_session_tested":False,"client_rendering_tested":False}
           (work/"regression-summary.json").write_text(json.dumps(report,indent=2))
           if baseline["exit"] or candidate["exit"] or not complete:
               raise SystemExit("REGRESSION_REVIEW_REQUIRED")
