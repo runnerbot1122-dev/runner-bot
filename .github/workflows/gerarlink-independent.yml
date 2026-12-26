@@ -1,0 +1,36 @@
+name: Runner gerarlink independent validation
+on:
+  push:
+    branches: [release/gerarlink-independent]
+  pull_request:
+    paths:
+      - 'src/commands/member/gerarlink.js'
+      - 'src/utils/publicMediaLink.js'
+      - 'tests/public-media-link.test.js'
+      - '.github/workflows/gerarlink-independent.yml'
+permissions:
+  contents: read
+jobs:
+  media-link:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify official SDK and focused source changes
+        run: |
+          set -euo pipefail
+          node -e 'const p=require("./package.json"); if(p.dependencies.gitplog||p.dependencies["@whiskeysockets/baileys"]!=="7.2.1")process.exit(1)'
+          node --check src/commands/member/gerarlink.js
+          node --check src/utils/publicMediaLink.js
+      - name: Run mocked command and bounded media tests without network
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/runner-public-media-test"
+          mkdir -p "$work/src/commands/member" "$work/src/utils" "$work/tests"
+          cp src/commands/member/gerarlink.js "$work/src/commands/member/"
+          cp src/utils/publicMediaLink.js "$work/src/utils/"
+          cp tests/public-media-link.test.js "$work/tests/"
+          docker pull node:24-bookworm-slim
+          timeout 60s docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 512m --cpus 1 --user "$(id -u):$(id -g)" -e HOME=/tmp --tmpfs /tmp:rw,noexec,nosuid,size=32m -v "$work:/audit:ro" -w /audit node:24-bookworm-slim node --test tests/public-media-link.test.js
