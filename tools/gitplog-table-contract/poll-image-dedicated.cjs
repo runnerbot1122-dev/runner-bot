@@ -41,7 +41,7 @@ function describe(value){
    const x=v[key],at=p+"."+key;
    if(ArrayBuffer.isView(x))out.push({path:at,type:"bytes",length:x.byteLength});
    else if(typeof x==="boolean"||typeof x==="number")out.push({path:at,type:typeof x,value:x});
-   else if(typeof x==="string")out.push({path:at,type:"string",...(key==="optionName"||key==="name"?{value:x.slice(0,80)}:{length:x.length})});
+   else if(typeof x==="string")out.push({path:at,type:"string",...(["optionName","name","tag","type"].includes(key)?{value:x.slice(0,80)}:{length:x.length})});
    else if(x&&typeof x.toNumber==="function")out.push({path:at,type:"number",value:x.toNumber()});
    else visit(x,at,d+1);
   }
@@ -66,19 +66,21 @@ async function trial(name,values,shape){
  };
  const end=new Date(Date.now()+3600000);
  const poll={name:"Synthetic image poll",values,selectableCount:1,endDate:end,hideVoter:true,canAddOption:false};
- const mockRelay=async(destination,message,opts)=>{
-  assert.equal(destination,jid,"unexpected synthetic destination");
-  assert.ok(message&&typeof message==="object");
+ const mockRelay=async(message,...args)=>{
+  // CI 51890189691 demonstrated that the first argument is a Message,
+  // not a destination. All later arguments are synthetic metadata only.
+  assert.ok(message&&typeof message==="object"&&!Array.isArray(message),"expected synthetic message");
+  const metadata=describe(args);
+  relayMetadata.push(metadata);
+  console.log("GITPLOG_IMAGE_MOCK_RELAY_RAW",JSON.stringify({name,shape,index:relays.length+1,rootKeys:Object.keys(message),fields:describe(message),argTypes:args.map(x=>Array.isArray(x)?"array":typeof x),argKeys:args.map(x=>x&&typeof x==="object"?Object.keys(x).slice(0,40):[]),metadata}));
   const decoded=codec.decode(codec.encode(codec.fromObject(message)).finish());
   relays.push(decoded);
-  const metadata=describe(opts||{});
-  relayMetadata.push(metadata);
-  console.log("GITPLOG_IMAGE_MOCK_RELAY",JSON.stringify({name,shape,index:relays.length,rootKeys:Object.keys(decoded),fields:describe(decoded),optionKeys:Object.keys(opts||{}).sort(),metadata}));
+  console.log("GITPLOG_IMAGE_MOCK_RELAY",JSON.stringify({name,shape,index:relays.length,rootKeys:Object.keys(decoded),fields:describe(decoded),metadata}));
  };
  // The exported signature was observed in CI 51889899886: relay is
  // positional, followed by the optional options object. No real relay exists.
  const options={upload:mockUpload,logger,userJid};
- const args=[jid,shape==="jid_poll"?poll:{poll},mockRelay,options];
+ const args=[jid,poll,mockRelay,options];
  console.log("GITPLOG_DEDICATED_IMAGE_START",name,shape);
  const raw=await helper(...args);
  const message=raw?.message||(raw&&typeof raw==="object"?raw:{});
@@ -88,11 +90,8 @@ async function trial(name,values,shape){
  const candidates=[decoded,...relays].filter(m=>Object.keys(m||{}).some(k=>/pollCreationMessage/i.test(k)&&m[k]));
  assert.ok(candidates.length>0,"poll not identified in result or captured relays");
  const {key,poll:wire}=locate(candidates[0]);
- assert.deepEqual(wire.options.map(o=>o.optionName),["Alpha","Beta"]);
- assert.equal(wire.selectableOptionsCount,1);
- assert.equal(Number(wire.endTime),end.getTime());
- assert.equal(wire.hideParticipantName,true);assert.equal(wire.allowAddOption,false);
- assert.ok(uploads>0,"mock media upload not observed");
+ const observed={name:wire.name,labels:wire.options?.map(o=>o.optionName),selectableCount:wire.selectableOptionsCount,endTime:Number(wire.endTime),hideParticipantName:wire.hideParticipantName,allowAddOption:wire.allowAddOption};
+ console.log("GITPLOG_IMAGE_POLL_SETTINGS",JSON.stringify({name,shape,observed,expectedEndTime:end.getTime(),uploads}));
  // The option schema does not declare an image field; inspect full decoded
  // structure instead of assuming image bytes are embedded in each option.
  const media=[decoded,...relays].flatMap(describe).filter(x=>/image|thumbnail|media|directpath/i.test(x.path)&&!/optionName/i.test(x.path));
@@ -100,6 +99,12 @@ async function trial(name,values,shape){
  console.log("GITPLOG_IMAGE_METADATA_SUMMARY",JSON.stringify({name,shape,uploads,relays:relays.length,mediaFields:media,metadataFields}));
  // Metadata can be outside protobuf. Record it separately, without treating
  // arbitrary additional nodes as proof of correct image-option association.
+ assert.equal(observed.name,poll.name);
+ assert.deepEqual(observed.labels,["Alpha","Beta"]);
+ assert.equal(observed.selectableCount,1);
+ assert.equal(observed.endTime,end.getTime());
+ assert.equal(observed.hideParticipantName,true);assert.equal(observed.allowAddOption,false);
+ assert.ok(uploads>0,"mock media upload not observed");
  assert.ok(relays.length>0,"mock relay not called");
  assert.ok(media.length>0||metadataFields.some(x=>/additionalNodes/i.test(x.path)),"media structure not identified");
  console.log("GITPLOG_DEDICATED_IMAGE_OBSERVED",JSON.stringify({name,shape,container:key,uploads,mediaFieldCount:media.length,metadataFieldCount:metadataFields.length,mockRelays:relays.length,association:"requires_review",delivery:"not_tested"}));
@@ -115,7 +120,7 @@ async function trial(name,values,shape){
   const cases=[["buffer_both",()=>[{name:"Alpha",image:Buffer.from(red)},{name:"Beta",image:Buffer.from(blue)}]],["local_url_both",()=>[{name:"Alpha",image:{url:redPath}},{name:"Beta",image:{url:bluePath}}]],["local_url_mixed",()=>[{name:"Alpha",image:{url:redPath}},"Beta"]]];
   const outcomes=[];
   for(const [name,make] of cases){
-   for(const shape of ["jid_poll","jid_content"]){
+   for(const shape of ["jid_poll"]){
     try{await trial(name,make(),shape);outcomes.push({name,shape,observed:true});break;}
     catch(e){console.log("GITPLOG_DEDICATED_IMAGE_ERROR",JSON.stringify({name,shape,error:e?.name||"Error",message:String(e?.message||"").slice(0,200),frames:String(e?.stack||"").split("\n").slice(1,5).map(x=>x.trim())}));outcomes.push({name,shape,observed:false});}
    }
