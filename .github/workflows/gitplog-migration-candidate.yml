@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dependency-policy: [original, consolidated, consolidated-selector]
+        dependency-policy: [original, consolidated-selector, consolidated-domutils]
     env:
       DEPENDENCY_POLICY: ${{ matrix.dependency-policy }}
     steps:
@@ -87,7 +87,7 @@ jobs:
         run: |
           set -euo pipefail
           common=(--rm --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 5g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache)
-          if [ "$DEPENDENCY_POLICY" = targeted ] || [ "$DEPENDENCY_POLICY" = targeted-preview ] || [ "$DEPENDENCY_POLICY" = targeted-html ] || [ "$DEPENDENCY_POLICY" = targeted-jimp ] || [ "$DEPENDENCY_POLICY" = consolidated ] || [ "$DEPENDENCY_POLICY" = consolidated-selector ]; then
+          if [ "$DEPENDENCY_POLICY" = targeted ] || [ "$DEPENDENCY_POLICY" = targeted-preview ] || [ "$DEPENDENCY_POLICY" = targeted-html ] || [ "$DEPENDENCY_POLICY" = targeted-jimp ] || [ "$DEPENDENCY_POLICY" = consolidated ] || [ "$DEPENDENCY_POLICY" = consolidated-selector ] || [ "$DEPENDENCY_POLICY" = consolidated-domutils ]; then
             python3 - "$AUDIT_WORK/base/package.json" <<'PY'
           import json,pathlib,sys
           p=pathlib.Path(sys.argv[1])
@@ -99,7 +99,7 @@ jobs:
               overrides[k]=v
           p.write_text(json.dumps(d,indent=2)+"\n")
           PY
-            if [ "$DEPENDENCY_POLICY" = targeted-html ] || [ "$DEPENDENCY_POLICY" = targeted-jimp ] || [ "$DEPENDENCY_POLICY" = consolidated ] || [ "$DEPENDENCY_POLICY" = consolidated-selector ]; then
+            if [ "$DEPENDENCY_POLICY" = targeted-html ] || [ "$DEPENDENCY_POLICY" = targeted-jimp ] || [ "$DEPENDENCY_POLICY" = consolidated ] || [ "$DEPENDENCY_POLICY" = consolidated-selector ] || [ "$DEPENDENCY_POLICY" = consolidated-domutils ]; then
               python3 - "$AUDIT_WORK/base/package.json" <<'PY'
           import json,pathlib,sys
           p=pathlib.Path(sys.argv[1]); d=json.loads(p.read_text())
@@ -107,19 +107,23 @@ jobs:
               raise SystemExit("EXISTING_PARSER_POLICY_REVIEW_REQUIRED")
           d.setdefault("overrides",{})["parse5"]="8.1.1"
           import os
-          if os.environ["DEPENDENCY_POLICY"] in ("targeted-jimp","consolidated","consolidated-selector"):
+          if os.environ["DEPENDENCY_POLICY"] in ("targeted-jimp","consolidated","consolidated-selector","consolidated-domutils"):
               if d.get("dependencies",{}).get("jimp")!="^1.6.1":
                   raise SystemExit("EXISTING_JIMP_POLICY_REVIEW_REQUIRED")
               d["dependencies"]["jimp"]="1.7.0"
-          if os.environ["DEPENDENCY_POLICY"] in ("consolidated","consolidated-selector"):
+          if os.environ["DEPENDENCY_POLICY"] in ("consolidated","consolidated-selector","consolidated-domutils"):
               if d.get("dependencies",{}).get("axios")!="^1.21.1" or "axios" in d.get("overrides",{}) or "semver" in d.get("overrides",{}) or "semver" in d.get("dependencies",{}):
                   raise SystemExit("EXISTING_AXIOS_SEMVER_POLICY_REVIEW_REQUIRED")
               d["dependencies"]["axios"]="1.22.0"
               d["overrides"]["semver"]="7.8.6"
-          if os.environ["DEPENDENCY_POLICY"]=="consolidated-selector":
+          if os.environ["DEPENDENCY_POLICY"] in ("consolidated-selector","consolidated-domutils"):
               if "css-what" in d.get("overrides",{}) or "css-what" in d.get("dependencies",{}):
                   raise SystemExit("EXISTING_SELECTOR_POLICY_REVIEW_REQUIRED")
               d["overrides"]["css-what"]="8.1.0"
+          if os.environ["DEPENDENCY_POLICY"]=="consolidated-domutils":
+              if "domutils" in d.get("overrides",{}) or "domutils" in d.get("dependencies",{}):
+                  raise SystemExit("EXISTING_DOMUTILS_POLICY_REVIEW_REQUIRED")
+              d["overrides"]["domutils"]="4.1.2"
           p.write_text(json.dumps(d,indent=2)+"\n")
           PY
             fi
@@ -136,7 +140,7 @@ jobs:
           print("CANDIDATE_LOCK_VERIFIED",c["version"])
           PY
           cp -a --reflink=auto "$AUDIT_WORK/base" "$AUDIT_WORK/candidate"
-          if [ "$DEPENDENCY_POLICY" = targeted-preview ] || [ "$DEPENDENCY_POLICY" = targeted-html ] || [ "$DEPENDENCY_POLICY" = targeted-jimp ] || [ "$DEPENDENCY_POLICY" = consolidated ] || [ "$DEPENDENCY_POLICY" = consolidated-selector ]; then
+          if [ "$DEPENDENCY_POLICY" = targeted-preview ] || [ "$DEPENDENCY_POLICY" = targeted-html ] || [ "$DEPENDENCY_POLICY" = targeted-jimp ] || [ "$DEPENDENCY_POLICY" = consolidated ] || [ "$DEPENDENCY_POLICY" = consolidated-selector ] || [ "$DEPENDENCY_POLICY" = consolidated-domutils ]; then
             python3 - "$AUDIT_WORK/candidate/package.json" <<'PY'
           import json,pathlib,sys
           p=pathlib.Path(sys.argv[1])
@@ -163,38 +167,39 @@ jobs:
           for mode,entries in (("base",base),("candidate",candidate)):
               versions={n:sorted({v.get("version") for k,v in entries.items() if k.endswith("/"+n)}) for n in ("minimatch","ws")}
               print("REGRESSION_DEPENDENCY_VERSIONS",mode,policy,json.dumps(versions))
-              if policy in ("targeted","targeted-preview","targeted-html","targeted-jimp","consolidated","consolidated-selector") and versions!={"minimatch":["3.1.4"],"ws":["8.23.0"]}:
+              if policy in ("targeted","targeted-preview","targeted-html","targeted-jimp","consolidated","consolidated-selector","consolidated-domutils") and versions!={"minimatch":["3.1.4"],"ws":["8.23.0"]}:
                   raise SystemExit("TARGETED_REGRESSION_LOCK_MISMATCH:"+mode)
           preview_versions=sorted({v.get("version") for k,v in candidate.items() if k.endswith("/link-preview-js")})
           print("REGRESSION_PREVIEW_VERSIONS",policy,json.dumps(preview_versions))
-          if policy in ("targeted-preview","targeted-html","targeted-jimp","consolidated","consolidated-selector") and preview_versions!=["4.0.4"]:
+          if policy in ("targeted-preview","targeted-html","targeted-jimp","consolidated","consolidated-selector","consolidated-domutils") and preview_versions!=["4.0.4"]:
               raise SystemExit("PREVIEW_REGRESSION_LOCK_MISMATCH")
           for mode,entries in (("base",base),("candidate",candidate)):
               parser_versions=sorted({v.get("version") for k,v in entries.items() if k.endswith("/parse5")})
               print("REGRESSION_PARSER_VERSIONS",mode,policy,json.dumps(parser_versions))
-              if policy in ("targeted-html","targeted-jimp","consolidated","consolidated-selector") and parser_versions!=["8.1.1"]:
+              if policy in ("targeted-html","targeted-jimp","consolidated","consolidated-selector","consolidated-domutils") and parser_versions!=["8.1.1"]:
                   raise SystemExit("PARSER_REGRESSION_LOCK_MISMATCH:"+mode)
           for mode,entries in (("base",base),("candidate",candidate)):
               image_versions={n:sorted({v.get("version") for k,v in entries.items() if k.endswith("/"+n)}) for n in ("jimp","zod")}
               print("REGRESSION_IMAGE_VERSIONS",mode,policy,json.dumps(image_versions))
-              if policy in ("targeted-jimp","consolidated","consolidated-selector") and image_versions!={"jimp":["1.7.0"],"zod":["4.6.7"]}:
+              if policy in ("targeted-jimp","consolidated","consolidated-selector","consolidated-domutils") and image_versions!={"jimp":["1.7.0"],"zod":["4.6.7"]}:
                   raise SystemExit("JIMP_REGRESSION_LOCK_MISMATCH:"+mode)
           for mode,entries in (("base",base),("candidate",candidate)):
               utility_versions={n:sorted({v.get("version") for k,v in entries.items() if k.endswith("/"+n)}) for n in ("axios","semver")}
               print("REGRESSION_UTILITY_VERSIONS",mode,policy,json.dumps(utility_versions))
-              if policy in ("consolidated","consolidated-selector") and utility_versions!={"axios":["1.22.0"],"semver":["7.8.6"]}:
+              if policy in ("consolidated","consolidated-selector","consolidated-domutils") and utility_versions!={"axios":["1.22.0"],"semver":["7.8.6"]}:
                   raise SystemExit("UTILITY_REGRESSION_LOCK_MISMATCH:"+mode)
           for mode,entries in (("base",base),("candidate",candidate)):
               selector_versions={n:sorted({v.get("version") for k,v in entries.items() if k.endswith("/"+n)}) for n in ("css-what","domutils","css-select","cheerio-select")}
               print("REGRESSION_SELECTOR_VERSIONS",mode,policy,json.dumps(selector_versions))
-              if policy=="consolidated-selector" and selector_versions!={"css-what":["8.1.0"],"domutils":["3.2.2"],"css-select":["5.2.2"],"cheerio-select":["2.1.0"]}:
+              expected_domutils="4.1.2" if policy=="consolidated-domutils" else "3.2.2"
+              if policy in ("consolidated-selector","consolidated-domutils") and selector_versions!={"css-what":["8.1.0"],"domutils":[expected_domutils],"css-select":["5.2.2"],"cheerio-select":["2.1.0"]}:
                   raise SystemExit("SELECTOR_REGRESSION_LOCK_MISMATCH:"+mode)
           changed=sorted(k for k in base.keys() & candidate.keys() if base[k]!=candidate[k])
           print("INTEGRATED_LOCK_VERIFIED",entry["version"])
           print("EXISTING_LOCK_ENTRIES_CHANGED",len(changed))
           (p/"integrated-lock-report.json").write_text(json.dumps({"changed_existing_entries":changed,"added_entries":sorted(candidate.keys()-base.keys()),"removed_entries":sorted(base.keys()-candidate.keys())},indent=2))
           PY
-          if [ "$DEPENDENCY_POLICY" = targeted-jimp ] || [ "$DEPENDENCY_POLICY" = consolidated ] || [ "$DEPENDENCY_POLICY" = consolidated-selector ]; then
+          if [ "$DEPENDENCY_POLICY" = targeted-jimp ] || [ "$DEPENDENCY_POLICY" = consolidated ] || [ "$DEPENDENCY_POLICY" = consolidated-selector ] || [ "$DEPENDENCY_POLICY" = consolidated-domutils ]; then
             for stage in base candidate; do
               docker run "${common[@]}" -v "$AUDIT_WORK/$stage:/audit" -w /audit "$AUDIT_IMAGE" sh -eu -c '
                 rc=0
@@ -207,10 +212,12 @@ jobs:
           p=pathlib.Path(sys.argv[1])
           import os
           prior={"1113459","1113538","1113546","1251030","1118723","1164702","1253787","1243066"}
-          if os.environ["DEPENDENCY_POLICY"] in ("consolidated","consolidated-selector"):
+          if os.environ["DEPENDENCY_POLICY"] in ("consolidated","consolidated-selector","consolidated-domutils"):
               prior.update({"1254618","1253088"})
-          if os.environ["DEPENDENCY_POLICY"]=="consolidated-selector":
+          if os.environ["DEPENDENCY_POLICY"] in ("consolidated-selector","consolidated-domutils"):
               prior.update({"1252497","1252498","1252499"})
+          if os.environ["DEPENDENCY_POLICY"]=="consolidated-domutils":
+              prior.update({"1254456","1254457","1254458","1254459","1254460","1254538"})
           for stage in ("base","candidate"):
               q=p/stage
               a=json.loads((q/"dependency-audit.json").read_text())
@@ -220,11 +227,65 @@ jobs:
               print("REGRESSION_AUDIT",stage,json.dumps(a["metadata"]["vulnerabilities"]))
               if prior&direct:
                   raise SystemExit("PRIOR_TARGET_REINTRODUCED:"+stage+":"+",".join(sorted(prior&direct)))
+              if os.environ["DEPENDENCY_POLICY"]=="consolidated-domutils" and a["metadata"]["vulnerabilities"].get("total")!=0:
+                  raise SystemExit("ZERO_AUDIT_EXPERIMENT_REVIEW_REQUIRED:"+stage)
           print("TARGETED_REGRESSION_ADVISORY_CHECK_OK; RELEASE_GATE_REMAINS")
           PY
           fi
           python3 "$AUDIT_WORK/base/scripts/gitplog-migration-imports.py" "$AUDIT_WORK/candidate" "$AUDIT_WORK/import-migration.json"
           echo "EXPLICIT_GITPLOG_IMPORTS_READY"
+      - name: Apply hash-pinned public export experiment to disposable trees
+        if: matrix.dependency-policy == 'consolidated-domutils'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$AUDIT_WORK" <<'PY'
+          import json,pathlib,hashlib,sys
+          root=pathlib.Path(sys.argv[1]).resolve()
+          expected="8833c2c735d646f1e60989bad8a9fb7fcfc482bafd0333a44b19763b112bc8fa"
+          suffix=b'\n// RUNNER_EXPERIMENTAL_EXPORT_RESTORATION (disposable test only)\nexport { isTag } from "domhandler";\n'
+          report={}
+          for mode in ("base","candidate"):
+              tree=(root/mode).resolve()
+              pkg=(tree/"node_modules/domutils").resolve()
+              assert tree in pkg.parents and pkg.is_dir()
+              manifest=json.loads((pkg/"package.json").read_text())
+              assert manifest["version"]=="4.1.2" and manifest["type"]=="module"
+              lock=json.loads((tree/"package-lock.json").read_text())["packages"]
+              assert {k for k in lock if k.endswith("/domutils")}=={"node_modules/domutils"}
+              assert lock["node_modules/domutils"]["version"]=="4.1.2"
+              file=pkg/"dist/index.js"
+              assert file.resolve()==file and file.is_file() and not file.is_symlink()
+              raw=file.read_bytes()
+              assert hashlib.sha256(raw).hexdigest()==expected,"PUBLISHED_ENTRY_HASH_MISMATCH:"+mode
+              changed=raw+suffix
+              file.write_bytes(changed)
+              report[mode]={"path":"node_modules/domutils/dist/index.js","published_sha256":expected,"modified_sha256":hashlib.sha256(changed).hexdigest(),"release_approved":False}
+              assert file.read_bytes()==changed
+          (root/"domutils-experiment.json").write_text(json.dumps(report,indent=2)+"\n")
+          print("HASH_PINNED_DOMUTILS_EXPORT_EXPERIMENT",json.dumps(report))
+          PY
+          for stage in base candidate; do
+            timeout 60s docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+              --pids-limit 128 --memory 1g --cpus 1 --user "$(id -u):$(id -g)" \
+              -e HOME=/tmp --tmpfs /tmp:rw,noexec,nosuid,size=64m -v "$AUDIT_WORK/$stage:/audit:ro" -w /audit "$AUDIT_IMAGE" \
+              node --input-type=module -e '
+                import assert from "node:assert/strict";
+                import {createRequire} from "node:module";
+                import {isTag} from "domutils";
+                const req=createRequire(import.meta.url);
+                const handler=createRequire(req.resolve("domutils"))("domhandler");
+                assert.equal(isTag,handler.isTag);
+                assert.equal(req("domutils").isTag,isTag);
+                const {load}=req("cheerio");
+                for(const options of [{},{xml:{xmlMode:false}}]){
+                  const $=load("<main><p class=\"a\">Alpha</p><p>Beta</p></main>",options);
+                  assert.equal($("main > p.a + p").text(),"Beta");
+                  assert.equal($("main p:not(.a)").length,1);
+                }
+                console.log("PINNED_DOMUTILS_EXPORT_AND_PARSER_OK");
+              '
+          done
       - name: Verify exact installed candidate and guarded offline runtime
         shell: bash
         run: |
@@ -364,6 +425,7 @@ jobs:
             ${{ runner.temp }}/runner-gitplog-candidate/provider/license-review.txt
             ${{ runner.temp }}/runner-gitplog-candidate/provider/package-lock.json
             ${{ runner.temp }}/runner-gitplog-candidate/base/package-lock.json
+            ${{ runner.temp }}/runner-gitplog-candidate/domutils-experiment.json
             ${{ runner.temp }}/runner-gitplog-candidate/base/dependency-audit.json
             ${{ runner.temp }}/runner-gitplog-candidate/candidate/dependency-audit.json
             ${{ runner.temp }}/runner-gitplog-candidate/base/package.json
