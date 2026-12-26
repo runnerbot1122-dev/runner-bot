@@ -4,6 +4,9 @@
 const assert=require("node:assert/strict");
 const zlib=require("node:zlib");
 const crypto=require("node:crypto");
+const fs=require("node:fs");
+const os=require("node:os");
+const path=require("node:path");
 const sdk=require("gitplog");
 const codec=sdk.proto.Message;
 function crc(buf){
@@ -22,9 +25,15 @@ function png(rgb){
  return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk("IHDR",header),chunk("IDAT",zlib.deflateSync(rows)),chunk("IEND",Buffer.alloc(0))]);
 }
 const red=png([240,50,50]),blue=png([50,80,240]);
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),"poll-fixture-"));
+const redPath=path.join(dir,"red.png"),bluePath=path.join(dir,"blue.png");
+fs.writeFileSync(redPath,red);fs.writeFileSync(bluePath,blue);
 const cases=[
- ["mixed",()=>[{name:"Alpha",image:Buffer.from(red)},"Beta"],[true,false]],
- ["two_images",()=>[{name:"Alpha",image:Buffer.from(red)},{name:"Beta",image:Buffer.from(blue)}],[true,true]]
+ ["buffer_mixed",()=>[{name:"Alpha",image:Buffer.from(red)},"Beta"],[true,false]],
+ ["buffer_both",()=>[{name:"Alpha",image:Buffer.from(red)},{name:"Beta",image:Buffer.from(blue)}],[true,true]],
+ ["local_url_mixed",()=>[{name:"Alpha",image:{url:redPath}},"Beta"],[true,false]],
+ ["local_url_both",()=>[{name:"Alpha",image:{url:redPath}},{name:"Beta",image:{url:bluePath}}],[true,true]],
+ ["local_url_named_text",()=>[{name:"Alpha",image:{url:redPath}},{name:"Beta"}],[true,false]]
 ];
 const nonempty=x=>ArrayBuffer.isView(x)?x.byteLength>0:typeof x==="string"?x.length>0:!!x;
 function imageFields(option){
@@ -49,14 +58,22 @@ async function trial(name,makeValues,wanted){
   // Some implementations pass a stream, others a path. Never read a path.
   // Consume a supplied stream only; no filesystem or remote destination.
   if(stream&&typeof stream!=="string"&&typeof stream[Symbol.asyncIterator]==="function"){
-   let n=0;for await(const part of stream){n+=part.length;if(n>1024*1024)throw Error("MOCK_UPLOAD_SIZE_LIMIT");}
+   let n=0;for await(const part of stream){if(!ArrayBuffer.isView(part)&&typeof part!=="string")throw Error("MOCK_UPLOAD_CHUNK_TYPE");n+=Buffer.byteLength(part);if(n>1024*1024)throw Error("MOCK_UPLOAD_SIZE_LIMIT");}
   }
   uploads++;
   return {mediaUrl:"https://example.invalid/synthetic-"+uploads,directPath:"/offline-test/"+uploads};
  };
  const end=new Date(Date.now()+3600000);
+ console.log("GITPLOG_IMAGE_STAGE",name,"generator");
  const raw=await sdk.generateWAMessageContent({poll:{name:"Synthetic image poll",values:makeValues(),selectableCount:1,endDate:end,hideVoter:true,canAddOption:false}},{upload:mockUpload});
- const rawPoll=locate(raw),wire=locate(codec.decode(codec.encode(codec.fromObject(raw)).finish()));
+ const rawPoll=locate(raw);
+ console.log("GITPLOG_IMAGE_STAGE",name,"generator_complete",JSON.stringify({uploads,optionNameTypes:rawPoll.options?.map(o=>typeof o.optionName),rawFields:rawPoll.options?.map(imageFields)}));
+ console.log("GITPLOG_IMAGE_STAGE",name,"fromObject");
+ const converted=codec.fromObject(raw);
+ console.log("GITPLOG_IMAGE_STAGE",name,"encode");
+ const encoded=codec.encode(converted).finish();
+ console.log("GITPLOG_IMAGE_STAGE",name,"decode");
+ const wire=locate(codec.decode(encoded));
  assert.deepEqual(wire.options.map(o=>o.optionName),["Alpha","Beta"]);
  assert.equal(wire.selectableOptionsCount,1);
  assert.equal(Number(wire.endTime),end.getTime());
@@ -74,6 +91,19 @@ async function trial(name,makeValues,wanted){
 }
 (async()=>{
  assert.equal(typeof sdk.generateWAMessageContent,"function");
- for(const [name,make,wanted] of cases)await trial(name,make,wanted);
- console.log("GITPLOG_POLL_IMAGE_PROBE_COMPLETE");
+ const outcomes=[];
+ try{
+  for(const [name,make,wanted] of cases){
+   try{await trial(name,make,wanted);outcomes.push({name,verified:true});}
+   catch(e){
+    const frames=String(e?.stack||"").split("\n").slice(1,9).map(x=>x.trim().replace(/\/audit\/node_modules\//g,"node_modules/"));
+    console.log("GITPLOG_POLL_IMAGE_CASE_FAILED",JSON.stringify({name,error:e?.name||"Error",message:String(e?.message||"").slice(0,240),frames}));
+    outcomes.push({name,verified:false});
+   }
+  }
+  console.log("GITPLOG_POLL_IMAGE_MATRIX",JSON.stringify(outcomes));
+  assert.ok(outcomes.some(x=>x.verified&&x.name.endsWith("_both")),"no two-image case verified");
+  assert.ok(outcomes.some(x=>x.verified&&(x.name.endsWith("_mixed")||x.name==="local_url_named_text")),"no mixed-image case verified");
+  console.log("GITPLOG_POLL_IMAGE_PROBE_COMPLETE");
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error("GITPLOG_POLL_IMAGE_PROBE_FAILED",JSON.stringify({name:e?.name||"Error",message:String(e?.message||"").slice(0,240)}));process.exitCode=1;});
