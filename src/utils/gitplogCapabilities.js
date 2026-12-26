@@ -15,6 +15,6 @@ async function probeGitplogCapabilities({baileys,now=Date.now,verify=verifyGitpl
   checks.set(name,result?.supported===true);
  }
  const status=ok=>ok?"encoded":"not_verified";
- return Object.freeze({...r,basicPoll:status(checks.get("basic")),multiPoll:status(checks.get("multi")),pollExpiry:status(checks.get("expiry")),pollVoterPrivacy:status(checks.get("privacy_true")&&checks.get("privacy_false")),pollAddOption:status(checks.get("add_true")&&checks.get("add_false")),pollCombined:status(checks.get("all")),delivery:"not_tested"});
+ return Object.freeze({...r,basicPoll:status(checks.get("basic")),multiPoll:status(checks.get("multi")),pollExpiry:status(checks.get("expiry")),pollVoterPrivacy:status(checks.get("privacy_true")&&checks.get("privacy_false")),pollAddOption:status(checks.get("add_true")&&checks.get("add_false")),pollCombined:status(checks.get("all")),miniApp:"blocked_external_trust",richHtml:"not_approved",delivery:"not_tested"});
 }
 module.exports={probeGitplogCapabilities};
