@@ -18,7 +18,7 @@ test("rejects unknown repeated contradictory flags and invalid dates",()=>{
   assert.throws(()=>parseAdvancedPollCommand("avancada Q | A | B "+tail,{now}),undefined,tail);
  }
 });
-test("rejects URL, path, missing options and duplicate labels",()=>{
+test("rejects invalid URL, path, missing options and duplicate labels",()=>{
  for(const body of ["Q | A :: https://example.invalid/a.png | B","Q | A :: asset:../a | B","Q | A | ","Q | A | a"]){
   assert.throws(()=>parseAdvancedPollCommand("avancada "+body,{now}));
  }
@@ -66,4 +66,25 @@ test("rejects conflicting multi and selection declarations",()=>{
  for(const s of ["avancada multi Q | A | B --select 1","avancada Q | A | B --multi --select 1"]){
   assert.throws(()=>parseAdvancedPollCommand(s,{now}),/duplicate_poll_flag/);
  }
+});
+
+test("CODY-style direct syntax and Catbox image URLs work without advanced keyword",async()=>{
+ const s="Qual? | A :: https://files.catbox.moe/test.jpg | B :: asset:menu-rank --select 1 --end 1h --hide-voter --no-add-option";
+ assert.equal(isAdvancedPollCommand(s),true);
+ const p=parseAdvancedPollCommand(s,{now});
+ assert.equal(p.values[0].imageUrl,"https://files.catbox.moe/test.jpg");
+ assert.equal(p.values[1].imageId,"menu-rank");
+ assert.equal(p.hideVoter,true);assert.equal(p.canAddOption,false);
+ const bytes=await resolvePollAsset("menu-principal");
+ let remoteCalls=0;
+ const out=await previewLocalPoll(localCtx,s,{authorize:()=>true,now,resolveRemote:async url=>{assert.equal(url,p.values[0].imageUrl);remoteCalls++;return bytes;}});
+ assert.equal(remoteCalls,1);assert.match(out,/1 externa\(s\) verificadas/);assert.match(out,/Nenhuma enquete enviada/);
+});
+test("rejects unsafe URL forms and never downloads for unauthorized requests",async()=>{
+ for(const u of ["http://files.catbox.moe/a.jpg","https://localhost/a.jpg","https://127.0.0.1/a.jpg","https://user:pass@files.catbox.moe/a.jpg","https://files.catbox.moe:444/a.jpg","file:///tmp/a.jpg"]){
+  assert.throws(()=>parseAdvancedPollCommand("Q | A :: "+u+" | B",{now}));
+ }
+ let calls=0;
+ await previewLocalPoll(localCtx,"Q | A :: https://files.catbox.moe/a.jpg | B",{authorize:()=>false,now,resolveRemote:async()=>{calls++;}});
+ assert.equal(calls,0);
 });
