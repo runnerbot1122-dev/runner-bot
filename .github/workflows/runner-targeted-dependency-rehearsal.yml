@@ -1,0 +1,160 @@
+name: Runner targeted dependency rehearsal
+on:
+  push:
+    branches: [migration/gitplog]
+    paths: ['.github/workflows/runner-targeted-dependency-rehearsal.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [baseline, gitplog]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve original and patched locks without lifecycle scripts
+        shell: bash
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/runner-targeted-dependencies"
+          mkdir -p "$work/before" "$work/after"
+          cp package.json package-lock.json "$work/before/"
+          docker pull node:24-bookworm
+          common=(--rm --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 3g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache)
+          if [ "$MODE" = gitplog ]; then
+            docker run "${common[@]}" -v "$work/before:/audit" -w /audit node:24-bookworm npm install --package-lock-only --ignore-scripts --no-audit --no-fund --save-exact gitplog@1.1.1
+          fi
+          cp "$work/before/"{package.json,package-lock.json} "$work/after/"
+          python3 - "$work/after/package.json" <<'PY'
+          import json, pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          manifest = json.loads(p.read_text())
+          overrides = manifest.setdefault("overrides", {})
+          for key, version in {"minimatch": "3.1.4", "ws": "8.23.0"}.items():
+              if key in overrides or key in manifest.get("dependencies", {}):
+                  raise SystemExit("EXISTING_DEPENDENCY_POLICY_REVIEW_REQUIRED:" + key)
+              overrides[key] = version
+          p.write_text(json.dumps(manifest, indent=2) + "\n")
+          PY
+          docker run "${common[@]}" -v "$work/after:/audit" -w /audit node:24-bookworm npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          for stage in before after; do
+            docker run "${common[@]}" -v "$work/$stage:/audit" -w /audit node:24-bookworm sh -eu -c '
+              rc=0
+              npm audit --package-lock-only --ignore-scripts --omit=dev --json > audit.json || rc=$?
+              printf "%s\n" "$rc" > audit-exit.txt
+            '
+          done
+          echo "WORK=$work" >> "$GITHUB_ENV"
+      - name: Verify exact versions, dependency differences and direct advisory changes
+        shell: bash
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -euo pipefail
+          python3 - "$WORK" "$MODE" <<'PY'
+          import json, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          mode = sys.argv[2]
+          expected = {"minimatch": "3.1.4", "ws": "8.23.0"}
+          targets = {"1113459", "1113538", "1113546", "1251030"}
+          integrity = "sha512-LgJcyWAKMWGxaxGt7D6pouAbawNWp4N9aYuHrgCQ7ys8vPtbjiKz+/F8cb92UjLVu0PToRTJzv+v4SZa6V3W6Q=="
+          def read(stage):
+              p = root / stage
+              lock = json.loads((p / "package-lock.json").read_text())["packages"]
+              audit = json.loads((p / "audit.json").read_text())
+              if int((p / "audit-exit.txt").read_text()) not in (0, 1) or audit.get("error") or "vulnerabilities" not in audit or "vulnerabilities" not in audit.get("metadata", {}):
+                  raise SystemExit("AUDIT_INCOMPLETE:" + stage)
+              direct = {str(v.get("source") or v.get("url")): {"package": k, "severity": v.get("severity"), "url": v.get("url")} for k,e in audit["vulnerabilities"].items() for v in e.get("via", []) if isinstance(v, dict)}
+              versions = {n: {k: v.get("version") for k,v in lock.items() if k.endswith("/" + n)} for n in expected}
+              sdk = lock.get("node_modules/gitplog")
+              if mode == "gitplog" and (not sdk or sdk.get("version") != "1.1.1" or sdk.get("integrity") != integrity):
+                  raise SystemExit("SDK_LOCK_MISMATCH")
+              if mode == "baseline" and sdk:
+                  raise SystemExit("UNEXPECTED_SDK")
+              return lock, direct, versions, audit["metadata"]["vulnerabilities"]
+          b, bd, bv, bc = read("before")
+          a, ad, av, ac = read("after")
+          changed = sorted(k for k in b.keys() & a.keys() if k and b[k] != a[k])
+          report = {"mode": mode, "before": bc, "after": ac, "versions_before": bv, "versions_after": av, "target_advisories_before": sorted(targets & bd.keys()), "target_advisories_remaining": sorted(targets & ad.keys()), "new_direct_advisories": {k: ad[k] for k in sorted(ad.keys() - bd.keys())}, "removed_direct_advisories": {k: bd[k] for k in sorted(bd.keys() - ad.keys())}, "changed_existing_entries": changed, "added_entries": sorted(a.keys() - b.keys()), "removed_entries": sorted(b.keys() - a.keys()), "release_approved": False}
+          (root / "comparison.json").write_text(json.dumps(report, indent=2) + "\n")
+          print("TARGETED_COMPARISON", json.dumps(report))
+          for name, version in expected.items():
+              if not av[name] or set(av[name].values()) != {version}:
+                  raise SystemExit("TARGET_VERSION_MISMATCH:" + name)
+          if not targets <= bd.keys():
+              raise SystemExit("BASELINE_TARGET_ADVISORIES_CHANGED_REVIEW_REQUIRED")
+          if targets & ad.keys():
+              raise SystemExit("TARGET_ADVISORY_REMAINS")
+          if any(v["severity"] in ("high", "critical") for v in report["new_direct_advisories"].values()):
+              raise SystemExit("NEW_HIGH_SEVERITY_ADVISORY")
+          print("TARGETED_ADVISORIES_CLEARED; OTHER_ADVISORIES_AND_RELEASE_GATE_REMAIN")
+          PY
+      - name: Install patched disposable dependency tree without lifecycle scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 3g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache -v "$WORK/after:/audit" -w /audit node:24-bookworm npm ci --ignore-scripts --no-audit --no-fund
+      - name: Offline public API checks for every installed target and its dependents
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$WORK/after/target-check.cjs" <<'JS'
+          const assert = require('node:assert/strict');
+          const {createRequire} = require('node:module');
+          const path = require('node:path');
+          const lock = require('./package-lock.json').packages;
+          const versions = {minimatch:'3.1.4', ws:'8.23.0'};
+          function check(name, localRequire) {
+            assert.equal(localRequire(name + '/package.json').version, versions[name]);
+            const api = localRequire(name);
+            if (name === 'minimatch') {
+              assert.equal(typeof api, 'function');
+              assert.equal(api('src/a.js', 'src/*.js'), true);
+              assert.equal(api('src/a.txt', 'src/*.js'), false);
+              assert.equal(new api.Minimatch('**/*.js').match('src/a.js'), true);
+            } else {
+              assert.equal(typeof api.WebSocket, 'function');
+              assert.equal(typeof api.WebSocketServer, 'function');
+              const server = new api.WebSocketServer({noServer:true});
+              assert.equal(server.options.noServer, true);
+              server.close();
+            }
+          }
+          for (const [entry, metadata] of Object.entries(lock)) {
+            if (!entry) continue;
+            for (const name of Object.keys(versions)) {
+              if (entry.endsWith('/'+name)) {
+                const local = createRequire(path.resolve(entry, 'package.json'));
+                check(name, local);
+                console.log('TARGET_API_OK', entry);
+              }
+              if (metadata.dependencies?.[name] || metadata.optionalDependencies?.[name]) {
+                check(name, createRequire(path.resolve(entry,'package.json')));
+                console.log('DEPENDENT_RESOLUTION_OK', entry, name);
+              }
+            }
+          }
+          JS
+          timeout 60s docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 1g --cpus 1 --user "$(id -u):$(id -g)" -e HOME=/tmp --tmpfs /tmp:rw,noexec,nosuid,size=64m -v "$WORK/after:/audit:ro" -w /audit node:24-bookworm node target-check.cjs
+      - name: Retain only audit and lock evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: runner-targeted-dependencies-${{ matrix.mode }}
+          path: |
+            ${{ runner.temp }}/runner-targeted-dependencies/comparison.json
+            ${{ runner.temp }}/runner-targeted-dependencies/before/package-lock.json
+            ${{ runner.temp }}/runner-targeted-dependencies/before/audit.json
+            ${{ runner.temp }}/runner-targeted-dependencies/after/package.json
+            ${{ runner.temp }}/runner-targeted-dependencies/after/package-lock.json
+            ${{ runner.temp }}/runner-targeted-dependencies/after/audit.json
+          if-no-files-found: warn
+          retention-days: 7
