@@ -2,7 +2,7 @@ name: Gitplog migration candidate — explicit imports
 on:
   push:
     branches: [migration/gitplog]
-    paths: ['.github/workflows/gitplog-migration-candidate.yml', 'scripts/gitplog-migration-imports.py', 'scripts/gitplog-public-capabilities.cjs', 'src/utils/gitplog*.js', 'src/utils/publicMediaLink.js', 'src/commands/member/gerarlink.js', 'src/commands/member/enquete.js', 'tests/public-media-link.test.js', 'tests/gitplog-*.test.js']
+    paths: ['.github/workflows/gitplog-migration-candidate.yml', 'scripts/gitplog-migration-imports.py', 'scripts/gitplog-regression-snapshot.cjs', 'scripts/gitplog-public-capabilities.cjs', 'src/utils/gitplog*.js', 'src/utils/publicMediaLink.js', 'src/commands/member/gerarlink.js', 'src/commands/member/enquete.js', 'tests/public-media-link.test.js', 'tests/gitplog-*.test.js']
   workflow_dispatch:
 permissions:
   contents: read
@@ -121,6 +121,12 @@ jobs:
             -e HOME=/tmp -v "$AUDIT_WORK/candidate:/audit:ro" -w /audit "$AUDIT_IMAGE" \
             node scripts/gitplog-public-capabilities.cjs
 
+      - name: Create local-only synthetic checkout for Git-dependent tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          node "$AUDIT_WORK/base/scripts/gitplog-regression-snapshot.cjs" "$AUDIT_WORK/base"
+          node "$AUDIT_WORK/base/scripts/gitplog-regression-snapshot.cjs" "$AUDIT_WORK/candidate"
       - name: Run both existing suites with network disabled
         shell: bash
         run: |
