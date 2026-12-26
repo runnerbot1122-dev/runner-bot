@@ -35,3 +35,82 @@ jobs:
           docker pull node:24-bookworm-slim
           timeout 60s docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 512m --cpus 1 --user "$(id -u):$(id -g)" -e HOME=/tmp --tmpfs /tmp:rw,noexec,nosuid,size=32m -v "$work:/audit:ro" -w /audit node:24-bookworm-slim node --test tests/public-media-link.test.js
 
+
+  catbox-synthetic-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install only locked HTTP dependencies in temporary directory
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/catbox-probe"
+          node - "$RUNNER_TEMP/catbox-probe" <<'JS'
+          const fs=require('node:fs'),path=require('node:path');
+          const lock=require('./package-lock.json');
+          const deps=Object.fromEntries(['axios','form-data'].map(k=>[k,lock.packages['node_modules/'+k].version]));
+          fs.writeFileSync(path.join(process.argv[2],'package.json'),JSON.stringify({name:'runner-catbox-synthetic-probe',private:true,version:'1.0.0',dependencies:deps}));
+          console.log('HTTP_PROBE_VERSIONS',JSON.stringify(deps));
+          JS
+          cd "$RUNNER_TEMP/catbox-probe"
+          npm install --ignore-scripts --no-audit --no-fund
+      - name: Send a single synthetic public PNG using the actual command upload path
+        shell: bash
+        run: |
+          set -euo pipefail
+          NODE_PATH="$RUNNER_TEMP/catbox-probe/node_modules" node <<'JS'
+          const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),zlib=require('node:zlib');
+          const axios=require('axios'),FormData=require('form-data');
+          const helper=require('./src/utils/publicMediaLink');
+          // Entirely synthetic 2x2 RGB PNG. No personal data, no account credentials.
+          function chunk(type,data){
+            const name=Buffer.from(type),body=Buffer.concat([name,data]);
+            let c=0xffffffff;
+            for(const x of body){c^=x;for(let i=0;i<8;i++)c=(c>>>1)^((c&1)?0xedb88320:0);}
+            const n=Buffer.alloc(4),crc=Buffer.alloc(4);
+            n.writeUInt32BE(data.length);crc.writeUInt32BE((c^0xffffffff)>>>0);
+            return Buffer.concat([n,body,crc]);
+          }
+          const ih=Buffer.alloc(13);ih.writeUInt32BE(2,0);ih.writeUInt32BE(2,4);ih[8]=8;ih[9]=2;
+          const bytes=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',ih),chunk('IDAT',zlib.deflateSync(Buffer.from([0,20,90,160,20,90,160,0,20,90,160,20,90,160]))),chunk('IEND',Buffer.alloc(0))]);
+          const source=fs.readFileSync('src/commands/member/gerarlink.js','utf8');
+          const module={exports:{}},replies=[],diagnostics=[];
+          let requests=0;
+          vm.runInNewContext(source,{module,Buffer,Error,console:{warn:(_,code)=>diagnostics.push(code)},require:id=>{
+            if(id==='axios')return {post:async(url,form,options)=>{
+              assert.equal(url,'https://catbox.moe/user/api.php');
+              assert.equal(++requests,1);
+              assert.equal(options.maxRedirects,0);
+              assert.equal(options.headers['Content-Length'],form.getLengthSync());
+              const response=await axios.post(url,form,options);
+              console.log('CATBOX_PROBE_HTTP_STATUS',response.status);
+              return response;
+            }};
+            if(id==='form-data')return FormData;
+            if(id==='@whiskeysockets/baileys')return {downloadContentFromMessage:async()=> (async function*(){yield bytes;})()};
+            if(id==='../../utils/replyNYX')return async(ctx,text)=>{replies.push(text);};
+            if(id==='../../utils/publicMediaLink')return helper;
+            if(id==='../../utils/soundStickerKit')return {};
+            throw Error('unexpected dependency');
+          }});
+          (async()=>{
+            await module.exports.execute({prefix:'7',args:[],message:{message:{imageMessage:{mimetype:'image/png',fileLength:bytes.length}}},react:async()=>{},reply:async()=>{}});
+            assert.equal(requests,1);
+            if(diagnostics.length){
+              console.log('CATBOX_SYNTHETIC_PROBE_FAILED',diagnostics[0]);
+              process.exitCode=1;return;
+            }
+            const match=replies.at(-1)?.match(/https:\/\/files\.catbox\.moe\/[A-Za-z0-9_-]+\.[A-Za-z0-9]{1,12}/);
+            assert.ok(match,'missing validated public link');
+            const url=helper.catboxUrl(match[0]);
+            const response=await axios.get(url,{timeout:15000,maxRedirects:0,responseType:'arraybuffer',maxContentLength:4096});
+            assert.ok(Buffer.from(response.data).equals(bytes),'downloaded synthetic bytes differ');
+            console.log('CATBOX_SYNTHETIC_UPLOAD_AND_DOWNLOAD_OK');
+            console.log('NETWORK_SCOPE_GITHUB_RUNNER_ONLY; ALTARE_NOT_VERIFIED');
+          })().catch(e=>{console.log('CATBOX_PROBE_FAILED',Number.isInteger(e?.response?.status)?'HTTP_'+e.response.status:'verification_or_transport_failed');process.exitCode=1;});
+          JS
