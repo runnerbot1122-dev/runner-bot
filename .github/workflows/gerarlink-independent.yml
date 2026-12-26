@@ -68,9 +68,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker pull node:24-bookworm-slim
+          mkdir -p "$WORK/image-context"
+          cat > "$WORK/Dockerfile.regression" <<'DOCKER'
+          FROM node:24-bookworm
+          RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg python3 git openssl && rm -rf /var/lib/apt/lists/*
+          DOCKER
+          docker build -f "$WORK/Dockerfile.regression" -t runner-gerarlink-regression:local "$WORK/image-context"
+          image="$(docker image inspect --format '{{.Id}}' runner-gerarlink-regression:local)"
           common=(--rm --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 5g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache)
-          docker run "${common[@]}" -v "$WORK/base:/audit" -w /audit node:24-bookworm-slim npm ci --no-audit --no-fund
+          docker run "${common[@]}" --network none "$image" sh -eu -c 'node --version; git --version; ffmpeg -version | head -1; ffprobe -version | head -1; openssl version; python3 --version'
+          echo "REGRESSION_IMAGE=$image" >> "$GITHUB_ENV"
+          docker run "${common[@]}" -v "$WORK/base:/audit" -w /audit "$image" npm ci --no-audit --no-fund
           cp -a --reflink=auto "$WORK/base/node_modules" "$WORK/candidate/node_modules"
       - name: Create synthetic local checkouts
         shell: bash
@@ -124,7 +132,7 @@ jobs:
           set -euo pipefail
           for stage in base candidate; do
             rc=0
-            timeout 300s docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 5g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=true -v "$WORK/$stage:/audit" -w /audit node:24-bookworm-slim sh -c 'node --test --test-reporter=tap tests/*.test.js' > "$WORK/$stage.tap" 2>&1 || rc=$?
+            timeout 300s docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 5g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=true -v "$WORK/$stage:/audit" -w /audit "$REGRESSION_IMAGE" sh -c 'node --test --test-reporter=tap tests/*.test.js' > "$WORK/$stage.tap" 2>&1 || rc=$?
             printf '%s\n' "$rc" > "$WORK/$stage.exit"
           done
           python3 - "$WORK" <<'PY'
