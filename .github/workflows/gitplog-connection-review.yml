@@ -1,0 +1,29 @@
+name: Gitplog connection source review
+on:
+  push:
+    branches: [migration/gitplog]
+    paths: ['tools/gitplog-security-audit/connection-review.py','.github/workflows/gitplog-connection-review.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Inspect verified npm archive without installation
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/gitplog-connection-review"
+          mkdir -p "$work"
+          curl -fsSL --proto '=https' --max-time 60 --max-filesize 67108864 https://registry.npmjs.org/gitplog/-/gitplog-1.1.1.tgz -o "$work/package.tgz"
+          python3 tools/gitplog-security-audit/connection-review.py "$work/package.tgz" "$work/connection-review.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gitplog-connection-review
+          path: ${{ runner.temp }}/gitplog-connection-review/connection-review.json
+          if-no-files-found: error
+          retention-days: 7

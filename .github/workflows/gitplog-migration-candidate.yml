@@ -29,12 +29,13 @@ jobs:
             printf '{}\n' > "$work/base/src/database/storage/$file"
           done
           curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 1048576 \
-            https://registry.npmjs.org/gitplog/latest -o "$work/provider/registry.json"
+            https://registry.npmjs.org/gitplog/1.1.1 -o "$work/provider/registry.json"
           python3 - "$work/provider" <<'PY'
           import json, pathlib, re, sys
           p=pathlib.Path(sys.argv[1]); m=json.loads((p/"registry.json").read_text())
           version=m["version"]
-          assert m["name"]=="gitplog" and re.fullmatch(r"\d+\.\d+\.\d+",version)
+          assert m["name"]=="gitplog" and version=="1.1.1"
+          assert m["dist"]["integrity"]=="sha512-LgJcyWAKMWGxaxGt7D6pouAbawNWp4N9aYuHrgCQ7ys8vPtbjiKz+/F8cb92UjLVu0PToRTJzv+v4SZa6V3W6Q=="
           url="https://registry.npmjs.org/gitplog/-/gitplog-"+version+".tgz"
           assert m["dist"]["tarball"]==url
           assert re.fullmatch(r"sha512-[A-Za-z0-9+/]{86}==",m["dist"]["integrity"])
