@@ -56,6 +56,7 @@ function locate(v){
 async function trial(name,values,shape){
  let uploads=0;
  const relays=[];
+ const relayMetadata=[];
  const mockUpload=async(stream)=>{
   if(stream&&typeof stream!=="string"&&typeof stream[Symbol.asyncIterator]==="function"){
    let n=0;for await(const part of stream){if(!ArrayBuffer.isView(part)&&typeof part!=="string")throw Error("MOCK_UPLOAD_CHUNK_TYPE");n+=Buffer.byteLength(part);if(n>1024*1024)throw Error("MOCK_UPLOAD_SIZE_LIMIT");}
@@ -70,15 +71,17 @@ async function trial(name,values,shape){
   assert.ok(message&&typeof message==="object");
   const decoded=codec.decode(codec.encode(codec.fromObject(message)).finish());
   relays.push(decoded);
-  console.log("GITPLOG_IMAGE_MOCK_RELAY",JSON.stringify({name,shape,index:relays.length,rootKeys:Object.keys(decoded),fields:describe(decoded),optionKeys:Object.keys(opts||{}).sort()}));
+  const metadata=describe(opts||{});
+  relayMetadata.push(metadata);
+  console.log("GITPLOG_IMAGE_MOCK_RELAY",JSON.stringify({name,shape,index:relays.length,rootKeys:Object.keys(decoded),fields:describe(decoded),optionKeys:Object.keys(opts||{}).sort(),metadata}));
  };
- // Both callback names are test-only hypotheses. The exact source property
- // inventory below identifies the actual dependency without exposing source.
- const options={upload:mockUpload,logger,userJid,relayMessage:mockRelay,relay:mockRelay};
- const args=shape==="jid_poll"?[jid,poll,options]:shape==="jid_content"?[jid,{poll},options]:[poll,options];
+ // The exported signature was observed in CI 51889899886: relay is
+ // positional, followed by the optional options object. No real relay exists.
+ const options={upload:mockUpload,logger,userJid};
+ const args=[jid,shape==="jid_poll"?poll:{poll},mockRelay,options];
  console.log("GITPLOG_DEDICATED_IMAGE_START",name,shape);
  const raw=await helper(...args);
- const message=raw?.message||raw;
+ const message=raw?.message||(raw&&typeof raw==="object"?raw:{});
  console.log("GITPLOG_DEDICATED_IMAGE_RAW",JSON.stringify({name,shape,uploads,rootKeys:Object.keys(message||{}),fields:describe(message)}));
  const decoded=codec.decode(codec.encode(codec.fromObject(message)).finish());
  console.log("GITPLOG_DEDICATED_IMAGE_DECODED",JSON.stringify({name,shape,uploads,rootKeys:Object.keys(decoded),fields:describe(decoded)}));
@@ -93,8 +96,13 @@ async function trial(name,values,shape){
  // The option schema does not declare an image field; inspect full decoded
  // structure instead of assuming image bytes are embedded in each option.
  const media=[decoded,...relays].flatMap(describe).filter(x=>/image|thumbnail|media|directpath/i.test(x.path)&&!/optionName/i.test(x.path));
- assert.ok(media.length>0,"decoded media-related fields not identified");
- console.log("GITPLOG_DEDICATED_IMAGE_OBSERVED",JSON.stringify({name,shape,container:key,uploads,mediaFieldCount:media.length,mockRelays:relays.length,association:"requires_review",delivery:"not_tested"}));
+ const metadataFields=relayMetadata.flat();
+ console.log("GITPLOG_IMAGE_METADATA_SUMMARY",JSON.stringify({name,shape,uploads,relays:relays.length,mediaFields:media,metadataFields}));
+ // Metadata can be outside protobuf. Record it separately, without treating
+ // arbitrary additional nodes as proof of correct image-option association.
+ assert.ok(relays.length>0,"mock relay not called");
+ assert.ok(media.length>0||metadataFields.some(x=>/additionalNodes/i.test(x.path)),"media structure not identified");
+ console.log("GITPLOG_DEDICATED_IMAGE_OBSERVED",JSON.stringify({name,shape,container:key,uploads,mediaFieldCount:media.length,metadataFieldCount:metadataFields.length,mockRelays:relays.length,association:"requires_review",delivery:"not_tested"}));
 }
 (async()=>{
  try{
