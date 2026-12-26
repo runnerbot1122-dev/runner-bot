@@ -1,0 +1,132 @@
+name: Gitplog endpoint and MiniApp policy review
+on:
+  push:
+    branches: [migration/gitplog]
+    paths: ['.github/workflows/gitplog-endpoint-review.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  static-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact archives and extract bounded source without running SDK code
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/gitplog-endpoint-review"
+          mkdir -p "$work/sdk" "$work/parser"
+          curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 67108864 https://registry.npmjs.org/gitplog/-/gitplog-1.1.1.tgz -o "$work/sdk.tgz"
+          python3 - "$work" <<'PY'
+          import base64,hashlib,json,pathlib,sys,tarfile
+          p=pathlib.Path(sys.argv[1]); raw=(p/"sdk.tgz").read_bytes()
+          assert "sha512-"+base64.b64encode(hashlib.sha512(raw).digest()).decode()=="sha512-LgJcyWAKMWGxaxGt7D6pouAbawNWp4N9aYuHrgCQ7ys8vPtbjiKz+/F8cb92UjLVu0PToRTJzv+v4SZa6V3W6Q=="
+          with tarfile.open(p/"sdk.tgz","r:gz") as tar:
+              m=json.load(tar.extractfile("package/package.json"))
+              assert m["name"]=="gitplog" and m["version"]=="1.1.1"
+              count=0; size=0
+              for e in tar.getmembers():
+                  path=pathlib.PurePosixPath(e.name)
+                  if not e.isfile() or path.suffix not in (".js",".cjs",".mjs"): continue
+                  assert path.parts[0]=="package" and ".." not in path.parts and 0<e.size<=16*1024*1024
+                  count+=1; size+=e.size
+                  assert count<=1000 and size<=64*1024*1024
+                  dest=p/"sdk"/pathlib.Path(*path.parts[1:])
+                  dest.parent.mkdir(parents=True,exist_ok=True)
+                  assert not dest.exists()
+                  dest.write_bytes(tar.extractfile(e).read())
+              assert count
+              print("VERIFIED_JS_SOURCE_INVENTORY",count,size)
+          lock=json.loads(pathlib.Path("package-lock.json").read_text())["packages"]["node_modules/meriyah"]
+          assert lock["version"]=="7.4.2" and lock["resolved"]=="https://registry.npmjs.org/meriyah/-/meriyah-7.4.2.tgz"
+          (p/"parser-integrity").write_text(lock["integrity"])
+          PY
+          curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 16777216 https://registry.npmjs.org/meriyah/-/meriyah-7.4.2.tgz -o "$work/parser.tgz"
+          python3 - "$work" <<'PY'
+          import base64,hashlib,json,pathlib,sys,tarfile
+          p=pathlib.Path(sys.argv[1]); raw=(p/"parser.tgz").read_bytes()
+          assert "sha512-"+base64.b64encode(hashlib.sha512(raw).digest()).decode()==(p/"parser-integrity").read_text()
+          with tarfile.open(p/"parser.tgz","r:gz") as t:
+              m=json.load(t.extractfile("package/package.json")); assert m["name"]=="meriyah" and m["version"]=="7.4.2" and not m.get("dependencies")
+              for e in t.getmembers():
+                  q=pathlib.PurePosixPath(e.name)
+                  if not e.isfile(): continue
+                  assert q.parts[0]=="package" and ".." not in q.parts and e.size<=16*1024*1024
+                  dest=p/"parser"/pathlib.Path(*q.parts[1:]); dest.parent.mkdir(parents=True,exist_ok=True)
+                  dest.write_bytes(t.extractfile(e).read())
+          PY
+          echo "WORK=$work" >> "$GITHUB_ENV"
+      - name: Trace endpoint defaults and rich HTML policy without SDK execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$WORK/endpoint.cjs" <<'JS'
+          const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+          const parser=require('/review/parser');
+          const root='/review/sdk';
+          const report={sdk:'gitplog@1.1.1',sdk_executed:false,network_enabled:false,release_approved:false,endpoint_defaults:[],endpoint_bindings:[],rich_message_methods:[],transport_clients:[],parse_errors:[],limits:'Static lexical evidence; does not establish runtime egress, server behavior or recipient rendering.'};
+          const key=n=>n?.type==='Identifier'?n.name:n?.type==='Literal'?String(n.value):'';
+          function name(n){if(!n)return '';if(n.type==='MemberExpression')return [name(n.object),key(n.property)].filter(Boolean).join('.');return key(n);}
+          function children(n){return Object.entries(n||{}).filter(([k])=>!['loc','range','start','end'].includes(k)).flatMap(([,v])=>Array.isArray(v)?v.filter(x=>x&&typeof x.type==='string'):v&&typeof v.type==='string'?[v]:[]);}
+          function walk(n,anc,fn){if(!n||typeof n.type!=='string')return;fn(n,anc);for(const c of children(n))walk(c,[...anc,n],fn);}
+          function list(dir){return fs.readdirSync(dir,{withFileTypes:true}).flatMap(x=>x.isDirectory()?list(path.join(dir,x.name)):[path.join(dir,x.name)]);}
+          function summarize(n){
+            const calls=new Set(),members=new Set(),properties=new Set(),hosts=new Set(),identifiers=new Set();
+            walk(n,[],x=>{
+              if(x.type==='CallExpression'||x.type==='NewExpression')calls.add(name(x.callee));
+              if(x.type==='MemberExpression')members.add(name(x));
+              if(x.type==='Property')properties.add(key(x.key));
+              if(x.type==='Identifier')identifiers.add(x.name);
+              const v=x.type==='Literal'?x.value:x.type==='TemplateElement'?x.value?.raw:null;
+              if(typeof v==='string')for(const m of v.matchAll(/(?:https?|wss?):\/\/([a-z0-9.-]+)(?=[:/?#\s]|$)/gi))hosts.add(m[1].toLowerCase());
+            });
+            const sorted=s=>[...s].filter(Boolean).sort().slice(0,160);
+            return {calls:sorted(calls),members:sorted(members),properties:sorted(properties),hosts:sorted(hosts),identifiers:sorted(identifiers)};
+          }
+          for(const file of list(root).sort()){
+            const rel=path.relative(root,file),src=fs.readFileSync(file,'utf8');
+            if(!/waWebSocketUrl|WebSocketClient|sendRichHtmlMessage|sendMiniApp|trustedSources|generateMiniAppHtml/.test(src))continue;
+            let ast;try{ast=parser.parseModule(src,{loc:true,ranges:true,next:true,webcompat:true});}catch{try{ast=parser.parseScript(src,{loc:true,ranges:true,next:true,webcompat:true});}catch{report.parse_errors.push(rel);continue;}}
+            walk(ast,[],(n,anc)=>{
+              if(n.type==='Property'&&key(n.key)==='waWebSocketUrl'){
+                report.endpoint_defaults.push({file:rel,line:n.loc.start.line,value_type:n.value.type,...summarize(n.value)});
+              }
+              if(n.type==='VariableDeclarator'&&['waWebSocketUrl','ws'].includes(key(n.id))&&rel==='lib/Socket/socket.js'){
+                report.endpoint_bindings.push({file:rel,line:n.loc.start.line,binding:key(n.id),...summarize(n.init)});
+              }
+              if(n.type==='AssignmentExpression'&&/\.(sendMiniApp|sendRichHtmlMessage)$/.test(name(n.left))){
+                report.rich_message_methods.push({file:rel,line:n.loc.start.line,method:name(n.left),...summarize(n.right)});
+              }
+              if((n.type==='ClassDeclaration'||n.type==='ClassExpression')&&key(n.id)==='WebSocketClient'){
+                report.transport_clients.push({file:rel,line:n.loc.start.line,...summarize(n)});
+              }
+            });
+          }
+          const counts={defaults:report.endpoint_defaults.length,bindings:report.endpoint_bindings.length,rich_methods:report.rich_message_methods.length,clients:report.transport_clients.length,parse_errors:report.parse_errors.length};
+          fs.writeFileSync('/evidence/endpoint-review.json',JSON.stringify(report,null,2)+'\n');
+          console.log('ENDPOINT_REVIEW_COUNTS',JSON.stringify(counts));
+          for(const x of report.endpoint_defaults)console.log('ENDPOINT_DEFAULT',JSON.stringify(x));
+          for(const x of report.endpoint_bindings)console.log('ENDPOINT_BINDING',JSON.stringify(x));
+          for(const x of report.transport_clients)console.log('TRANSPORT_CLIENT_CONTEXT',JSON.stringify(x));
+          for(const x of report.rich_message_methods)console.log('RICH_MESSAGE_CONTEXT',JSON.stringify(x));
+          assert.equal(report.parse_errors.length,0);
+          assert.ok(report.endpoint_defaults.length&&report.endpoint_bindings.length&&report.transport_clients.length);
+          assert.ok(report.rich_message_methods.some(x=>x.method.endsWith('.sendMiniApp')));
+          assert.ok(report.rich_message_methods.some(x=>x.method.endsWith('.sendRichHtmlMessage')));
+          console.log('ENDPOINT_CONTEXT_COMPLETE; RUNTIME_EGRESS_NOT_VERIFIED');
+          JS
+          mkdir -p "$WORK/evidence"
+          docker pull node:24-bookworm-slim
+          timeout 120s docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 2g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp --tmpfs /tmp:rw,noexec,nosuid,size=64m -v "$WORK:/review:ro" -v "$WORK/evidence:/evidence" -w /review node:24-bookworm-slim node --max-old-space-size=1536 endpoint.cjs
+      - name: Retain endpoint evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitplog-endpoint-review
+          path: ${{ runner.temp }}/gitplog-endpoint-review/evidence/endpoint-review.json
+          if-no-files-found: warn
+          retention-days: 7
