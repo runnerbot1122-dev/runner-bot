@@ -1,0 +1,156 @@
+name: Gitplog focused network flow review
+on:
+  push:
+    branches: [migration/gitplog]
+    paths: ['.github/workflows/gitplog-network-flow-review.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  static-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact archives and extract bounded source without running SDK code
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/gitplog-flow-review"
+          mkdir -p "$work/sdk" "$work/parser"
+          curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 67108864 https://registry.npmjs.org/gitplog/-/gitplog-1.1.1.tgz -o "$work/sdk.tgz"
+          python3 - "$work" <<'PY'
+          import base64,hashlib,json,pathlib,sys,tarfile
+          p=pathlib.Path(sys.argv[1]); raw=(p/"sdk.tgz").read_bytes()
+          assert "sha512-"+base64.b64encode(hashlib.sha512(raw).digest()).decode()=="sha512-LgJcyWAKMWGxaxGt7D6pouAbawNWp4N9aYuHrgCQ7ys8vPtbjiKz+/F8cb92UjLVu0PToRTJzv+v4SZa6V3W6Q=="
+          with tarfile.open(p/"sdk.tgz","r:gz") as tar:
+              m=json.load(tar.extractfile("package/package.json"))
+              assert m["name"]=="gitplog" and m["version"]=="1.1.1"
+              count=0; size=0
+              for e in tar.getmembers():
+                  path=pathlib.PurePosixPath(e.name)
+                  if not e.isfile() or path.suffix not in (".js",".cjs",".mjs"): continue
+                  assert path.parts[0]=="package" and ".." not in path.parts and 0<e.size<=16*1024*1024
+                  count+=1; size+=e.size
+                  assert count<=1000 and size<=64*1024*1024
+                  dest=p/"sdk"/pathlib.Path(*path.parts[1:])
+                  dest.parent.mkdir(parents=True,exist_ok=True)
+                  assert not dest.exists()
+                  dest.write_bytes(tar.extractfile(e).read())
+              assert count
+              print("VERIFIED_JS_SOURCE_INVENTORY",count,size)
+          lock=json.loads(pathlib.Path("package-lock.json").read_text())["packages"]["node_modules/meriyah"]
+          assert lock["version"]=="7.4.2" and lock["resolved"]=="https://registry.npmjs.org/meriyah/-/meriyah-7.4.2.tgz"
+          (p/"parser-integrity").write_text(lock["integrity"])
+          PY
+          curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 16777216 https://registry.npmjs.org/meriyah/-/meriyah-7.4.2.tgz -o "$work/parser.tgz"
+          python3 - "$work" <<'PY'
+          import base64,hashlib,json,pathlib,sys,tarfile
+          p=pathlib.Path(sys.argv[1]); raw=(p/"parser.tgz").read_bytes()
+          assert "sha512-"+base64.b64encode(hashlib.sha512(raw).digest()).decode()==(p/"parser-integrity").read_text()
+          with tarfile.open(p/"parser.tgz","r:gz") as t:
+              m=json.load(t.extractfile("package/package.json")); assert m["name"]=="meriyah" and m["version"]=="7.4.2" and not m.get("dependencies")
+              for e in t.getmembers():
+                  q=pathlib.PurePosixPath(e.name)
+                  if not e.isfile(): continue
+                  assert q.parts[0]=="package" and ".." not in q.parts and e.size<=16*1024*1024
+                  dest=p/"parser"/pathlib.Path(*q.parts[1:]); dest.parent.mkdir(parents=True,exist_ok=True)
+                  dest.write_bytes(t.extractfile(e).read())
+          PY
+          echo "WORK=$work" >> "$GITHUB_ENV"
+      - name: Inspect exact previously identified call sites and transport bindings
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$WORK/flow.cjs" <<'JS'
+          const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+          const parser=require('/review/parser');
+          const root='/review/sdk';
+          const targets={
+            'lib/Socket/business.js':[{line:121,callee:'query'}],
+            'lib/Socket/chats.js':[{line:1415,callee:'query'}],
+            'lib/Socket/groups.js':[{line:487,callee:'relayMessage'}],
+            'lib/Socket/messages-recv.js':[{line:1310,callee:'query'}],
+            'lib/Socket/socket.js':[{line:622,callee:'query'}],
+            'lib/Utils/generics.js':[{line:264,callee:'fetch'}],
+            'lib/Utils/message-security.js':[{line:83,callee:'map.delete'}],
+            'lib/Socket/messages-send.js':[{line:4699,host:'pair.crysnovax.link'},{line:4700,host:'pair.crysnovax.link'}]
+          };
+          const transportFiles=new Set(['lib/Socket/socket.js','lib/Socket/messages-send.js','lib/Socket/chats.js','lib/Socket/groups.js','lib/Socket/business.js','lib/Socket/messages-recv.js']);
+          const tracked=new Set(['query','sendNode','sendRawMessage','relayMessage','sendRichHtmlMessage','requestPairingCode','makeSocket','makeMessagesSocket','ws','socket','waWebSocketUrl']);
+          const report={sdk:'gitplog@1.1.1',sdk_executed:false,network_enabled:false,release_approved:false,sites:[],bindings:[],limits:'Lexical AST relationships, not verified runtime call graph or complete data flow. No actual credentials, connection or delivery.'};
+          function name(n){
+            if(!n)return '';
+            if(n.type==='Identifier'||n.type==='PrivateIdentifier')return n.name;
+            if(n.type==='ThisExpression')return 'this';
+            if(n.type==='MemberExpression')return [name(n.object),name(n.property)].filter(Boolean).join('.');
+            if(n.type==='Literal')return typeof n.value==='string'&&/^[A-Za-z_$][\w$]{0,80}$/.test(n.value)?n.value:'[literal]';
+            return '';
+          }
+          function children(n){return Object.entries(n||{}).filter(([k])=>!['loc','range','start','end'].includes(k)).flatMap(([,v])=>Array.isArray(v)?v.filter(x=>x&&typeof x.type==='string'):v&&typeof v.type==='string'?[v]:[]);}
+          function walk(n,anc,fn){if(!n||typeof n.type!=='string')return;fn(n,anc);for(const c of children(n))walk(c,[...anc,n],fn);}
+          function enclosing(anc){const i=anc.findLastIndex(x=>/Function|MethodDefinition/.test(x.type));if(i<0)return 'module';return name(anc[i].id)||name(anc[i-1]?.id)||name(anc[i-1]?.key)||name(anc[i-1]?.left)||'anonymous';}
+          function subtree(n){
+            const identifiers=new Set(),members=new Set(),calls=new Set(),properties=new Set(),hosts=new Set();
+            walk(n,[],x=>{
+              if(x.type==='Identifier')identifiers.add(x.name);
+              if(x.type==='MemberExpression')members.add(name(x));
+              if(x.type==='CallExpression'||x.type==='NewExpression')calls.add(name(x.callee));
+              if(x.type==='Property')properties.add(name(x.key));
+              if(x.type==='Literal'||x.type==='TemplateElement'){
+                const v=x.type==='Literal'?x.value:x.value?.raw;
+                if(typeof v==='string')for(const m of v.matchAll(/(?:https?|wss?):\/\/([a-z0-9.-]+)(?=[:/?#\s]|$)/gi))hosts.add(m[1].toLowerCase());
+              }
+            });
+            const sorted=x=>[...x].filter(Boolean).sort().slice(0,100);
+            return {identifiers:sorted(identifiers),member_paths:sorted(members),calls:sorted(calls),property_names:sorted(properties),literal_hosts:sorted(hosts)};
+          }
+          for(const [rel,items] of Object.entries(targets)){
+            const text=fs.readFileSync(path.join(root,rel),'utf8');let ast;
+            try{ast=parser.parseModule(text,{loc:true,ranges:true,next:true,webcompat:true});}catch{ast=parser.parseScript(text,{loc:true,ranges:true,next:true,webcompat:true});}
+            for(const item of items){
+              const matches=[];
+              walk(ast,[],(n,anc)=>{
+                if(n.loc.start.line!==item.line)return;
+                if(item.callee&&(n.type==='CallExpression'||n.type==='NewExpression')&&name(n.callee)===item.callee)matches.push({n,anc});
+                if(item.host&&(n.type==='Literal'||n.type==='TemplateElement')&&String(n.type==='Literal'?n.value:n.value?.raw).includes(item.host))matches.push({n,anc});
+              });
+              assert.equal(matches.length,1,'source site drift '+rel+':'+item.line);
+              const {n,anc}=matches[0];
+              const call=item.callee?n:[...anc].reverse().find(x=>x.type==='CallExpression'||x.type==='NewExpression');
+              const property=[...anc].reverse().find(x=>x.type==='Property');
+              const row={file:rel,line:item.line,context:enclosing(anc),callee:name(call?.callee),host:item.host||null,nearest_property:name(property?.key)||null,arguments:(call?.arguments||[]).map(a=>({type:a.type,...subtree(a)}))};
+              report.sites.push(row);
+              // Log only structural names, never source strings or credential values.
+              console.log('FOCUSED_SITE',JSON.stringify({file:row.file,line:row.line,context:row.context,callee:row.callee,host:row.host,nearest_property:row.nearest_property,argument_types:row.arguments.map(a=>a.type),argument_member_paths:row.arguments.map(a=>a.member_paths),argument_calls:row.arguments.map(a=>a.calls),argument_property_names:row.arguments.map(a=>a.property_names),literal_hosts:row.arguments.flatMap(a=>a.literal_hosts)}));
+            }
+            if(!transportFiles.has(rel))continue;
+            walk(ast,[],(n,anc)=>{
+              if(n.type==='VariableDeclarator'){
+                const names=n.id?.type==='ObjectPattern'?(n.id.properties||[]).map(p=>name(p.key)).filter(k=>tracked.has(k)):tracked.has(name(n.id))?[name(n.id)]:[];
+                if(names.length)report.bindings.push({file:rel,line:n.loc.start.line,context:enclosing(anc),names,kind:'binding',initializer_type:n.init?.type||null,initializer_calls:subtree(n.init).calls,initializer_members:subtree(n.init).member_paths});
+              }else if(n.type==='FunctionDeclaration'&&tracked.has(name(n.id))){
+                const info=subtree(n.body);report.bindings.push({file:rel,line:n.loc.start.line,context:enclosing(anc),names:[name(n.id)],kind:'function',calls:info.calls,members:info.member_paths});
+              }
+            });
+          }
+          assert.equal(report.sites.length,9);
+          assert.ok(report.bindings.length);
+          fs.writeFileSync('/evidence/network-flow.json',JSON.stringify(report,null,2)+'\n');
+          console.log('FOCUSED_FLOW_COUNTS',JSON.stringify({sites:report.sites.length,bindings:report.bindings.length}));
+          console.log('FOCUSED_TRANSPORT_BINDINGS',JSON.stringify(report.bindings.filter(x=>x.file==='lib/Socket/socket.js').map(x=>({line:x.line,names:x.names,kind:x.kind,initializer_type:x.initializer_type,calls:x.initializer_calls||x.calls}))));
+          console.log('FOCUSED_STATIC_REVIEW_COMPLETE; NO_LIVE_APPROVAL');
+          JS
+          mkdir -p "$WORK/evidence"
+          docker pull node:24-bookworm-slim
+          timeout 120s docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 2g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp --tmpfs /tmp:rw,noexec,nosuid,size=64m -v "$WORK:/review:ro" -v "$WORK/evidence:/evidence" -w /review node:24-bookworm-slim node --max-old-space-size=1536 flow.cjs
+      - name: Retain focused structural evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitplog-network-flow-review
+          path: ${{ runner.temp }}/gitplog-flow-review/evidence/network-flow.json
+          if-no-files-found: warn
+          retention-days: 7
