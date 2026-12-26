@@ -1,6 +1,6 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict");
-const {run,png}=require("../scripts/gerarlink-storage-probe.cjs");
+const {run,png,readPrivateConfig}=require("../scripts/gerarlink-storage-probe.cjs");
 const origin="https://abcdefghijklmnopqrst.supabase.co",uid="11111111-1111-4111-8111-111111111111";
 function fixture({badSign=false,failUpload=false,wrongUser=false}={}){
  const calls=[],reports=[];let object="";
@@ -38,4 +38,31 @@ test("wrong signed URL still triggers cleanup",async()=>{
 });
 test("refused upload reports HTTP status without leaking raw body",async()=>{
  const x=fixture({failUpload:true});await assert.rejects(x.execute(),/PROBE_FAILED/);assert.ok(x.reports.includes("PROBE_FAILED UPLOAD HTTP_403"));
+});
+
+test("Altare noninteractive config accepts private regular file only",()=>{
+ const fs=require("node:fs"),os=require("node:os"),path=require("node:path");
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),"runner-storage-config-test-"));
+ try{
+  const file=path.join(tmp,".altare-storage.env");
+  const content=[
+   "RUNNER_MEDIA_STORAGE_URL="+origin,
+   "RUNNER_MEDIA_STORAGE_KEY=sb_publishable_fixture_only",
+   "RUNNER_MEDIA_STORAGE_USER_ID="+uid,
+   "RUNNER_MEDIA_STORAGE_EMAIL=fixture@example.invalid",
+   'RUNNER_MEDIA_STORAGE_PASSWORD="fixture-password-123#quoted"'
+  ].join("\n")+"\n";
+  fs.writeFileSync(file,content,{mode:0o600});
+  assert.deepEqual(readPrivateConfig(file),{origin,key:"sb_publishable_fixture_only",uid,email:"fixture@example.invalid",password:"fixture-password-123#quoted"});
+  fs.chmodSync(file,0o644);
+  assert.throws(()=>readPrivateConfig(file),{message:"PRIVATE_CONFIG_INVALID"});
+  fs.chmodSync(file,0o600);
+  const link=path.join(tmp,"symlink");
+  fs.symlinkSync(file,link);
+  assert.throws(()=>readPrivateConfig(link),{message:"PRIVATE_CONFIG_INVALID"});
+  fs.writeFileSync(file,content+"UNEXPECTED_KEY=private-value\n");
+  assert.throws(()=>readPrivateConfig(file),{message:"PRIVATE_CONFIG_INVALID"});
+  fs.writeFileSync(file,"RUNNER_MEDIA_STORAGE_URL="+origin);
+  assert.throws(()=>readPrivateConfig(file),{message:"PRIVATE_CONFIG_INVALID"});
+ }finally{fs.rmSync(tmp,{recursive:true,force:true});}
 });
