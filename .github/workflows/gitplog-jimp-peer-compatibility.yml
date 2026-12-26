@@ -1,0 +1,115 @@
+name: Gitplog Jimp peer compatibility
+on:
+  push:
+    branches: [migration/gitplog]
+    paths: ['.github/workflows/gitplog-jimp-peer-compatibility.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Inspect published peer ranges and Jimp 1.x dependency metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/jimp-peer-review"
+          mkdir -p "$work"
+          cp package.json package-lock.json "$work/"
+          cat > "$work/inspect.cjs" <<'JS'
+          const fs=require('node:fs');
+          const cp=require('node:child_process');
+          const path=require('node:path');
+          const assert=require('node:assert/strict');
+          const semver=require(path.join(cp.execFileSync('npm',['root','-g'],{encoding:'utf8'}).trim(),'npm','node_modules','semver'));
+          function view(spec,field) {
+            const s=cp.execFileSync('npm',['view',spec,field,'--json','--registry=https://registry.npmjs.org'],{encoding:'utf8',timeout:30000,maxBuffer:4*1024*1024});
+            return s.trim()?JSON.parse(s):null;
+          }
+          const sdks={'@whiskeysockets/baileys':'7.2.1',gitplog:'1.1.1'};
+          const peers={};
+          for (const [name,version] of Object.entries(sdks)) {
+            const latest=view(name+'@latest','version');
+            assert.ok(semver.valid(latest));
+            const pinned=view(name+'@'+version,'peerDependencies')||{};
+            const current=view(name+'@'+latest,'peerDependencies')||{};
+            assert.ok(semver.validRange(pinned.jimp));
+            peers[name]={pinnedVersion:version,pinnedRange:pinned.jimp,latestVersion:latest,latestRange:current.jimp||null};
+          }
+          const all=view('jimp','versions');
+          const candidates=all.filter(v=>semver.valid(v)&&!semver.prerelease(v)&&semver.gte(v,'1.6.1')&&Object.values(peers).every(p=>semver.satisfies(v,p.pinnedRange))).sort(semver.rcompare);
+          assert.ok(candidates.length);
+          const versions=candidates.slice(0,8);
+          const metadata=versions.map(version=>({version,dependencies:view('jimp@'+version,'dependencies')||{}}));
+          const report={peers,compatiblePublishedJimp:versions,metadata,release_approved:false};
+          fs.writeFileSync('peer-report.json',JSON.stringify(report,null,2)+'\n');
+          fs.writeFileSync('candidate-version.txt',versions[0]+'\n');
+          console.log('JIMP_PEER_REPORT',JSON.stringify({peers,compatiblePublishedJimp:versions}));
+          for(const m of metadata) console.log('JIMP_FAMILY_METADATA',JSON.stringify(m));
+          JS
+          docker pull node:24-bookworm-slim
+          common=(--rm --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache)
+          docker run "${common[@]}" -v "$work:/audit" -w /audit node:24-bookworm-slim node inspect.cjs
+          echo "WORK=$work" >> "$GITHUB_ENV"
+      - name: Strictly resolve the latest peer-compatible version in the integrated tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$WORK" <<'PY'
+          import json,pathlib,sys,re
+          p=pathlib.Path(sys.argv[1]); manifest=p/"package.json"
+          d=json.loads(manifest.read_text()); version=(p/"candidate-version.txt").read_text().strip()
+          assert re.fullmatch(r"1\.\d+\.\d+",version),version
+          assert d["dependencies"]["jimp"]=="^1.6.1"
+          d["dependencies"]["jimp"]=version
+          d["dependencies"]["gitplog"]="1.1.1"
+          overrides=d.setdefault("overrides",{})
+          for k,v in {"minimatch":"3.1.4","ws":"8.23.0","link-preview-js":"4.0.4","parse5":"8.1.1"}.items():
+              assert k not in overrides and k not in d["dependencies"]
+              overrides[k]=v
+          manifest.write_text(json.dumps(d,indent=2)+"\n")
+          PY
+          common=(--rm --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 3g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache)
+          docker run "${common[@]}" -v "$WORK:/audit" -w /audit node:24-bookworm-slim npm install --package-lock-only --strict-peer-deps --ignore-scripts --no-audit --no-fund
+          docker run "${common[@]}" -v "$WORK:/audit" -w /audit node:24-bookworm-slim sh -eu -c '
+            rc=0
+            npm audit --package-lock-only --ignore-scripts --omit=dev --json > audit.json || rc=$?
+            printf "%s\n" "$rc" > audit-exit.txt
+          '
+          python3 - "$WORK" <<'PY'
+          import json,pathlib,sys
+          p=pathlib.Path(sys.argv[1]); lock=json.loads((p/"package-lock.json").read_text())["packages"]
+          a=json.loads((p/"audit.json").read_text())
+          assert int((p/"audit-exit.txt").read_text()) in (0,1) and not a.get("error") and "vulnerabilities" in a and "vulnerabilities" in a.get("metadata",{})
+          sdk=lock["node_modules/gitplog"]
+          assert sdk["version"]=="1.1.1" and sdk["integrity"]=="sha512-LgJcyWAKMWGxaxGt7D6pouAbawNWp4N9aYuHrgCQ7ys8vPtbjiKz+/F8cb92UjLVu0PToRTJzv+v4SZa6V3W6Q=="
+          assert lock["node_modules/@whiskeysockets/baileys"]["version"]=="7.2.1"
+          for n,v in {"minimatch":"3.1.4","ws":"8.23.0","link-preview-js":"4.0.4","parse5":"8.1.1","jimp":(p/"candidate-version.txt").read_text().strip()}.items():
+              assert {e["version"] for k,e in lock.items() if k.endswith("/"+n)}=={v}
+          direct={str(v.get("source")):{"package":k,"severity":v.get("severity"),"url":v.get("url")} for k,e in a["vulnerabilities"].items() for v in e.get("via",[]) if isinstance(v,dict)}
+          prior={"1113459","1113538","1113546","1251030","1118723","1164702","1253787"}
+          report={"affected":a["metadata"]["vulnerabilities"],"jimp":lock["node_modules/jimp"]["version"],"zod":{k:e["version"] for k,e in lock.items() if k.endswith("/zod")},"zod_target_remaining":"1243066" in direct,"prior_targets_remaining":sorted(prior&direct.keys()),"direct_advisories":direct,"release_approved":False}
+          (p/"strict-comparison.json").write_text(json.dumps(report,indent=2)+"\n")
+          print("STRICT_JIMP_COMPARISON",json.dumps(report))
+          assert not prior&direct.keys()
+          if "1243066" in direct:
+              raise SystemExit("ZOD_REMEDIATION_STILL_BLOCKED")
+          print("STRICT_JIMP_TARGET_CLEARED; REGRESSION_AND_RELEASE_GATES_REMAIN")
+          PY
+      - name: Retain metadata and strict resolution evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitplog-jimp-peer-compatibility
+          path: |
+            ${{ runner.temp }}/jimp-peer-review/peer-report.json
+            ${{ runner.temp }}/jimp-peer-review/strict-comparison.json
+            ${{ runner.temp }}/jimp-peer-review/package-lock.json
+            ${{ runner.temp }}/jimp-peer-review/audit.json
+          if-no-files-found: warn
+          retention-days: 7
