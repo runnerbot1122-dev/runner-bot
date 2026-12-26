@@ -2,7 +2,7 @@ name: Gitplog migration candidate — explicit imports
 on:
   push:
     branches: [migration/gitplog]
-    paths: ['.github/workflows/gitplog-migration-candidate.yml', 'scripts/gitplog-migration-imports.py', 'scripts/gitplog-regression-snapshot.cjs', 'scripts/gitplog-public-capabilities.cjs', 'src/utils/gitplog*.js', 'src/utils/publicMediaLink.js', 'src/commands/member/gerarlink.js', 'src/commands/member/enquete.js', 'tests/public-media-link.test.js', 'tests/gitplog-*.test.js']
+    paths: ['.github/workflows/gitplog-migration-candidate.yml', 'scripts/gitplog-migration-imports.py', 'scripts/gitplog-regression-snapshot.cjs', 'scripts/gitplog-scoped-regression.py', 'scripts/gitplog-public-capabilities.cjs', 'src/utils/gitplog*.js', 'src/utils/publicMediaLink.js', 'src/commands/member/gerarlink.js', 'src/commands/member/enquete.js', 'tests/public-media-link.test.js', 'tests/gitplog-*.test.js']
   workflow_dispatch:
 permissions:
   contents: read
@@ -121,17 +121,24 @@ jobs:
             -e HOME=/tmp -v "$AUDIT_WORK/candidate:/audit:ro" -w /audit "$AUDIT_IMAGE" \
             node scripts/gitplog-public-capabilities.cjs
 
+      - name: Prepare separate scoped offline comparison
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp -a --reflink=auto "$AUDIT_WORK/candidate" "$AUDIT_WORK/scoped"
+          python3 "$AUDIT_WORK/base/scripts/gitplog-scoped-regression.py" "$AUDIT_WORK"
       - name: Create local-only synthetic checkout for Git-dependent tests
         shell: bash
         run: |
           set -euo pipefail
           node "$AUDIT_WORK/base/scripts/gitplog-regression-snapshot.cjs" "$AUDIT_WORK/base"
           node "$AUDIT_WORK/base/scripts/gitplog-regression-snapshot.cjs" "$AUDIT_WORK/candidate"
-      - name: Run both existing suites with network disabled
+          node "$AUDIT_WORK/base/scripts/gitplog-regression-snapshot.cjs" "$AUDIT_WORK/scoped"
+      - name: Run full baseline, full substitution and scoped suites with network disabled
         shell: bash
         run: |
           set -euo pipefail
-          for mode in base candidate; do
+          for mode in base candidate scoped; do
             set +e
             timeout 300s docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
               --pids-limit 512 --memory 5g --cpus 2 --user "$(id -u):$(id -g)" \
@@ -185,7 +192,7 @@ jobs:
               print("DIAGNOSTIC_CATEGORIES",mode,json.dumps(categories))
               print("TAP_HEADER_PRESENT",mode,bool(re.search(r"^TAP version",s,re.M)))
               return {"exit":int((work/(mode+".exit")).read_text()),"summary":summary,"failures":failures,"diagnostics":categories,"failure_classifications":classifications}
-          baseline,candidate=read("base"),read("candidate")
+          baseline,candidate,scoped=read("base"),read("candidate"),read("scoped")
           complete=all(x["summary"].get("tests",0)>0 for x in (baseline,candidate))
           new=sorted(set(candidate["failures"])-set(baseline["failures"])) if complete else None
           print("BASELINE_SUMMARY",json.dumps(baseline["summary"]))
@@ -205,9 +212,15 @@ jobs:
               groups.setdefault(key,[]).append(name)
           print("CANDIDATE_ONLY_FAILURE_GROUPS",json.dumps({k:len(v) for k,v in groups.items()}))
           print("BASELINE_ONLY_FAILURE_COUNT",len(resolved) if resolved is not None else "UNKNOWN")
-          report={"baseline":baseline,"candidate":candidate,"new_failures":new,"baseline_only_failures":resolved,"candidate_only_groups":groups,"live_session_tested":False,"client_rendering_tested":False}
+          print("SCOPED_SUMMARY",json.dumps(scoped["summary"]))
+          print("SCOPED_EXIT",scoped["exit"])
+          scoped_complete=scoped["summary"].get("tests",0)>0
+          scoped_new=sorted(set(scoped["failures"])-set(baseline["failures"])) if complete and scoped_complete else None
+          for name in (scoped_new or [])[:100]:
+              print("SCOPED_FAILURE",json.dumps(name[:240]))
+          report={"baseline":baseline,"candidate":candidate,"scoped_mixed_provider":scoped,"scoped_candidate_only_failures":scoped_new,"new_failures":new,"baseline_only_failures":resolved,"candidate_only_groups":groups,"live_session_tested":False,"client_rendering_tested":False}
           (work/"regression-summary.json").write_text(json.dumps(report,indent=2))
-          if baseline["exit"] or candidate["exit"] or not complete:
+          if baseline["exit"] or candidate["exit"] or scoped["exit"] or not complete or not scoped_complete:
               raise SystemExit("REGRESSION_REVIEW_REQUIRED")
           print("OFFLINE_REGRESSION_SUITES_OK")
           PY
@@ -223,6 +236,7 @@ jobs:
             ${{ runner.temp }}/runner-gitplog-candidate/provider/package-lock.json
             ${{ runner.temp }}/runner-gitplog-candidate/candidate/package-lock.json
             ${{ runner.temp }}/runner-gitplog-candidate/import-migration.json
+            ${{ runner.temp }}/runner-gitplog-candidate/scoped-import-report.json
             ${{ runner.temp }}/runner-gitplog-candidate/integrated-lock-report.json
           if-no-files-found: warn
           retention-days: 3

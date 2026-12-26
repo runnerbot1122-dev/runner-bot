@@ -6,7 +6,7 @@ const path=require("node:path");
 const {execFileSync}=require("node:child_process");
 const {eligible}=require("./ai-project-workspace");
 const root=fs.realpathSync(process.argv[2]);
-if(!["base","candidate"].includes(path.basename(root))||path.basename(path.dirname(root))!=="runner-gitplog-candidate"||fs.existsSync(path.join(root,".git")))throw Error("DISPOSABLE_REGRESSION_ROOT_REQUIRED");
+if(!["base","candidate","scoped"].includes(path.basename(root))||path.basename(path.dirname(root))!=="runner-gitplog-candidate"||fs.existsSync(path.join(root,".git")))throw Error("DISPOSABLE_REGRESSION_ROOT_REQUIRED");
 const names=[];
 function visit(dir,relative=""){
  for(const item of fs.readdirSync(dir,{withFileTypes:true})){
