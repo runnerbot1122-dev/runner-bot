@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dependency-policy: [original, targeted, targeted-preview]
+        dependency-policy: [original, targeted, targeted-preview, targeted-html]
     env:
       DEPENDENCY_POLICY: ${{ matrix.dependency-policy }}
     steps:
@@ -87,7 +87,7 @@ jobs:
         run: |
           set -euo pipefail
           common=(--rm --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 5g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache)
-          if [ "$DEPENDENCY_POLICY" = targeted ] || [ "$DEPENDENCY_POLICY" = targeted-preview ]; then
+          if [ "$DEPENDENCY_POLICY" = targeted ] || [ "$DEPENDENCY_POLICY" = targeted-preview ] || [ "$DEPENDENCY_POLICY" = targeted-html ]; then
             python3 - "$AUDIT_WORK/base/package.json" <<'PY'
           import json,pathlib,sys
           p=pathlib.Path(sys.argv[1])
@@ -99,6 +99,16 @@ jobs:
               overrides[k]=v
           p.write_text(json.dumps(d,indent=2)+"\n")
           PY
+            if [ "$DEPENDENCY_POLICY" = targeted-html ]; then
+              python3 - "$AUDIT_WORK/base/package.json" <<'PY'
+          import json,pathlib,sys
+          p=pathlib.Path(sys.argv[1]); d=json.loads(p.read_text())
+          if "parse5" in d.get("overrides",{}) or "parse5" in d.get("dependencies",{}):
+              raise SystemExit("EXISTING_PARSER_POLICY_REVIEW_REQUIRED")
+          d.setdefault("overrides",{})["parse5"]="8.1.1"
+          p.write_text(json.dumps(d,indent=2)+"\n")
+          PY
+            fi
             docker run "${common[@]}" -v "$AUDIT_WORK/base:/audit" -w /audit "$AUDIT_IMAGE" npm install --package-lock-only --ignore-scripts --no-audit --no-fund
           elif [ "$DEPENDENCY_POLICY" != original ]; then
             exit 1
@@ -112,7 +122,7 @@ jobs:
           print("CANDIDATE_LOCK_VERIFIED",c["version"])
           PY
           cp -a --reflink=auto "$AUDIT_WORK/base" "$AUDIT_WORK/candidate"
-          if [ "$DEPENDENCY_POLICY" = targeted-preview ]; then
+          if [ "$DEPENDENCY_POLICY" = targeted-preview ] || [ "$DEPENDENCY_POLICY" = targeted-html ]; then
             python3 - "$AUDIT_WORK/candidate/package.json" <<'PY'
           import json,pathlib,sys
           p=pathlib.Path(sys.argv[1])
@@ -139,12 +149,17 @@ jobs:
           for mode,entries in (("base",base),("candidate",candidate)):
               versions={n:sorted({v.get("version") for k,v in entries.items() if k.endswith("/"+n)}) for n in ("minimatch","ws")}
               print("REGRESSION_DEPENDENCY_VERSIONS",mode,policy,json.dumps(versions))
-              if policy in ("targeted","targeted-preview") and versions!={"minimatch":["3.1.4"],"ws":["8.23.0"]}:
+              if policy in ("targeted","targeted-preview","targeted-html") and versions!={"minimatch":["3.1.4"],"ws":["8.23.0"]}:
                   raise SystemExit("TARGETED_REGRESSION_LOCK_MISMATCH:"+mode)
           preview_versions=sorted({v.get("version") for k,v in candidate.items() if k.endswith("/link-preview-js")})
           print("REGRESSION_PREVIEW_VERSIONS",policy,json.dumps(preview_versions))
-          if policy=="targeted-preview" and preview_versions!=["4.0.4"]:
+          if policy in ("targeted-preview","targeted-html") and preview_versions!=["4.0.4"]:
               raise SystemExit("PREVIEW_REGRESSION_LOCK_MISMATCH")
+          for mode,entries in (("base",base),("candidate",candidate)):
+              parser_versions=sorted({v.get("version") for k,v in entries.items() if k.endswith("/parse5")})
+              print("REGRESSION_PARSER_VERSIONS",mode,policy,json.dumps(parser_versions))
+              if policy=="targeted-html" and parser_versions!=["8.1.1"]:
+                  raise SystemExit("PARSER_REGRESSION_LOCK_MISMATCH:"+mode)
           changed=sorted(k for k in base.keys() & candidate.keys() if base[k]!=candidate[k])
           print("INTEGRATED_LOCK_VERIFIED",entry["version"])
           print("EXISTING_LOCK_ENTRIES_CHANGED",len(changed))
