@@ -32,12 +32,17 @@ with tarfile.open(p,"r:gz") as t:
   if not re.search(r"\bpoll\b|PollCreationMessage",s):continue
   lines=s.splitlines()
   hits=[]
+  declarations=[]
+  for j,line in enumerate(lines):
+   match=re.search(r"^\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)|^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?\(",line)
+   if match:declarations.append((j+1,next(v for v in match.groups() if v)))
   for i,line in enumerate(lines):
    direct=[k for k,p in patterns.items() if re.search(p,line)]
    if not any(k in direct for k in ("poll_input","option_values","image_input")):continue
    local="\n".join(lines[max(0,i-15):i+16])
    near=[k for k,p in patterns.items() if re.search(p,local)]
-   hits.append({"line":i+1,"direct":direct,"near":near})
+   hints=[{"line":n,"name":v} for n,v in declarations if n<=i+1]
+   hits.append({"line":i+1,"direct":direct,"near":near,"nearest_declaration_hint":hints[-1] if hints else None})
   if hits:
    files.append({"file":m.name,"hits":hits[:80],"total_hits":len(hits)})
 report={"archive_verified":True,"sdk":"gitplog@1.1.1","files":files,"option_schema":option_schema,"limits":"Lexical evidence and declared fields only. No source copied, runtime, upload or delivery test."}
