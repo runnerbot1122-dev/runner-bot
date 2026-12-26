@@ -56,7 +56,13 @@ function locate(v){
 async function trial(name,values,shape){
  let uploads=0;
  const relays=[];
+ const relayIds=[];
  const relayMetadata=[];
+ const expectedImages=values.filter(v=>v&&typeof v==="object"&&v.image).map(v=>{
+  const bytes=Buffer.isBuffer(v.image)?v.image:v.image.url===redPath?red:v.image.url===bluePath?blue:null;
+  assert.ok(bytes,"unexpected test asset");
+  return {label:v.name,digest:crypto.createHash("sha256").update(bytes).digest("hex")};
+ });
  const mockUpload=async(stream)=>{
   if(stream&&typeof stream!=="string"&&typeof stream[Symbol.asyncIterator]==="function"){
    let n=0;for await(const part of stream){if(!ArrayBuffer.isView(part)&&typeof part!=="string")throw Error("MOCK_UPLOAD_CHUNK_TYPE");n+=Buffer.byteLength(part);if(n>1024*1024)throw Error("MOCK_UPLOAD_SIZE_LIMIT");}
@@ -75,6 +81,7 @@ async function trial(name,values,shape){
   console.log("GITPLOG_IMAGE_MOCK_RELAY_RAW",JSON.stringify({name,shape,index:relays.length+1,rootKeys:Object.keys(message),fields:describe(message),argTypes:args.map(x=>Array.isArray(x)?"array":typeof x),argKeys:args.map(x=>x&&typeof x==="object"?Object.keys(x).slice(0,40):[]),metadata}));
   const decoded=codec.decode(codec.encode(codec.fromObject(message)).finish());
   relays.push(decoded);
+  relayIds.push(args[0]?.messageId);
   console.log("GITPLOG_IMAGE_MOCK_RELAY",JSON.stringify({name,shape,index:relays.length,rootKeys:Object.keys(decoded),fields:describe(decoded),metadata}));
  };
  // The exported signature was observed in CI 51889899886: relay is
@@ -104,10 +111,28 @@ async function trial(name,values,shape){
  assert.equal(observed.selectableCount,1);
  assert.equal(observed.endTime,end.getTime());
  assert.equal(observed.hideParticipantName,true);assert.equal(observed.allowAddOption,false);
- assert.ok(uploads>0,"mock media upload not observed");
- assert.ok(relays.length>0,"mock relay not called");
- assert.ok(media.length>0||metadataFields.some(x=>/additionalNodes/i.test(x.path)),"media structure not identified");
- console.log("GITPLOG_DEDICATED_IMAGE_OBSERVED",JSON.stringify({name,shape,container:key,uploads,mediaFieldCount:media.length,metadataFieldCount:metadataFields.length,mockRelays:relays.length,association:"requires_review",delivery:"not_tested"}));
+ assert.equal(uploads,expectedImages.length,"wrong upload count");
+ assert.equal(relays.length,1+expectedImages.length,"wrong relay count");
+ assert.ok(typeof relayIds[0]==="string"&&relayIds[0].length>0,"missing parent relay id");
+ assert.ok(relayIds.every(id=>typeof id==="string"&&id.length>0),"missing relay id");
+ assert.equal(new Set(relayIds).size,relayIds.length,"duplicate relay id");
+ assert.ok(relays[0][key],"parent poll must precede image messages");
+ assert.deepEqual(relays[0][key].options.map(o=>o.optionName),observed.labels);
+ assert.ok(wire.options.every(o=>typeof o.optionHash==="string"&&/^[0-9a-f]{64}$/i.test(o.optionHash)),"invalid option hash");
+ assert.equal(new Set(wire.options.map(o=>o.optionHash)).size,wire.options.length,"duplicate option hash");
+ const imageChecks=relays.slice(1).map((m,i)=>{
+  const association=m.messageContextInfo?.messageAssociation;
+  assert.equal(association?.associationType,7,"wrong image association type");
+  assert.equal(association?.parentMessageKey?.id,relayIds[0],"image linked to another poll");
+  assert.equal(association?.parentMessageKey?.remoteJid,jid,"image linked to another chat");
+  const image=m.pollCreationOptionImageMessage?.message?.imageMessage;
+  assert.ok(image?.fileSha256,"missing image digest");
+  assert.equal(Buffer.from(image.fileSha256).toString("hex"),expectedImages[i].digest,"wrong image bytes or order");
+  assert.ok(image.jpegThumbnail?.length>0,"missing image thumbnail");
+  return {label:expectedImages[i].label,digestMatches:true,parentMatches:true,thumbnailPresent:true};
+ });
+ console.log("GITPLOG_IMAGE_LINKAGE_CHECK",JSON.stringify({name,images:imageChecks,uniqueOptionHashes:true,relayCount:relays.length,delivery:"not_tested"}));
+ console.log("GITPLOG_DEDICATED_IMAGE_OBSERVED",JSON.stringify({name,shape,container:key,uploads,mediaFieldCount:media.length,metadataFieldCount:metadataFields.length,mockRelays:relays.length,association:"parent_and_order_verified",delivery:"not_tested"}));
 }
 (async()=>{
  try{
@@ -117,7 +142,7 @@ async function trial(name,values,shape){
   const props=[...new Set([...source.matchAll(/\b(?:options|opts|config)\s*(?:\?\.|\.)\s*([A-Za-z_$][\w$]*)/g)].map(m=>m[1]))].sort();
   console.log("GITPLOG_DEDICATED_IMAGE_EXPORT",JSON.stringify({arity:helper.length,parameterIdentifiers:(signature.match(/[A-Za-z_$][\w$]*/g)||[]).slice(0,15),optionPropertyIdentifiers:props}));
   // Probe bounded, synthetic public-call shapes only, without a socket.
-  const cases=[["buffer_both",()=>[{name:"Alpha",image:Buffer.from(red)},{name:"Beta",image:Buffer.from(blue)}]],["local_url_both",()=>[{name:"Alpha",image:{url:redPath}},{name:"Beta",image:{url:bluePath}}]],["local_url_mixed",()=>[{name:"Alpha",image:{url:redPath}},"Beta"]]];
+  const cases=[["buffer_both",()=>[{name:"Alpha",image:Buffer.from(red)},{name:"Beta",image:Buffer.from(blue)}]],["local_url_both",()=>[{name:"Alpha",image:{url:redPath}},{name:"Beta",image:{url:bluePath}}]],["local_url_mixed",()=>[{name:"Alpha",image:{url:redPath}},"Beta"]],["buffer_swapped",()=>[{name:"Alpha",image:Buffer.from(blue)},{name:"Beta",image:Buffer.from(red)}]],["text_then_image",()=>["Alpha",{name:"Beta",image:Buffer.from(blue)}]]];
   const outcomes=[];
   for(const [name,make] of cases){
    for(const shape of ["jid_poll"]){
@@ -126,7 +151,6 @@ async function trial(name,values,shape){
    }
   }
   console.log("GITPLOG_DEDICATED_IMAGE_MATRIX",JSON.stringify(outcomes));
-  assert.ok(outcomes.some(x=>x.observed&&x.name.endsWith("_both")),"two-image dedicated generator path not verified");
-  assert.ok(outcomes.some(x=>x.observed&&x.name.endsWith("_mixed")),"mixed dedicated generator path not verified");
+  assert.equal(outcomes.filter(x=>x.observed).length,cases.length,"not every image linkage scenario passed");
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error("GITPLOG_DEDICATED_IMAGE_FAILED",String(e?.message||"").slice(0,200));process.exitCode=1;});
