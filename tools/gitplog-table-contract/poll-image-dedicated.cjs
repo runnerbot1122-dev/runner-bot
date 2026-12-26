@@ -55,6 +55,7 @@ function locate(v){
 }
 async function trial(name,values,shape){
  let uploads=0;
+ const relays=[];
  const mockUpload=async(stream)=>{
   if(stream&&typeof stream!=="string"&&typeof stream[Symbol.asyncIterator]==="function"){
    let n=0;for await(const part of stream){if(!ArrayBuffer.isView(part)&&typeof part!=="string")throw Error("MOCK_UPLOAD_CHUNK_TYPE");n+=Buffer.byteLength(part);if(n>1024*1024)throw Error("MOCK_UPLOAD_SIZE_LIMIT");}
@@ -64,7 +65,16 @@ async function trial(name,values,shape){
  };
  const end=new Date(Date.now()+3600000);
  const poll={name:"Synthetic image poll",values,selectableCount:1,endDate:end,hideVoter:true,canAddOption:false};
- const options={upload:mockUpload,logger,userJid};
+ const mockRelay=async(destination,message,opts)=>{
+  assert.equal(destination,jid,"unexpected synthetic destination");
+  assert.ok(message&&typeof message==="object");
+  const decoded=codec.decode(codec.encode(codec.fromObject(message)).finish());
+  relays.push(decoded);
+  console.log("GITPLOG_IMAGE_MOCK_RELAY",JSON.stringify({name,shape,index:relays.length,rootKeys:Object.keys(decoded),fields:describe(decoded),optionKeys:Object.keys(opts||{}).sort()}));
+ };
+ // Both callback names are test-only hypotheses. The exact source property
+ // inventory below identifies the actual dependency without exposing source.
+ const options={upload:mockUpload,logger,userJid,relayMessage:mockRelay,relay:mockRelay};
  const args=shape==="jid_poll"?[jid,poll,options]:shape==="jid_content"?[jid,{poll},options]:[poll,options];
  console.log("GITPLOG_DEDICATED_IMAGE_START",name,shape);
  const raw=await helper(...args);
@@ -72,7 +82,9 @@ async function trial(name,values,shape){
  console.log("GITPLOG_DEDICATED_IMAGE_RAW",JSON.stringify({name,shape,uploads,rootKeys:Object.keys(message||{}),fields:describe(message)}));
  const decoded=codec.decode(codec.encode(codec.fromObject(message)).finish());
  console.log("GITPLOG_DEDICATED_IMAGE_DECODED",JSON.stringify({name,shape,uploads,rootKeys:Object.keys(decoded),fields:describe(decoded)}));
- const {key,poll:wire}=locate(decoded);
+ const candidates=[decoded,...relays].filter(m=>Object.keys(m||{}).some(k=>/pollCreationMessage/i.test(k)&&m[k]));
+ assert.ok(candidates.length>0,"poll not identified in result or captured relays");
+ const {key,poll:wire}=locate(candidates[0]);
  assert.deepEqual(wire.options.map(o=>o.optionName),["Alpha","Beta"]);
  assert.equal(wire.selectableOptionsCount,1);
  assert.equal(Number(wire.endTime),end.getTime());
@@ -80,19 +92,22 @@ async function trial(name,values,shape){
  assert.ok(uploads>0,"mock media upload not observed");
  // The option schema does not declare an image field; inspect full decoded
  // structure instead of assuming image bytes are embedded in each option.
- const media=describe(decoded).filter(x=>/image|thumbnail|media|directpath/i.test(x.path)&&!/optionName/i.test(x.path));
+ const media=[decoded,...relays].flatMap(describe).filter(x=>/image|thumbnail|media|directpath/i.test(x.path)&&!/optionName/i.test(x.path));
  assert.ok(media.length>0,"decoded media-related fields not identified");
- console.log("GITPLOG_DEDICATED_IMAGE_OBSERVED",JSON.stringify({name,shape,container:key,uploads,mediaFieldCount:media.length,association:"requires_review",delivery:"not_tested"}));
+ console.log("GITPLOG_DEDICATED_IMAGE_OBSERVED",JSON.stringify({name,shape,container:key,uploads,mediaFieldCount:media.length,mockRelays:relays.length,association:"requires_review",delivery:"not_tested"}));
 }
 (async()=>{
  try{
   assert.equal(typeof helper,"function","dedicated helper not exported");
-  console.log("GITPLOG_DEDICATED_IMAGE_EXPORT",JSON.stringify({arity:helper.length}));
+  const source=Function.prototype.toString.call(helper);
+  const signature=source.slice(0,source.indexOf("=>")>=0?source.indexOf("=>"):source.indexOf("{")).trim();
+  const props=[...new Set([...source.matchAll(/\b(?:options|opts|config)\s*(?:\?\.|\.)\s*([A-Za-z_$][\w$]*)/g)].map(m=>m[1]))].sort();
+  console.log("GITPLOG_DEDICATED_IMAGE_EXPORT",JSON.stringify({arity:helper.length,parameterIdentifiers:(signature.match(/[A-Za-z_$][\w$]*/g)||[]).slice(0,15),optionPropertyIdentifiers:props}));
   // Probe bounded, synthetic public-call shapes only, without a socket.
   const cases=[["buffer_both",()=>[{name:"Alpha",image:Buffer.from(red)},{name:"Beta",image:Buffer.from(blue)}]],["local_url_both",()=>[{name:"Alpha",image:{url:redPath}},{name:"Beta",image:{url:bluePath}}]],["local_url_mixed",()=>[{name:"Alpha",image:{url:redPath}},"Beta"]]];
   const outcomes=[];
   for(const [name,make] of cases){
-   for(const shape of ["jid_poll","jid_content","poll_options"]){
+   for(const shape of ["jid_poll","jid_content"]){
     try{await trial(name,make(),shape);outcomes.push({name,shape,observed:true});break;}
     catch(e){console.log("GITPLOG_DEDICATED_IMAGE_ERROR",JSON.stringify({name,shape,error:e?.name||"Error",message:String(e?.message||"").slice(0,200),frames:String(e?.stack||"").split("\n").slice(1,5).map(x=>x.trim())}));outcomes.push({name,shape,observed:false});}
    }
