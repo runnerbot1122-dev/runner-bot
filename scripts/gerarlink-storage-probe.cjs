@@ -63,7 +63,30 @@ async function run({origin,key,uid,email,password,request=fetch,report=console.l
  }
  report("RUNNER_STORAGE_PROBE_OK");
 }
+// Keep the config beside the launcher, outside the cloned Git checkout.
+// Fail closed on permissions; never print or persist a secret.
+function readPrivateConfig(file=require("node:path").join(__dirname,".altare-storage.env")){
+ const fs=require("node:fs"),{parseEnv}=require("node:util");
+ let fd;
+ try{
+  fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
+  const st=fs.fstatSync(fd);
+  if(!st.isFile()||st.size<1||st.size>8192||(st.mode&0o077)!==0)throw Error("PRIVATE_CONFIG_INVALID");
+  const bytes=Buffer.alloc(st.size+1);let n=0;
+  while(n<bytes.length){const count=fs.readSync(fd,bytes,n,bytes.length-n,null);if(!count)break;n+=count;}
+  if(n!==st.size)throw Error("PRIVATE_CONFIG_INVALID");
+  const env=parseEnv(bytes.subarray(0,n).toString("utf8"));
+  bytes.fill(0);
+  const keys=["RUNNER_MEDIA_STORAGE_URL","RUNNER_MEDIA_STORAGE_KEY","RUNNER_MEDIA_STORAGE_USER_ID","RUNNER_MEDIA_STORAGE_EMAIL","RUNNER_MEDIA_STORAGE_PASSWORD"];
+  if(Object.keys(env).some(k=>!keys.includes(k))||keys.some(k=>!env[k]))throw Error("PRIVATE_CONFIG_INVALID");
+  return {origin:env.RUNNER_MEDIA_STORAGE_URL,key:env.RUNNER_MEDIA_STORAGE_KEY,uid:env.RUNNER_MEDIA_STORAGE_USER_ID,email:env.RUNNER_MEDIA_STORAGE_EMAIL,password:env.RUNNER_MEDIA_STORAGE_PASSWORD};
+ }catch{throw Error("PRIVATE_CONFIG_INVALID");}
+ finally{if(fd!==undefined)fs.closeSync(fd);}
+}
 async function main(){
+ if(process.argv.length===3&&process.argv[2]==="--private-file"){
+  return run(readPrivateConfig());
+ }
  const [origin,key,uid]=process.argv.slice(2);
  if(!process.stdin.isTTY||!process.stdout.isTTY)throw Error("INTERACTIVE_TERMINAL_REQUIRED");
  let hidden=false;
@@ -75,5 +98,5 @@ async function main(){
  finally{rl.close();}
  await run({origin,key,uid,email,password});
 }
-module.exports={run,png};
-if(require.main===module)main().catch(e=>{console.log("TESTE_NAO_APROVADO",["CONFIG_INVALID","INTERACTIVE_TERMINAL_REQUIRED","PROBE_FAILED","CLEANUP_FAILED"].includes(e?.message)?e.message:"ERROR");process.exitCode=1;});
+module.exports={run,png,readPrivateConfig};
+if(require.main===module)main().catch(e=>{console.log("TESTE_NAO_APROVADO",["CONFIG_INVALID","PRIVATE_CONFIG_INVALID","INTERACTIVE_TERMINAL_REQUIRED","PROBE_FAILED","CLEANUP_FAILED"].includes(e?.message)?e.message:"ERROR");process.exitCode=1;});
