@@ -28,3 +28,8 @@ test("privacy preserves both explicit values in combination with expiry and add-
 test("missing or inverted privacy never passes for either explicit value",async()=>{
  for(const hideVoter of [true,false])for(const change of [w=>delete w.hideParticipantName,w=>{w.hideParticipantName=!hideVoter;}])assert.deepEqual(await verifyGitplogPoll({...base,hideVoter},{baileys:sdk(change),now}),{supported:false,unsupported:["privacidade dos votos"]});
 });
+
+test("omitted settings accept native false defaults and reject unsolicited expiry or enabled flags",async()=>{
+ assert.deepEqual(await verifyGitplogPoll(base,{baileys:sdk(w=>{w.hideParticipantName=false;w.allowAddOption=false;}),now}),{supported:true,unsupported:[]});
+ assert.deepEqual(await verifyGitplogPoll(base,{baileys:sdk(w=>{w.endTime=Date.parse(endDate);w.hideParticipantName=true;w.allowAddOption=true;}),now}),{supported:false,unsupported:["expiração","adição de opções","privacidade dos votos"]});
+});

@@ -23,7 +23,14 @@ function inspect(message,p){
   if(Object.hasOwn(p,inKey)){
    assert.ok(Object.hasOwn(wire,outKey),outKey+" missing");
    assert.equal(inKey==="endDate"?Number(wire[outKey]):wire[outKey],inKey==="endDate"?Date.parse(p[inKey]):p[inKey]);
-  }else assert.equal(Object.hasOwn(wire,outKey),false,outKey+" unexpectedly present");
+  }else if(inKey==="endDate"){
+   assert.equal(Object.hasOwn(wire,outKey),false,"unexpected expiry");
+  }else{
+   // Exact native defaults observed in 51898131627: both boolean fields
+   // are encoded as false when omitted, for ordinary and single-choice polls.
+   assert.ok(Object.hasOwn(wire,outKey),outKey+" native default missing");
+   assert.equal(wire[outKey],false,outKey+" unexpected native default");
+  }
  }
 }
 async function main(){
@@ -38,17 +45,22 @@ async function main(){
     assert.equal(result.supported,true,JSON.stringify({size,selectableCount,hideVoter,canAddOption,expiry,unsupported:result.unsupported}));
     const raw=await sdk.generateWAMessageContent(sendContent(p,{now}),{});
     const decoded=codec.decode(codec.encode(codec.fromObject(raw)).finish());
-    inspect(decoded,p);
-    const again=codec.decode(codec.encode(decoded).finish());
-    inspect(again,p);
-    // Actual SDK pre-encryption serialization, not an actual socket relay.
-    inspect(unpack(sdk.encodeWAMessage(again)),p);
+    try{
+     inspect(decoded,p);
+     const again=codec.decode(codec.encode(decoded).finish());
+     inspect(again,p);
+     // Actual SDK pre-encryption serialization, not an actual socket relay.
+     inspect(unpack(sdk.encodeWAMessage(again)),p);
+    }catch(error){
+     console.error("GITPLOG_NATIVE_POLL_CASE_FAILED",JSON.stringify({size,selectableCount,hideVoter,canAddOption,expiry,message:error.message}));
+     throw error;
+    }
     count++;
    }
   }
  }
  assert.equal(count,756);
  for(const [key,fn] of Object.entries(original))assert.equal(codec.PollCreationMessage[key],fn,"codec mutated");
- console.log("GITPLOG_NATIVE_POLL_MATRIX_OK",JSON.stringify({cases:count,codecUnmodified:true,serialization:"offline",delivery:"not_tested"}));
+ console.log("GITPLOG_NATIVE_POLL_MATRIX_OK",JSON.stringify({cases:count,codecUnmodified:true,defaults:{hideVoter:false,canAddOption:false,expiry:"absent"},serialization:"offline",delivery:"not_tested"}));
 }
 main().catch(e=>{console.error("GITPLOG_NATIVE_POLL_MATRIX_FAILED",String(e?.message||"").slice(0,400));process.exitCode=1;});
