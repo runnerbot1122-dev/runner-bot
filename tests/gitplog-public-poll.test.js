@@ -94,3 +94,33 @@ test("prepared image submission rechecks approval, message scope and expiration"
  allowed=true;clock=Date.parse(f.poll.endDate);await assert.rejects(send(),/invalid_poll_expiry/);
  assert.equal(f.calls.length,0);
 });
+
+test("candidate capability query uses bound SDK and fails closed on scope or disconnect",async()=>{
+ const factory=()=>{},sdk={default:factory};let calls=0,release;
+ const registry=createPublicPollRegistry({verifyFactory:f=>f===factory,capabilityProbe:async({baileys,current})=>{
+  assert.equal(baileys,sdk);assert.equal(current(),true);calls++;
+  if(calls===2)await new Promise(r=>{release=r;});
+  return {pollExpiry:"encoded",delivery:"not_tested"};
+ }});
+ const socket={sendMessage(){throw Error("unexpected send");}},chat="123@s.whatsapp.net";
+ const ctx={sock:socket,chat,sender:chat,isOwner:true,isGroup:false,sessionId:"gitplog-candidate",message:{key:{id:"cap",remoteJid:chat,fromMe:false}}};
+ const binding=registry.bind({socket,sdk,factory,provider:"gitplog",sessionId:ctx.sessionId});
+ await assert.rejects(registry.capabilitiesFor(ctx),/unavailable/);
+ binding.open();
+ await assert.rejects(registry.capabilitiesFor({...ctx,isOwner:false}),/unavailable/);
+ assert.equal((await registry.capabilitiesFor(ctx)).pollExpiry,"encoded");
+ const pending=registry.capabilitiesFor(ctx);binding.close();release();
+ await assert.rejects(pending,/unavailable/);
+ assert.equal(calls,2);
+});
+test("native report verifies both boolean values and never claims delivery",async()=>{
+ const {probeGitplogCapabilities}=require("../src/utils/gitplogCapabilities");
+ const sdk={};const calls=[];
+ const r=await probeGitplogCapabilities({baileys:sdk,now:()=>Date.parse("2026-01-01T00:00:00Z"),probe:async()=>({nativeTable:"encoded",delivery:"anything"}),verify:async(p,o)=>{
+  assert.equal(o.baileys,sdk);calls.push(p);
+  return {supported:p.hideVoter!==false};
+ }});
+ assert.equal(calls.length,8);assert.equal(r.pollExpiry,"encoded");
+ assert.equal(r.pollVoterPrivacy,"not_verified");assert.equal(r.pollAddOption,"encoded");
+ assert.equal(r.pollCombined,"encoded");assert.equal(r.nativeTable,"encoded");assert.equal(r.delivery,"not_tested");
+});

@@ -4,9 +4,10 @@
 const {allowedOwnerChat}=require("./aiOwnerChatAccess");
 const {validateAdvancedPoll,sendContent}=require("./aiAdvancedPolls");
 const {verifyGitplogPoll}=require("./gitplogPollVerifier");
+const {probeGitplogCapabilities}=require("./gitplogCapabilities");
 const {prepareImagePoll}=require("./gitplogPollImages");
 const {exactGitplogFactory}=require("./gitplogTablePilot");
-function createPublicPollRegistry({authorize=allowedOwnerChat,verifyFactory=exactGitplogFactory,verify=verifyGitplogPoll,imageDeliveryApproved=()=>false}={}){
+function createPublicPollRegistry({authorize=allowedOwnerChat,verifyFactory=exactGitplogFactory,verify=verifyGitplogPoll,imageDeliveryApproved=()=>false,capabilityProbe=probeGitplogCapabilities}={}){
  const bindings=new WeakMap();
  function bind({socket,sdk,factory,sessionId,provider}){
   if(provider!=="gitplog"||sessionId!=="gitplog-candidate"||!socket||typeof socket!=="object"||
@@ -28,6 +29,15 @@ function createPublicPollRegistry({authorize=allowedOwnerChat,verifyFactory=exac
   const poll=validateAdvancedPoll(p,{now});
   const result=await verify(poll,{baileys:state.sdk,now});
   return check(ctx,state)&&result?.supported===true?{supported:true,unsupported:[]}:{supported:false};
+ }
+ async function capabilitiesFor(ctx,{now=Date.now}={}){
+  const state=bindings.get(ctx?.sock);
+  if(!check(ctx,state)||ctx.isGroup!==false||ctx.sender!==ctx.chat||ctx.isInternal||ctx.aiToolCall===true)throw Error("gitplog_capabilities_unavailable");
+  const scope={chat:ctx.chat,sender:ctx.sender,id:ctx.message.key.id,sessionId:ctx.sessionId};
+  const current=()=>check(ctx,state)&&ctx.isGroup===false&&!ctx.isInternal&&ctx.aiToolCall!==true&&ctx.chat===scope.chat&&ctx.sender===scope.sender&&ctx.message.key.id===scope.id&&ctx.sessionId===scope.sessionId;
+  const report=await capabilityProbe({baileys:state.sdk,now,verify,current});
+  if(!current())throw Error("gitplog_capabilities_unavailable");
+  return report;
  }
  async function prepare(ctx,p,{now=Date.now}={}){
   const state=bindings.get(ctx?.sock);
@@ -70,7 +80,7 @@ function createPublicPollRegistry({authorize=allowedOwnerChat,verifyFactory=exac
    return state.send.call(state.socket,scope.chat,content);
   };
  }
- return Object.freeze({bind,has,verifyFor,prepare,prepareImage});
+ return Object.freeze({bind,has,verifyFor,capabilitiesFor,prepare,prepareImage});
 }
 const registry=createPublicPollRegistry();
 module.exports={createPublicPollRegistry,registry};

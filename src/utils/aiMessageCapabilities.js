@@ -60,17 +60,22 @@ async function probeCapabilities({baileys,now=Date.now}={}){
     });
     return Object.freeze(result);
 }
-function createCapabilityReader({probe=probeCapabilities}={}){
+function createCapabilityReader({probe=probeCapabilities,getRegistry=()=>require("./gitplogPublicPoll").registry}={}){
     let active=false;
     return async ctx=>{
         if(!allowed(ctx)||ctx.sender!==ctx.chat)throw Error("forbidden");
         if(active)throw Error("busy");
         active=true;
-        try{return await probe();}finally{active=false;}
+        try{
+            const registry=getRegistry();
+            // A bound candidate must never silently fall back to official Baileys.
+            return registry.has(ctx.sock)?await registry.capabilitiesFor(ctx):await probe();
+        }finally{active=false;}
     };
 }
 function formatCapabilities(r){
     const items=[["basicPoll","Enquete simples"],["multiPoll","Seleção múltipla"],["pollExpiry","Expiração da enquete"],["pollVoterPrivacy","Privacidade dos votos"],["pollAddOption","Adicionar opções"],["nativeTable","Tabela nativa (codec)"],["quickReplySchema","Botão interativo (codec)"],["listSchema","Lista (codec)"]];
+    if(Object.hasOwn(r,"pollCombined"))items.push(["pollCombined","Configurações combinadas"]);
     return ["Capacidades locais de mensagens",...items.map(([k,label])=>label+": "+(r[k]==="encoded"?"codificação verificada":"não verificada")),"Nenhuma mensagem de teste enviada. Codificação local não comprova aceitação ou renderização pelo WhatsApp."].join("\n");
 }
 const readCapabilities=createCapabilityReader();
