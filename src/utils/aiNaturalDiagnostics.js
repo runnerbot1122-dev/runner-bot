@@ -1,6 +1,6 @@
 "use strict";
 const {allowed}=require("./aiDeveloperInspector");
-const {missionReceipts,statusRequest}=require("./aiMissionReceipts");
+const {missionReceipts,missionQuery}=require("./aiMissionReceipts");
 const {snapshot}=require("./aiHostingStatus");
 const {interpretResources}=require("./aiDiagnosticInterpretation");
 const {catalogFor,validateSelection,validateGoal}=require("./aiToolSelection");
@@ -26,8 +26,9 @@ function createNaturalDiagnostics({registry,readHosting=snapshot,readTool=create
     let active=0;
     const busy=new Set();
     return async function naturalDiagnostics(ctx){
-        if(statusRequest(ctx?.text)){
-            const text=receipts.report(ctx);
+        const view=missionQuery(ctx?.text);
+        if(view){
+            const text=receipts.report(ctx,view);
             return text===null?{text:"O histórico de diagnóstico fica disponível no privado do dono.",provider:"local",diagnostic:true}:{text,provider:"local",diagnostic:true};
         }
         const name=botName();

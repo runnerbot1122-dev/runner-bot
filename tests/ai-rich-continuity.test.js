@@ -53,3 +53,19 @@ test("successful planner response becomes reformattable; failed delivery does no
  await blocked(x);assert.match(x.sent[0][1].text,/Explicação de A/);
  await c.reformat(ctx());assert.equal(calls.length,1);
 });
+
+test("ordinal references return only the original option, without a model or menu transport",async()=>{
+ const {c,calls}=fixture(),x=ctx();save(c,x);
+ for(const [text,answer] of [["Me explica a segunda opção","B: Explicação de B"],["Qual era a opção 1?","A: Explicação de A"],["Mostra a última alternativa","C: Explicação de C"]]){
+  const q=ctx(text);assert.equal(await c.reformat(q),true);assert.equal(q.sent[0][1].text,answer);
+ }
+ const invalid=ctx("Explique a quinta opção");await c.reformat(invalid);assert.match(invalid.sent[0][1].text,/não existe/);
+ assert.equal(await c.reformat(ctx("execute a segunda opção")),false);
+ assert.equal(calls.length,0);
+});
+test("ordinal queries cannot recover another scope or expired plan",async()=>{
+ const {c,advance}=fixture();save(c,ctx());
+ const other=ctx("Explique a segunda opção",undefined,"444@s.whatsapp.net");
+ await c.reformat(other);assert.match(other.sent[0][1].text,/Não tenho opções recentes/);
+ advance(TTL);const stale=ctx("Explique a segunda opção");await c.reformat(stale);assert.match(stale.sent[0][1].text,/Não tenho opções recentes/);
+});

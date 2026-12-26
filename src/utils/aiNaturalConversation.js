@@ -89,6 +89,15 @@ async function answerWithPresence(ctx,provider){
         const directText=ctx.message?.message?.conversation||ctx.message?.message?.extendedTextMessage?.text;
         if(typeof directText==="string"&&directText.trim()===ctx.text.trim()&&await require("./aiRichMenu").richMenu.open(ctx))return;
         if(await require("./aiRichContinuity").richContinuity.reformat(ctx))return;
+        // Explicit, authenticated local mission questions must not reach an unrelated media or tool planner.
+        if(process.env.BOT_DEV_ORCHESTRATOR==="true"&&typeof directText==="string"&&directText.trim()===ctx.text.trim()&&!ctx.message?.message?.extendedTextMessage?.contextInfo?.quotedMessage){
+            const {missionReceipts,missionQuery}=require("./aiMissionReceipts");
+            const view=missionQuery(ctx.text);
+            if(view){
+                const summary=missionReceipts.report(ctx,view);
+                if(summary!==null){await ctx.sock.sendMessage(ctx.chat,{text:summary},{quoted:ctx.message});return;}
+            }
+        }
         // Contextual media follow-ups are data-only, never routed to developer tools.
         if(isFollowup(task,ctx.text)){
             const result=await answerFollowup(task,ctx.text);

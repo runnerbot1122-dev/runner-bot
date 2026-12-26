@@ -41,3 +41,23 @@ test("natural diagnostics records outcomes and status never reads tools again",a
  assert.match(status.text,/1\/2/);assert.match(status.text,/sem confirmação/);
  assert.doesNotMatch(status.text,/fixture private metric|fixture secret/);
 });
+
+test("contextual diagnostic questions distinguish findings from unconfirmed checks",()=>{
+ const {missionQuery}=require("../src/utils/aiMissionReceipts");
+ const r=createMissionReceipts(),c=ctx(),m=r.begin(c,[{label:"Sintaxe"},{label:"CI"},{label:"Recursos"}]);
+ r.mark(m,0,"finding");r.mark(m,1,"unconfirmed");r.mark(m,2,"checked");r.finish(m);
+ const f=missionQuery("O que falhou no diagnóstico?"),p=missionQuery("O que falta no diagnóstico?"),n=missionQuery("Qual o próximo passo da missão?");
+ assert.deepEqual([f,p,n],["findings","pending","next"]);
+ assert.match(r.report(c,f),/Sintaxe/);assert.doesNotMatch(r.report(c,f),/CI/);
+ assert.match(r.report(c,p),/CI/);assert.doesNotMatch(r.report(c,p),/Recursos|Sintaxe/);
+ assert.match(r.report(c,n),/Sintaxe/);assert.match(r.report(c,n),/CI/);
+ assert.match(r.report(c,n),/Nenhuma ferramenta foi executada/);
+ assert.equal(missionQuery("repita o diagnóstico"),null);
+ assert.equal(r.report({...c,isOwner:false},n),null);
+});
+test("contextual diagnostic queries never dispatch tools",async()=>{
+ const r=createMissionReceipts(),c=ctx(),m=r.begin(c,steps);r.mark(m,0,"checked");r.mark(m,1,"unconfirmed");r.finish(m);
+ const run=createNaturalDiagnostics({receipts:r,registry:{list:()=>{throw Error("unexpected tool registry");}},readHosting:()=>{throw Error("unexpected");},readTool:()=>{throw Error("unexpected");}});
+ const result=await run(ctx("O que falta no diagnóstico?"));
+ assert.equal(result.diagnostic,true);assert.match(result.text,/Sintaxe/);assert.doesNotMatch(result.text,/Status local/);
+});
