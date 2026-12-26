@@ -38,3 +38,32 @@ test("read-only preview never calls socket and is restricted to authorized direc
  assert.match(previewAdvancedPoll({...ctx,isInternal:true},s,{authorize:()=>true,now}),/dono autorizado/);
  assert.equal(sends,0);
 });
+
+const {previewLocalPoll}=require("../src/utils/gitplogPollCommand");
+const {resolvePollAsset,listPollAssets}=require("../src/utils/gitplogPollAssets");
+const localCtx={chat:"123@s.whatsapp.net",message:{key:{remoteJid:"123@s.whatsapp.net",fromMe:false}}};
+test("local catalog resolves only explicitly listed repository images",async()=>{
+ assert.ok(listPollAssets().includes("menu-principal"));
+ const b=await resolvePollAsset("menu-principal");
+ assert.ok(b.length>16&&b.length<=2*1024*1024);
+ await assert.rejects(resolvePollAsset("../principal.jpg"),/poll_asset_unavailable/);
+ await assert.rejects(resolvePollAsset("https://example.invalid/a.jpg"),/poll_asset_unavailable/);
+});
+test("catalog and prepared preview validate real local assets without sending",async()=>{
+ const o={authorize:()=>true,now};
+ assert.match(await previewLocalPoll(localCtx,"avancada imagens",o),/asset:menu-principal/);
+ const s=await previewLocalPoll(localCtx,"avancada Q | A :: asset:menu-principal | B :: asset:menu-rank --end 1h",o);
+ assert.match(s,/2 imagem\(ns\) local\(is\) verificadas/);
+ assert.match(s,/Nenhuma enquete enviada/);
+});
+test("unknown image IDs and unauthorized contexts never invoke resolver",async()=>{
+ let calls=0;const resolveAsset=async()=>{calls++;throw Error("unexpected");};
+ assert.match(await previewLocalPoll(localCtx,"avancada Q | A :: asset:unknown | B",{authorize:()=>true,now,resolveAsset}),/indisponível/);
+ assert.match(await previewLocalPoll(localCtx,"avancada Q | A :: asset:menu-principal | B",{authorize:()=>false,now,resolveAsset}),/dono autorizado/);
+ assert.equal(calls,0);
+});
+test("rejects conflicting multi and selection declarations",()=>{
+ for(const s of ["avancada multi Q | A | B --select 1","avancada Q | A | B --multi --select 1"]){
+  assert.throws(()=>parseAdvancedPollCommand(s,{now}),/duplicate_poll_flag/);
+ }
+});

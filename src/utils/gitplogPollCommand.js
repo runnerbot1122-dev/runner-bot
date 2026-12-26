@@ -3,6 +3,8 @@
 // Parsing and preview perform no network, asset resolution, or socket send.
 const {validateAdvancedPoll}=require("./aiAdvancedPolls");
 const {allowedOwnerChat}=require("./aiOwnerChatAccess");
+const {prepareImagePoll}=require("./gitplogPollImages");
+const {resolvePollAsset,listPollAssets}=require("./gitplogPollAssets");
 const MODE=/^(?:avancada|avançada|advanced)(?=\s|$)/i;
 function isAdvancedPollCommand(text){return typeof text==="string"&&MODE.test(text.trim());}
 function expiration(value,now){
@@ -11,7 +13,7 @@ function expiration(value,now){
  if(!m&&!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value))throw Error("invalid_poll_expiry");
  if(!Number.isFinite(time))throw Error("invalid_poll_expiry");
  const iso=new Date(time).toISOString();
- if(!m&&iso!==value.replace(/(\d{2})Z$/,"$1.000Z").replace(/(\.\d{3})\.000Z$/,"$1Z"))throw Error("invalid_poll_expiry");
+ if(!m&&iso!==(value.includes(".")?value:value.slice(0,-1)+".000Z"))throw Error("invalid_poll_expiry");
  return iso;
 }
 function parseAdvancedPollCommand(text,{now=Date.now}={}){
@@ -43,6 +45,7 @@ function parseAdvancedPollCommand(text,{now=Date.now}={}){
    default:throw Error("invalid_poll_flag");
   }
  }
+ if(multi&&Object.hasOwn(flags,"selectableCount"))throw Error("duplicate_poll_flag");
  const name=fields.shift().trim();
  if(fields.some(x=>!x.trim())||/\s--|::/.test(name)||fields.some(x=>/\s--/.test(x)))throw Error("invalid_poll");
  const values=fields.map(raw=>{
@@ -68,4 +71,20 @@ function previewAdvancedPoll(ctx,text,{authorize=allowedOwnerChat,now=Date.now}=
  try{return formatPreview(parseAdvancedPollCommand(text,{now}));}
  catch{return "❌ Enquete avançada inválida. Use 2–8 opções, --select 0–8, --end 1h (até 7 dias), --hide-voter ou --show-voter, --can-add-option ou --no-add-option. Imagens: Nome :: asset:identificador. Não repita configurações.";}
 }
-module.exports={isAdvancedPollCommand,parseAdvancedPollCommand,formatPreview,previewAdvancedPoll};
+async function previewLocalPoll(ctx,text,{authorize=allowedOwnerChat,now=Date.now,resolveAsset=resolvePollAsset}={}){
+ if(!authorize(ctx)||ctx.isInternal||ctx.aiToolCall===true||ctx.message?.key?.fromMe!==false||ctx.message.key.remoteJid!==ctx.chat)return "❌ Prévia avançada disponível apenas para o dono autorizado.";
+ if(/^\s*(?:avancada|avançada|advanced)\s+(?:imagens|images)\s*$/i.test(text))return "📷 Imagens locais disponíveis:\n"+listPollAssets().map(id=>"• asset:"+id).join("\n")+"\nUse Nome :: asset:identificador. Somente prévia, sem envio.";
+ let parsed;
+ try{parsed=parseAdvancedPollCommand(text,{now});}catch{return previewAdvancedPoll(ctx,text,{authorize,now});}
+ if(!parsed.values.some(v=>typeof v==="object"))return formatPreview(parsed);
+ try{
+  const prepared=await prepareImagePoll(parsed,{now,resolveAsset:async id=>{
+   if(!listPollAssets().includes(id))throw Error("poll_asset_unavailable");
+   return resolveAsset(id);
+  }});
+  if(!authorize(ctx)||ctx.isInternal||ctx.aiToolCall===true||ctx.message?.key?.fromMe!==false||ctx.message.key.remoteJid!==ctx.chat)return "❌ Prévia indisponível.";
+  const count=prepared.poll.values.filter(v=>typeof v==="object").length;
+  return formatPreview(parsed).replace("imagens não resolvidas",count+" imagem(ns) local(is) verificadas por assinatura e tamanho");
+ }catch{return "❌ Imagem local indisponível ou inválida. Consulte enquete avancada imagens. Nenhuma enquete enviada.";}
+}
+module.exports={isAdvancedPollCommand,parseAdvancedPollCommand,formatPreview,previewAdvancedPoll,previewLocalPoll};
