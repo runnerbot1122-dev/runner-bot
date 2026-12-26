@@ -38,3 +38,28 @@ test("syntax findings and complete missions are not eligible for recovery",async
  const f=fixture();f.fix();await f.run(ctx("mostre o status da hospedagem e o CI do github"));
  assert.match((await f.run(ctx(request))).text,/Todas as consultas/);assert.equal(f.calls.length,2);
 });
+
+test("hosting recovery updates the original receipt index, not the retry index",async()=>{
+ const receipts=createMissionReceipts(),calls=[];
+ let fail=true;
+ const run=createNaturalDiagnostics({receipts,registry:{list:()=>[{name:"query_hosting"}]},readHosting:async(_c,view)=>{
+  calls.push(view);
+  if(view==="version"&&fail)throw Error("fixture");
+  return {view,lines:["fixture"]};
+ }});
+ const c=ctx("quero saber memória e versão do bot");
+ await run(c);
+ assert.deepEqual(calls,["resources","version"]);
+ assert.deepEqual(receipts.snapshot(c).steps.map(s=>s.status),["checked","unconfirmed"]);
+ fail=false;
+ await run(ctx(request));
+ assert.deepEqual(calls,["resources","version","version"]);
+ assert.deepEqual(receipts.snapshot(c).steps.map(s=>s.status),["checked","checked"]);
+});
+test("unsuccessful recovery records unconfirmed at the original index",async()=>{
+ const f=fixture(),c=ctx("mostre o status da hospedagem e o CI do github");
+ await f.run(c);await f.run(ctx(request));
+ assert.deepEqual(f.calls,["status","ci","ci"]);
+ assert.deepEqual(f.receipts.snapshot(c).steps.map(s=>s.status),["checked","unconfirmed"]);
+ assert.match(f.receipts.report(c,"pending"),/sem confirmação/);
+});

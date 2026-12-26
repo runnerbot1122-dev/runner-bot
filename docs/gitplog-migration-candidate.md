@@ -74,3 +74,11 @@ Additional review item: public OSV advisory MAL-2026-16199 concerns the distinct
 ## Updated regression and targeted connection review
 
 Runs 51883798357, 51883798396, and 51883798364 passed the adapter, mission receipt and isolated smoke-package workflows respectively. The candidate regression is re-triggered against the current branch using pinned registry metadata and integrity for Gitplog 1.1.1 instead of floating latest. No old test or identity guard is relaxed. The new connection review inventories non-WhatsApp literal hosts, authentication reference locations and socket/network call indicators in the exact verified archive, without executing the package. These are review leads, not proof of safe behavior. The known dependency and live authentication gates remain open; production and the Railway health-only deployment are unchanged.
+
+## Current migration results
+
+Run 51884136176 (747 tests per SDK) returned baseline 722 pass/3 fail/22 skip, candidate 672 pass/53 fail/22 skip. The count of candidate-only failures remains 50. Artifact 17887530430 was inspected: the eight failures not flagged by explicit version guards are seven advanced poll cases (unclassified) and one old table matrix assertion. The public capability probe still verifies basic/multiple polls, quick reply/list schemas and table encoding, but not expiry, voter privacy or adding options, including explicit false values. No live delivery evidence.
+
+Run 51884136335 verified the archive and reported 17 non-WhatsApp literal locations, seven socket/auth-adjacent lexical network indicators, and 28 files referencing auth. Artifact 17887137313 was reviewed. The pair.crysnovax.link literal is in messages-send.js; this scan alone establishes neither transmission nor credential safety. No malicious behavior is inferred solely from the reference. Live review remains open, no production or Railway changes authorized.
+
+Fixed a separate application-level recovery receipt bug: hosting success and failure paths now use the original mission index, as the non-hosting success path already did. Added tests for successful hosting retries and failed partial retries. This is an application correction, not a fix for the SDK's unresolved advanced poll fields.

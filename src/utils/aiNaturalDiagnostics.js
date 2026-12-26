@@ -94,9 +94,9 @@ function createNaturalDiagnostics({registry,readHosting=snapshot,readTool=create
                     if(recovered)lines.push("consulta recuperada após falha temporária.");
                     if(view==="resources")lines.push(...interpretResources(result.evidence));
                     completed++;
-                    receipts.mark(mission,index,"checked");
+                    receipts.mark(mission,indices[index],"checked");
                 }catch{
-                    receipts.mark(mission,index,"unconfirmed");
+                    receipts.mark(mission,indices[index],"unconfirmed");
                     lines.push("",s.label+": não consegui confirmar esta consulta.");
                     // Hosting views are independent; missing evidence is not a reason to skip other requested reads.
                     continue;
