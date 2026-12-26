@@ -2,9 +2,10 @@
 // Public SDK path only. No legacy codec patch or alternate transport.
 // The application bridge remains responsible for approval and timeout handling.
 const {allowedOwnerChat}=require("./aiOwnerChatAccess");
-const {validateAdvancedPoll,verifyAdvancedPoll,sendContent}=require("./aiAdvancedPolls");
+const {validateAdvancedPoll,sendContent}=require("./aiAdvancedPolls");
+const {verifyGitplogPoll}=require("./gitplogPollVerifier");
 const {exactGitplogFactory}=require("./gitplogTablePilot");
-function createPublicPollRegistry({authorize=allowedOwnerChat,verifyFactory=exactGitplogFactory,verify=verifyAdvancedPoll}={}){
+function createPublicPollRegistry({authorize=allowedOwnerChat,verifyFactory=exactGitplogFactory,verify=verifyGitplogPoll}={}){
  const bindings=new WeakMap();
  function bind({socket,sdk,factory,sessionId,provider}){
   if(provider!=="gitplog"||sessionId!=="gitplog-candidate"||!socket||typeof socket!=="object"||

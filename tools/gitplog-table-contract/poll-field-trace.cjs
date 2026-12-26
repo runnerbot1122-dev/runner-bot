@@ -4,6 +4,7 @@
 const assert=require("node:assert/strict");
 const sdk=require("gitplog");
 const codec=sdk.proto.Message;
+const {verifyGitplogPoll}=require("./src/utils/gitplogPollVerifier");
 const base={name:"Synthetic poll",values:["Alpha","Beta"],selectableCount:1};
 const future=new Date(Date.now()+3600000);
 const cases=[
@@ -17,7 +18,7 @@ function describe(value){
   if(depth>8||!v||typeof v!=="object"||ArrayBuffer.isView(v))return;
   for(const key of Object.keys(v).slice(0,100)){
    const x=v[key],at=p+"."+key;
-   if(/end|expir|voter|privacy|addoption|option.*count|selectable/i.test(key)){
+   if((p.match(/^message\.pollCreationMessage(?:V\d+)?$/)&&typeof x!=="string"&&!ArrayBuffer.isView(x))||/end|expir|voter|privacy|addoption|option.*count|selectable/i.test(key)){
     const n=typeof x==="boolean"||typeof x==="number"||typeof x==="string"?x:typeof x?.toNumber==="function"?x.toNumber():null;
     out.push({path:at,type:typeof x,value:typeof n==="string"?n.slice(0,100):n});
    }
@@ -38,6 +39,13 @@ async function run(){
    assert.deepEqual(decoded[root].options.map(x=>x.optionName),base.values);
    console.log("GITPLOG_POLL_FIELD_TRACE",JSON.stringify({name,raw:describe(raw),decoded:describe(decoded)}));
   }catch(e){console.log("GITPLOG_POLL_FIELD_TRACE_ERROR",JSON.stringify({name,error:e?.name||"Error",message:String(e?.message||"").slice(0,160)}));if(name==="basic")throw e;}
+ }
+ const now=Date.now;
+ const expiry=future.toISOString();
+ for(const [name,extra,want] of [["expiry",{endDate:expiry},true],["add_true",{canAddOption:true},true],["add_false",{canAddOption:false},true],["combined",{endDate:expiry,canAddOption:false},true],["privacy_true",{hideVoter:true},false],["privacy_false",{hideVoter:false},false]]){
+  const result=await verifyGitplogPoll({...base,...extra},{baileys:sdk,now});
+  assert.equal(result.supported,want,name);
+  console.log("GITPLOG_POLL_VERIFIER_RESULT",JSON.stringify({name,...result}));
  }
  console.log("GITPLOG_POLL_FIELD_TRACE_COMPLETE");
 }

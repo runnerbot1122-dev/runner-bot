@@ -2,7 +2,7 @@ name: Gitplog table adapter
 on:
   push:
     branches: [migration/gitplog]
-    paths: ['packages/runner-baileys/**', 'src/utils/gitplogTablePilot.js', 'src/utils/gitplogRuntime.js', 'src/utils/gitplogPublicPoll.js', 'src/utils/aiConsoleRouter.js', 'tests/gitplog-public-poll.test.js', 'tests/gitplog-runtime.test.js', 'src/core/connection.js', 'src/commands/owner/richteste.js', 'tests/gitplog-table-pilot.test.js', '.github/workflows/gitplog-table-adapter.yml']
+    paths: ['packages/runner-baileys/**', 'src/utils/gitplogTablePilot.js', 'src/utils/gitplogRuntime.js', 'src/utils/gitplogPublicPoll.js','src/utils/gitplogPollVerifier.js','tests/gitplog-poll-verifier.test.js', 'src/utils/aiConsoleRouter.js', 'tests/gitplog-public-poll.test.js', 'tests/gitplog-runtime.test.js', 'src/core/connection.js', 'src/commands/owner/richteste.js', 'tests/gitplog-table-pilot.test.js', '.github/workflows/gitplog-table-adapter.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,4 +18,4 @@ jobs:
         with:
           node-version: '24'
       - run: node --check packages/runner-baileys/gitplog-table.js && node --check src/utils/gitplogTablePilot.js && node --check src/utils/gitplogRuntime.js && node --check src/utils/gitplogPublicPoll.js && node --check src/utils/aiConsoleRouter.js && node --check src/core/connection.js && node --check src/commands/owner/richteste.js
-      - run: node --test --test-reporter=tap packages/runner-baileys/test/*.test.js tests/gitplog-table-pilot.test.js tests/gitplog-runtime.test.js tests/gitplog-public-poll.test.js
+      - run: node --test --test-reporter=tap packages/runner-baileys/test/*.test.js tests/gitplog-table-pilot.test.js tests/gitplog-runtime.test.js tests/gitplog-public-poll.test.js tests/gitplog-poll-verifier.test.js

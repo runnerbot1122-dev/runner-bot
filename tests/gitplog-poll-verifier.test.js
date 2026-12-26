@@ -1,0 +1,26 @@
+"use strict";
+const test=require("node:test"),assert=require("node:assert/strict");
+const {verifyGitplogPoll}=require("../src/utils/gitplogPollVerifier");
+const now=()=>Date.parse("2026-01-01T00:00:00Z");
+const base={name:"Teste",values:["A","B"],selectableCount:1};
+const endDate="2026-01-01T01:00:00.000Z";
+function sdk(change=()=>{}){
+ return {generateWAMessageContent:async({poll})=>{
+  const wire={name:poll.name,options:poll.values.map(optionName=>({optionName})),selectableOptionsCount:poll.selectableCount};
+  if(poll.endDate)wire.endTime=poll.endDate.getTime();
+  if(Object.hasOwn(poll,"canAddOption"))wire.allowAddOption=poll.canAddOption;
+  change(wire);return {pollCreationMessageV3:wire};
+ },proto:{Message:{fromObject:x=>x,encode:x=>({finish:()=>Buffer.from(JSON.stringify(x))}),decode:x=>JSON.parse(Buffer.from(x).toString())}}};
+}
+test("Gitplog-specific names and both explicit add-option values",async()=>{
+ for(const canAddOption of [true,false]){
+  assert.deepEqual(await verifyGitplogPoll({...base,endDate,canAddOption},{baileys:sdk(),now}),{supported:true,unsupported:[]});
+ }
+});
+test("missing or altered values never pass including explicit false",async()=>{
+ const result=await verifyGitplogPoll({...base,endDate,canAddOption:false},{baileys:sdk(w=>{w.endTime++;delete w.allowAddOption;}),now});
+ assert.deepEqual(result.unsupported,["expiração","adição de opções"]);assert.equal(result.supported,false);
+});
+test("unconfirmed privacy must remain blocked for both values",async()=>{
+ for(const hideVoter of [true,false])assert.deepEqual(await verifyGitplogPoll({...base,hideVoter},{baileys:sdk(),now}),{supported:false,unsupported:["privacidade dos votos"]});
+});
