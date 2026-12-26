@@ -1,0 +1,53 @@
+name: Alternative rich message builder offline
+on:
+  push:
+    branches: [migration/gitplog]
+    paths: ['tools/table-sdk-comparison/cielstave-builder.mjs','.github/workflows/cielstave-rich-builder.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  builder:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve isolated candidate with lifecycle scripts disabled
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/cielstave-builder"
+          mkdir -p "$work"
+          cp tools/table-sdk-comparison/cielstave-builder.mjs "$work/"
+          printf '%s\n' '{"name":"runner-rich-builder-probe","version":"0.0.0","private":true,"dependencies":{"@cielstave/baileys":"1.0.0"}}' > "$work/package.json"
+          docker pull node:24-bookworm-slim
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --pids-limit 128 --memory 2g -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache -v "$work:/audit" -w /audit node:24-bookworm-slim sh -eu -c '
+            npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+            node -e "const p=require(\"./package-lock.json\").packages[\"node_modules/@cielstave/baileys\"];if(p.version!==\"1.0.0\"||p.integrity!==\"sha512-nCIMz34bE1gFQ/UACspPU4Oob9wbWkjxJOnRNneIXm2MBmqTISnIxseucgxnq/AQeA+K+oz1I9FsgCuWzmhl3Q==\")throw Error(\"candidate_integrity_mismatch\");console.log(\"RICH_PACKAGE_LOCK_VERIFIED\");"
+            npm ci --ignore-scripts --no-audit --no-fund
+            rc=0
+            npm audit --ignore-scripts --json > audit.json || rc=$?
+            printf "%s\n" "$rc" > audit-exit.txt
+          '
+          python3 - "$work" <<'PY'
+          import json,pathlib,sys
+          a=json.loads((pathlib.Path(sys.argv[1])/"audit.json").read_text())
+          assert "metadata" in a and not a.get("error")
+          print("RICH_CANDIDATE_AUDIT",json.dumps(a["metadata"]["vulnerabilities"]))
+          PY
+      - name: Test only the public builder and parser without networking
+        shell: bash
+        run: |
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --pids-limit 128 --memory 1g --tmpfs /tmp:rw,noexec,nosuid,size=64m -e HOME=/tmp -v "$RUNNER_TEMP/cielstave-builder:/audit:ro" -w /audit node:24-bookworm-slim node cielstave-builder.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cielstave-rich-builder-evidence
+          path: |
+            ${{ runner.temp }}/cielstave-builder/package-lock.json
+            ${{ runner.temp }}/cielstave-builder/audit.json
+            ${{ runner.temp }}/cielstave-builder/audit-exit.txt
+          if-no-files-found: warn
+          retention-days: 7
