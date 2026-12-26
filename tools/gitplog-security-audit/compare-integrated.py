@@ -22,6 +22,14 @@ def read(mode):
             if isinstance(via, dict):
                 key = str(via.get("source") or via.get("url"))
                 direct[key] = {"package": name, "severity": via.get("severity"), "title": via.get("title"), "range": via.get("range"), "url": via.get("url")}
+    # Match advisory package names to audit-reported installed paths and exact
+    # versions. Missing lock entries stay explicit; do not infer a fix.
+    for advisory in direct.values():
+        affected = entries.get(advisory["package"], {})
+        advisory["installed_nodes"] = [
+            {"path": node, "version": lock.get(node, {}).get("version")}
+            for node in sorted(set(affected.get("nodes", [])))
+        ]
     return lock, {"severity_counts": audit["metadata"]["vulnerabilities"], "affected_packages": {name: {"severity": entry["severity"], "nodes": entry.get("nodes", [])} for name, entry in entries.items()}, "direct_advisories": direct}
 
 base_lock, baseline = read("base")
@@ -47,6 +55,13 @@ print("BASELINE_SECURITY", json.dumps(baseline["severity_counts"]))
 print("CANDIDATE_SECURITY", json.dumps(candidate["severity_counts"]))
 print("NEW_ADVISORIES", json.dumps(report["new_advisories"]))
 print("NEW_AFFECTED_PACKAGES", json.dumps(report["new_affected_packages"]))
+print("BASELINE_DIRECT_ADVISORY_COUNT", len(before))
+for key in sorted(before):
+    advisory = before[key]
+    if advisory["severity"] in ("high", "critical"):
+        print("BASELINE_DIRECT_HIGH", json.dumps({"id": key, **advisory}))
+for key in sorted(set(after) - set(before)):
+    print("CANDIDATE_ADDED_DIRECT", json.dumps({"id": key, **after[key]}))
 # Audit counts are package entries, not independent vulnerabilities. A zero
 # count is not evidence of credential safety or client compatibility.
 if candidate["severity_counts"].get("high", 0) or candidate["severity_counts"].get("critical", 0):
