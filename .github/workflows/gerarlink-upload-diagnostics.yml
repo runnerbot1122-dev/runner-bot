@@ -26,7 +26,7 @@ jobs:
           node --check src/commands/member/gerarlink.js
           node --check src/utils/publicMediaLink.js
       - name: Validate isolated private storage adapter
-        run: node --test tests/signed-media-storage.test.js
+        run: node --test tests/signed-media-storage.test.js tests/signed-media-runtime.test.js
       - name: Run mocked command and bounded media tests without network
         run: |
           set -euo pipefail
