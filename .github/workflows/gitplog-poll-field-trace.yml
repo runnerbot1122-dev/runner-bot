@@ -1,0 +1,29 @@
+name: Gitplog extended poll field trace
+on:
+  push:
+    branches: [migration/gitplog]
+    paths: ['tools/gitplog-table-contract/poll-field-trace.cjs','.github/workflows/gitplog-poll-field-trace.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  trace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare pinned isolated SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/gitplog-poll-trace"
+          mkdir -p "$work"
+          cp tools/gitplog-table-smoke/package.json tools/gitplog-security-audit/package-lock.json tools/gitplog-table-contract/poll-field-trace.cjs "$work/"
+          node -e 'const p=require(process.argv[1]).packages["node_modules/gitplog"];if(p.version!=="1.1.1"||p.integrity!=="sha512-LgJcyWAKMWGxaxGt7D6pouAbawNWp4N9aYuHrgCQ7ys8vPtbjiKz+/F8cb92UjLVu0PToRTJzv+v4SZa6V3W6Q==")throw Error("LOCK_MISMATCH")' "$work/package-lock.json"
+          docker pull node:24-bookworm-slim
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --pids-limit 128 --memory 2g -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache -v "$work:/audit" -w /audit node:24-bookworm-slim npm ci --ignore-scripts --no-audit --no-fund
+      - name: Inspect synthetic generator fields before and after serialization
+        run: |
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --pids-limit 128 --memory 1g --tmpfs /tmp:rw,noexec,nosuid,size=64m -e HOME=/tmp -v "$RUNNER_TEMP/gitplog-poll-trace:/audit:ro" -w /audit node:24-bookworm-slim node poll-field-trace.cjs
