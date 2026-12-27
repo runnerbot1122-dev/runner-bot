@@ -4,7 +4,9 @@ const {normalizeJid}=require("./aiChatbot");
 const {allowedOwnerChat}=require("./aiOwnerChatAccess");
 const {explicitMediaPrompt}=require("./aiMultimodalIntent");
 const {approvedMediaLocation}=require("./aiVision");
-const MAX_PDF=1024*1024;
+// Bound the full inline PDF, including Base64 expansion at the provider.
+const MAX_PDF=8*1024*1024,MAX_PDF_BODY=12*1024*1024;
+const LARGE_PDF=2*1024*1024;
 const PROMPT=/(?<![\p{L}\p{N}_])(?:analis[ea]r?|an[aá]lise|resum[aei]r?|descrev[ea]r?|explique|interprete|leia|extraia|transcreva|traduza|o que (?:tem|h[aá]|diz)|quais? (?:s[aã]o|[eé])|qual (?:o|a))(?![\p{L}\p{N}_])/iu;
 const blocked=m=>!m||m.ephemeralMessage||m.viewOnceMessage||m.viewOnceMessageV2||m.viewOnceMessageV2Extension;
 function fail(code){const e=Error(code);e.code=code;return e;}
@@ -42,7 +44,7 @@ function validatePdf(bytes){
     if(!/%%EOF[\x00\t\n\f\r ]*$/.test(bytes.subarray(-1024).toString("latin1")))throw fail("document_format");
     return bytes;
 }
-async function collectDocument(node,{download,timeoutMs=15000}={}){
+async function collectDocument(node,{download,timeoutMs=30000}={}){
     if(node?.mimetype!=="application/pdf")throw fail("document_format");
     const declared=node.fileLength==null?null:Number(node.fileLength);
     if(declared!==null&&(!Number.isSafeInteger(declared)||declared<1||declared>MAX_PDF))throw fail("document_limit");
@@ -66,17 +68,27 @@ async function collectDocument(node,{download,timeoutMs=15000}={}){
     finally{clearTimeout(timer);abort.abort();stream?.destroy?.();}
 }
 function createDocument({download,ask=(prompt,bytes,options)=>require("./aiProviders").askGeminiDocument(prompt,bytes,options)}={}){
-    let active=0;
+    let active=0,largeActive=false;
     return async (ctx,{history=""}={})=>{
         const node=selectDocument(ctx);
         if(!node)return null;
-        if(active>=2)throw fail("document_busy");
-        active++;
+        // Unknown size reserves the large slot before download. Do not run two
+        // large uploads simultaneously, even if fileLength is missing or false.
+        const size=node.fileLength==null?null:Number(node.fileLength);
+        const large=size===null||!Number.isSafeInteger(size)||size>LARGE_PDF;
+        if(active>=2||largeActive||(large&&active>0))throw fail("document_busy");
+        active++;if(large)largeActive=true;
+        let upgraded=false;
         try{
-            const result=await ask(ctx.text.trim(),await collectDocument(node,{download}),{history});
+            const bytes=await collectDocument(node,{download});
+            if(bytes.length>LARGE_PDF&&!large){
+                if(active!==1||largeActive)throw fail("document_busy");
+                largeActive=true;upgraded=true;
+            }
+            const result=await ask(ctx.text.trim(),bytes,{history});
             if(typeof result?.text!=="string"||!result.text.trim())throw fail("document_empty");
             return {text:result.text.trim().slice(0,4000),provider:"gemini"};
-        }finally{active--;}
+        }finally{active--;if(large||upgraded)largeActive=false;}
     };
 }
-module.exports={documentCaption,selectDocument,validatePdf,collectDocument,createDocument,analyzeDocument:createDocument(),MAX_PDF};
+module.exports={documentCaption,selectDocument,validatePdf,collectDocument,createDocument,analyzeDocument:createDocument(),MAX_PDF,MAX_PDF_BODY,LARGE_PDF};
