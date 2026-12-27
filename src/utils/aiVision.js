@@ -97,7 +97,7 @@ async function stage(phase,run){
         throw safe;
     }
 }
-function createVision({download,prepare=prepareImage,ask=(prompt,image,options)=>require("./aiProviders").askGeminiImage(prompt,image,options)}={}){
+function createVision({download,prepare=prepareImage,ask=(prompt,image,options)=>require("./aiProviders").askGeminiImage(prompt,image,options),ocrEnabled=()=>process.env.BOT_AI_LOCAL_OCR==="true",scanText=image=>require("./aiLocalOcr").scanText(image)}={}){
     let active=0;
     return async (ctx,{history=""}={})=>{
         const node=selectImage(ctx);
@@ -111,8 +111,13 @@ function createVision({download,prepare=prepareImage,ask=(prompt,image,options)=
                 if(!Buffer.isBuffer(output)||!output.length||output.length>MAX_OUTPUT)throw visionError("vision_limit");
                 return output;
             });
+            // OCR is supplemental. Its failure must not block ordinary vision.
+            let ocrHint="";
+            if(needsImageDetail(ctx.text)&&ocrEnabled(ctx)){
+                try{ocrHint=require("./aiLocalOcr").sanitizeOcr(await scanText(image));}catch{}
+            }
             const result=await stage("provider",async()=>{
-                const output=await ask(ctx.text.trim(),image,{history});
+                const output=await ask(ctx.text.trim(),image,{history,...(ocrHint?{ocrHint}:{})});
                 if(typeof output?.text!=="string"||!output.text.trim())throw visionError("vision_empty");
                 return output;
             });
