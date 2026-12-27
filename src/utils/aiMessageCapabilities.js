@@ -60,7 +60,7 @@ async function probeCapabilities({baileys,now=Date.now}={}){
     });
     return Object.freeze(result);
 }
-function createCapabilityReader({probe=probeCapabilities,getRegistry=()=>require("./gitplogPublicPoll").registry}={}){
+function createCapabilityReader({probe=probeCapabilities,getRegistry=()=>require("./gitplogPublicPoll").registry,env=process.env}={}){
     let active=false;
     return async ctx=>{
         if(!allowed(ctx)||ctx.sender!==ctx.chat)throw Error("forbidden");
@@ -69,7 +69,9 @@ function createCapabilityReader({probe=probeCapabilities,getRegistry=()=>require
         try{
             const registry=getRegistry();
             // A bound candidate must never silently fall back to official Baileys.
-            return registry.has(ctx.sock)?await registry.capabilitiesFor(ctx):await probe();
+            const provider=require("./gitplogPollRouting").providerFor(ctx,{registry,env});
+            if(provider==="unbound")throw Error("gitplog_capabilities_unavailable");
+            return provider==="gitplog"?await registry.capabilitiesFor(ctx):await probe();
         }finally{active=false;}
     };
 }
