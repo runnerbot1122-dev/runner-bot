@@ -3,13 +3,14 @@
 // collection, command execution or persistence of images/analysis.
 const {normalizeJid}=require("./aiChatbot");
 const {allowedOwnerChat}=require("./aiOwnerChatAccess");
+const {explicitMediaPrompt}=require("./aiMultimodalIntent");
 const MAX_INPUT=4*1024*1024,MAX_OUTPUT=1024*1024;
 const TYPES=new Set(["image/jpeg","image/png","image/webp"]);
 const PROMPT=/(?<![\p{L}\p{N}_])(?:analis[ea]r?|an[aá]lise|descrev[ea]r?|descri[cç][aã]o|interpret[ea]r?|explic[ae]r?|leia|transcrev[ea]r?|identifi(?:que|car)|o que (?:tem|h[aá]|est[aá])|qual (?:o|a) (?:texto|cor|objeto|conte[uú]do)|que imagem|que foto)(?![\p{L}\p{N}_])/iu;
 function selectImage(ctx){
     if(!allowedOwnerChat(ctx)||ctx.naturalOwnerVerified!==true||ctx.isCommand||ctx.isInternal||ctx.isGroup!==ctx.chat.endsWith("@g.us"))return null;
     if(ctx.isGroup?ctx.message.key.participant!==ctx.sender:ctx.sender!==ctx.chat)return null;
-    if(typeof ctx.text!=="string"||!PROMPT.test(ctx.text)||ctx.text.length>1200)return null;
+    if(!explicitMediaPrompt(ctx.text,PROMPT))return null;
     const content=ctx.message.message;
     if(!content||content.ephemeralMessage||content.viewOnceMessage||content.viewOnceMessageV2||content.viewOnceMessageV2Extension)return null;
     const direct=content.imageMessage;
@@ -85,9 +86,9 @@ async function stage(phase,run){
         throw safe;
     }
 }
-function createVision({download,prepare=prepareImage,ask=(prompt,image)=>require("./aiProviders").askGeminiImage(prompt,image)}={}){
+function createVision({download,prepare=prepareImage,ask=(prompt,image,options)=>require("./aiProviders").askGeminiImage(prompt,image,options)}={}){
     let active=0;
-    return async ctx=>{
+    return async (ctx,{history=""}={})=>{
         const node=selectImage(ctx);
         if(!node)return null;
         if(active>=2)throw visionError("vision_busy");
@@ -100,7 +101,7 @@ function createVision({download,prepare=prepareImage,ask=(prompt,image)=>require
                 return output;
             });
             const result=await stage("provider",async()=>{
-                const output=await ask(ctx.text.trim(),image);
+                const output=await ask(ctx.text.trim(),image,{history});
                 if(typeof output?.text!=="string"||!output.text.trim())throw visionError("vision_empty");
                 return output;
             });

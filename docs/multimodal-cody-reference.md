@@ -1,0 +1,3 @@
+# Multimodal improvements — CODY reference
+
+Reference: crysnovax/CODY commit 8fa81b04f4c64a139575e0748f2e7c9c28af33cc, src/Commands/Core/plogme.js and tests/plogme-media-addressing.test.js. CODY is licensed CC BY-ND 4.0; this is independent Runner code, not copied or modified CODY source. Inspired by addressed-media routing and contextual analysis. No recovery of private, ephemeral or view-once media, no new external provider or unbounded downloads. Existing verified-owner, mode, CDN, size and tool-isolation gates remain. OCR and larger-media processing are not part of this change. CI required.
