@@ -124,8 +124,45 @@ def run(origin, key, uid, email, password, call=request, report=print):
     return success
 
 
+def write_altare_config(origin, key, uid, email, password):
+    import os
+    validate_config(origin, key, uid, email, password)
+    def quote(value):
+        if any(ord(c) < 32 or ord(c) == 127 for c in value):
+            raise ValueError('CONFIG_CONTROL_CHARACTER')
+        for delimiter in ("'", '"', chr(96)):
+            if delimiter not in value:
+                return delimiter + value + delimiter
+        raise ValueError('CONFIG_UNSUPPORTED_QUOTING')
+    values = {
+        'RUNNER_MEDIA_STORAGE_URL': origin,
+        'RUNNER_MEDIA_STORAGE_KEY': key,
+        'RUNNER_MEDIA_STORAGE_USER_ID': uid,
+        'RUNNER_MEDIA_STORAGE_EMAIL': email,
+        'RUNNER_MEDIA_STORAGE_PASSWORD': password,
+    }
+    content = ''.join(k + '=' + quote(v) + '\n' for k,v in values.items())
+    filename = '.altare-storage.env'
+    # Never replace an existing file or follow a symlink.
+    fd = os.open(filename, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as output:
+            output.write(content)
+    except Exception:
+        try:
+            os.unlink(filename)
+        except OSError:
+            pass
+        raise
+    print('ALTARE_PRIVATE_CONFIG_CREATED')
+
+
 def main():
-    if len(sys.argv) != 4:
+    args = sys.argv[1:]
+    prepare = len(args) == 4 and args[0] == '--prepare-altare'
+    if prepare:
+        args = args[1:]
+    if len(args) != 3:
         print('INVALID_ARGUMENT_COUNT'); return 1
     if not sys.stdin.isatty():
         print('INTERACTIVE_TERMINAL_REQUIRED'); return 1
@@ -142,11 +179,19 @@ def main():
     except (Exception, KeyboardInterrupt):
         print('PASSWORD_INPUT_INTERRUPTED'); return 1
     try:
-        validate_config(*sys.argv[1:], email, password)
+        validate_config(*args, email, password)
     except ValueError as e:
         print('CONFIG_FAILED ' + str(e)); return 1
     try:
-        return 0 if run(*sys.argv[1:],email,password) else 1
+        if not run(*args,email,password): return 1
+        if prepare:
+            try:
+                write_altare_config(*args,email,password)
+            except FileExistsError:
+                print('ALTARE_CONFIG_ALREADY_EXISTS'); return 1
+            except Exception:
+                print('ALTARE_CONFIG_WRITE_FAILED'); return 1
+        return 0
     except (Exception, KeyboardInterrupt):
         print('PROBE_INTERRUPTED'); return 1
 
