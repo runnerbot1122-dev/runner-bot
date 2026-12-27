@@ -2,9 +2,9 @@
 const test=require("node:test"),assert=require("node:assert/strict");
 const {validateRuntime,assertMayConnect}=require("../src/utils/gitplogRuntime");
 const official=()=>{},gitplog=()=>{};
-const verify=f=>f===gitplog;
+const verify=f=>f===gitplog,verifyOfficial=f=>f===official;
 const local={RUNNER_SDK:"gitplog",RUNNER_AUTH_STORE:"local",RUNNER_GITPLOG_PILOT_SESSION:"gitplog-candidate"};
-const check=(factory=gitplog,env=local,sessionId="gitplog-candidate")=>validateRuntime({factory,env,sessionId,verify});
+const check=(factory=gitplog,env=local,sessionId="gitplog-candidate")=>validateRuntime({factory,env,sessionId,verify,verifyOfficial});
 test("default remains official SDK",()=>{
  const r=check(official,{},"main");
  assert.deepEqual(r,{provider:"baileys",authPath:"src/sessions/main",offlineOnly:false});
@@ -24,4 +24,15 @@ test("candidate namespace is isolated and live socket is prohibited in this stag
  assert.equal(r.authPath,"src/sessions/gitplog-candidate");
  assert.equal(r.provider,"gitplog");
  assert.throws(()=>assertMayConnect(r),/GITPLOG_OFFLINE_MIGRATION_ONLY/);
+});
+
+test("official boot and invalid candidate configuration never invoke candidate verifier",()=>{
+ let calls=0;
+ const validate=(factory,env,sessionId)=>validateRuntime({factory,env,sessionId,verifyOfficial,verify(){calls++;throw Error("candidate must not load");}});
+ assert.equal(validate(official,{},"main").provider,"baileys");
+ assert.throws(()=>validate(()=>{},{},"main"),/GITPLOG_EXPLICIT_MODE_REQUIRED/);
+ assert.throws(()=>validate(gitplog,{...local,RUNNER_AUTH_STORE:"supabase"},"gitplog-candidate"),/GITPLOG_ISOLATED_LOCAL_AUTH_REQUIRED/);
+ assert.throws(()=>validate(gitplog,local,"main"),/GITPLOG_SESSION_MISMATCH/);
+ assert.throws(()=>validate(official,{},"../main"),/RUNNER_SESSION_INVALID/);
+ assert.equal(calls,0);
 });
