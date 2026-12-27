@@ -27,7 +27,7 @@ test("duplicate message cannot replay native operations; interrupted task shows 
  const c=ctx("quero abrir o menu e testar o ping");
  await f.ask(c);
  assert.match((await f.ask(c)).text,/Tarefa interrompida: 1\/2/);
- assert.equal(f.calls.length,2);
+ assert.equal(f.calls.length,2);assert.equal(f.plans(),1);
  const s=await f.ask(ctx("status da tarefa","two"));
  assert.match(s.text,/bot_ping — não confirmada/);
 });
@@ -48,4 +48,13 @@ test("status during active task shows confirmed and pending stages without launc
  const run=f.ask(ctx("quero abrir o menu e testar o ping"));await ready;
  try{const status=await f.ask(ctx("status da tarefa","two"));assert.match(status.text,/Tarefa em andamento: 1\/2/);assert.match(status.text,/bot_ping — pendente/);}finally{release();await run;}
  assert.equal(f.plans(),1);
+});
+
+test("clearing task history while a task is running does not interrupt the native operation or recreate visible history",()=>{
+ const ledger=createTaskLedger(),c=ctx("quero abrir menu"),started=ledger.begin(c,steps);
+ ledger.step(c,started.task,0,"completed");
+ ledger.clear(c);assert.equal(ledger.latest(c),null);
+ assert.equal(ledger.begin(c,steps).duplicate,true);
+ ledger.step(c,started.task,1,"completed");
+ assert.equal(ledger.latest(c),null);
 });

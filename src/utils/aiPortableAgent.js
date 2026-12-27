@@ -51,7 +51,9 @@ function createPortableAgent({registry,plan=planWithTextProvider,ledger=createTa
  return async ({ctx,messages,provider,declarations,fallback})=>{
   if(!directOwner(ctx))return fallback();
   if(isTaskStatus(ctx.text))return {text:taskSummary(ledger.latest(ctx)),provider:"local",diagnostic:true};
-  const scope=JSON.stringify([ctx.sessionId||"",ctx.chat,ctx.sender]);
+  const previous=ledger.lookup(ctx);
+  if(previous)return {text:taskSummary(previous),provider:"local",diagnostic:true};
+  const scope=require("./aiMemory").scopeFor(ctx).key;
   if(busy.has(scope)||busy.size>=4)return {text:"Já estou processando uma solicitação. Tenta novamente quando terminar.",provider:"local"};
   busy.add(scope);
   try{

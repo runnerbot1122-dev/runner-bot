@@ -39,16 +39,24 @@ function createTaskLedger({now=Date.now}={}){
   if(status!=="completed")task.state="interrupted";
   else if(task.steps.every(x=>x.status==="completed"))task.state="completed";
   task.expires=now()+TTL;record.expires=task.expires;
+  if(task.discard&&task.state!=="running")record.tasks=record.tasks.filter(x=>x!==task);
  }
- function latest(ctx){return publicTask(scope(ctx)?.tasks.at(-1));}
- function clear(ctx){scopes.delete(scopeFor(ctx).key);}
- return {begin,step,latest,clear};
+ function lookup(ctx){return publicTask(scope(ctx)?.tasks.find(x=>x.id===ctx.message?.key?.id));}
+ function latest(ctx){return publicTask(scope(ctx)?.tasks.filter(x=>!x.discard).at(-1));}
+ function clear(ctx){
+  const key=scopeFor(ctx).key,record=scopes.get(key);
+  if(!record)return;
+  record.tasks=record.tasks.filter(x=>x.state==="running");
+  for(const task of record.tasks)task.discard=true;
+  if(!record.tasks.length)scopes.delete(key);
+ }
+ return {begin,step,lookup,latest,clear};
 }
 function isTaskStatus(text){
  const s=String(text||"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().trim().replace(/[?.!]+$/,"");
  return /^(?:status (?:da tarefa|da ultima tarefa|do agent)|como (?:esta|ta|ficou) (?:a tarefa|a ultima tarefa|o ultimo pedido)|o que (?:voce|vc) (?:executou|fez) (?:agora|na ultima tarefa)|quais etapas (?:foram concluidas|faltam)|qual (?:e )?o resultado da (?:ultima )?tarefa)$/.test(s);
 }
-function taskSummary(task,declarations=[]){
+function taskSummary(task){
  if(!task)return "Ainda não tenho uma tarefa recente do Agent neste chat.";
  const done=task.steps.filter(x=>x.status==="completed").length;
  const title=task.state==="completed"?"Tarefa concluída":task.state==="running"?"Tarefa em andamento":"Tarefa interrompida";
