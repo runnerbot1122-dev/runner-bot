@@ -100,3 +100,55 @@ test("tag mode recognizes the bot in a wrapped PDF caption while off mode ignore
     assert.equal(decide(c,{mode:"tag"},"Bot"),"ai");
     assert.equal(decide(c,{mode:"off"},"Bot"),"ignore");
 });
+
+test("larger PDF path preserves bytes and bounds the serialized provider request",async()=>{
+    const {MAX_PDF_BODY}=require("../src/utils/aiDocument");
+    // Synthetic envelope fixture, not a claim of complete PDF parsing.
+    assert.equal(MAX_PDF,8*1024*1024);
+    const header=Buffer.from("%PDF-1.7\n"),end=Buffer.from("\n%%EOF\n");
+    const bytes=Buffer.concat([header,Buffer.alloc(MAX_PDF-header.length-end.length,32),end]);
+    const collected=await collectDocument({...node,fileLength:bytes.length},{download:async()=>Readable.from([bytes.subarray(0,1024),bytes.subarray(1024)])});
+    assert.equal(collected.length,MAX_PDF);
+    assert.ok(collected.equals(bytes));
+    const prev=process.env.GEMINI_API_KEY;process.env.GEMINI_API_KEY="synthetic";
+    try{
+        const result=await askGeminiDocument("Resuma o PDF",collected,{history:"Contexto anterior.",requestDocument:async config=>{
+            assert.equal(config.maxBodyLength,MAX_PDF_BODY);
+            assert.ok(Buffer.byteLength(JSON.stringify(config.data))<MAX_PDF_BODY);
+            assert.equal(config.timeout,75000);
+            assert.equal(config.maxRedirects,0);
+            const media=config.data.contents[0].parts.at(-1).inlineData;
+            assert.ok(Buffer.from(media.data,"base64").equals(bytes));
+            assert.equal(config.data.tools,undefined);
+            return {candidates:[{content:{parts:[{text:"Resumo sintético."}]}}]};
+        }});
+        assert.equal(result.text,"Resumo sintético.");
+    }finally{if(prev===undefined)delete process.env.GEMINI_API_KEY;else process.env.GEMINI_API_KEY=prev;}
+});
+test("large or unknown PDF occupies exclusive capacity before any provider upload",async()=>{
+    let release,downloads=0;
+    const gate=new Promise(r=>{release=r;});
+    const analyze=createDocument({download:async()=>{downloads++;return Readable.from([pdf]);},ask:async()=>{await gate;return {text:"ok"};}});
+    const largeContext=ctx(sender,{documentMessage:{...node,fileLength:undefined}});
+    const a=analyze(largeContext);
+    try{
+        await assert.rejects(analyze(ctx()),{code:"document_busy"});
+        assert.equal(downloads,1);
+    }finally{release();}
+    await a;
+    assert.equal((await analyze(ctx())).text,"ok");
+});
+test("underdeclared large PDFs do not start another large provider upload",async()=>{
+    const {LARGE_PDF}=require("../src/utils/aiDocument");
+    const big=Buffer.concat([Buffer.from("%PDF-1.7\n"),Buffer.alloc(LARGE_PDF,32),Buffer.from("\n%%EOF\n")]);
+    let release,arrived;const gate=new Promise(r=>{release=r;});const ready=new Promise(r=>{arrived=r;});
+    let reads=0,uploads=0;
+    const analyze=createDocument({download:async()=>Readable.from([++reads===1?pdf:big]),ask:async()=>{uploads++;arrived();await gate;return {text:"ok"};}});
+    const a=analyze(ctx());
+    await ready;
+    try{
+        await assert.rejects(analyze(ctx()),{code:"document_busy"});
+        assert.equal(uploads,1);
+    }finally{release();}
+    await a;
+});
