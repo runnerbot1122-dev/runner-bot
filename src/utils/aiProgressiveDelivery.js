@@ -24,14 +24,19 @@ function splitResponse(text){
 }
 function createDelivery({authorize=allowedOwnerChat,channel=getChannelContext,wait=sleep,log=code=>console.log("[AI:progressive] "+code)}={}){
  let active=false;
- return async (ctx,text)=>{
+ return async (ctx,text,{mentions}={})=>{
   const frames=splitResponse(text);
+  // Personalization may provide at most the verified current sender.
+  // Mentions are atomic and cannot appear in edited partial messages.
+  const target=require("./aiReplyPersonalization").mentionTarget(ctx);
+  const tagged=target&&Array.isArray(mentions)&&mentions.length===1&&mentions[0]===target&&text.startsWith("@"+target.split("@")[0]+", ");
+  const singlePayload=tagged?{text,mentions:[target]}:{text};
   const eligible=ctx?.naturalOwnerVerified===true&&ctx?.isInternal!==true&&ctx?.aiToolCall!==true&&authorize(ctx);
   const branding=eligible?validateChannelContext(channel()):null;
   const send=(payload,quote)=>ctx.sock.sendMessage(ctx.chat,withChannel(payload,branding),...(quote?[{quoted:ctx.message}]:[]));
   // Never delay or alter routing for others, short replies, or concurrent conversations.
   if(!eligible||active||frames.length===1){
-   try{await send({text},true);return {ok:true,format:"text"};}
+   try{await send(singlePayload,true);return {ok:true,format:"text"};}
    catch{log("SEND_FAILED");return {ok:false,code:"send_failed"};}
   }
   active=true;

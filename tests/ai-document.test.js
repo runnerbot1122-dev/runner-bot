@@ -152,3 +152,20 @@ test("underdeclared large PDFs do not start another large provider upload",async
     }finally{release();}
     await a;
 });
+
+test("direct ordinary PDFs addressed only by the configured bot name use a default summary",async()=>{
+ const {documentCaption}=require("../src/utils/aiDocument");
+ const botName="Nébula",options={botName};
+ for(const wrap of [node=>({documentMessage:node}),node=>({documentWithCaptionMessage:{message:{documentMessage:node}}})]){
+    const direct={...node,caption:"Ei Nébula!"};
+    const c=ctx();c.message.message=wrap(direct);c.text=documentCaption(c.message.message,options);
+    assert.equal(c.text,"Ei Nébula!");
+    assert.equal(selectDocument(c,options),direct);
+    const analyze=createDocument({botName,download:async()=>Readable.from([pdf]),ask:async(prompt,bytes)=>{assert.equal(prompt,"Resuma este PDF.");assert.deepEqual(bytes,pdf);return {text:"Resumo."};}});
+    assert.equal((await analyze(c)).text,"Resumo.");
+    assert.equal(selectDocument({...c,naturalOwnerVerified:false},options),null);
+    assert.equal(documentCaption(wrap({...direct,caption:"Oi"}),options),"");
+    assert.equal(documentCaption(wrap({...direct,viewOnce:true}),options),"");
+    assert.equal(documentCaption(wrap({...direct,contextInfo:{expiration:60}}),options),"");
+ }
+});

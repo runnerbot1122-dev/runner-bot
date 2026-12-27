@@ -15,20 +15,30 @@ function directVoice(message){
     const node=m.audioMessage;
     return node?.ptt===true&&node.viewOnce!==true?node:null;
 }
-function selectVoice(ctx,config,active){
+function selectVoice(ctx,config,active,{referenced=false}={}){
     if(!allowedOwnerChat(ctx)||ctx.naturalOwnerVerified!==true||ctx.isCommand||ctx.isInternal||!ctx.message?.key?.id)return null;
     if(ctx.isGroup?ctx.message.key.participant!==ctx.sender:ctx.sender!==ctx.chat)return null;
     if(!normalizeJid(ctx.sender)||[ctx.sock?.user?.id,ctx.sock?.user?.lid,ctx.sock?.user?.jid].map(normalizeJid).includes(normalizeJid(ctx.sender)))return null;
-    // Never enable automatic voice processing in tag/off mode; group and private
-    // chats both require explicit opt-in or a currently active conversation.
+    const node=directVoice(ctx.message);
+    if(!node||node.contextInfo?.expiration||node.contextInfo?.ephemeralSettingTimestamp)return null;
+    // In tag mode, only an exact scoped reply to an already delivered media
+    // analysis is accepted. Bare notes remain ignored, even in active mode.
+    if(config?.mode==="tag")return referenced===true?node:null;
     if(!["owner","all"].includes(config?.mode)||!(config.explicit===true||active))return null;
-    return directVoice(ctx.message);
+    return node;
 }
-function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMode,limiter=allow,download,ask=(prompt,bytes,options)=>require("./aiProviders").askGeminiAudio(prompt,bytes,options),contextStore=multimodal,presence=withTyping,ttsEnabled=()=>process.env.BOT_VOICE_TTS!=="false",synthesize=text=>require("./aiVoiceTts").synthesizeVoice(text),log=info=>console.warn("[IA:voice]",JSON.stringify(info)),localEnabled=()=>process.env.BOT_LOCAL_TRANSCRIPTION==="true",transcribe=bytes=>require("./aiLocalWhisper").transcribe(bytes),localFallbackEnabled=()=>typeof process.env.RUNNER_LOCAL_WHISPER_DIR==="string"&&require("node:path").isAbsolute(process.env.RUNNER_LOCAL_WHISPER_DIR)}={}){
+function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMode,limiter=allow,download,ask=(prompt,bytes,options)=>require("./aiProviders").askGeminiAudio(prompt,bytes,options),contextStore=multimodal,presence=withTyping,ttsEnabled=()=>process.env.BOT_VOICE_TTS!=="false",synthesize=text=>require("./aiVoiceTts").synthesizeVoice(text),log=info=>console.warn("[IA:voice]",JSON.stringify(info)),localEnabled=()=>process.env.BOT_LOCAL_TRANSCRIPTION==="true",transcribe=bytes=>require("./aiLocalWhisper").transcribe(bytes),localFallbackEnabled=()=>typeof process.env.RUNNER_LOCAL_WHISPER_DIR==="string"&&require("node:path").isAbsolute(process.env.RUNNER_LOCAL_WHISPER_DIR),sendText=require("./aiTextReplyDelivery").sendText}={}){
     let active=0;
     return async ctx=>{
         if(!allowedOwnerChat(ctx)||ctx.naturalOwnerVerified!==true||!directVoice(ctx.message))return false;
-        const node=selectVoice(ctx,getSettings(ctx),mode(ctx));
+        const config=getSettings(ctx),activeMode=mode(ctx);
+        // In tag mode, resolve the reference before any download. The context
+        // store verifies the exact bot reply key, sender, chat and expiry.
+        let addressedTask=null;
+        if(config?.mode==="tag"&&!localEnabled(ctx)&&!ctx.isCommand&&!ctx.isInternal){
+            addressedTask=contextStore.begin(ctx);
+        }
+        const node=selectVoice(ctx,config,activeMode,{referenced:Boolean(addressedTask?.referenced?.replyId)});
         if(!node)return false;
         if(!limiter(ctx,"ai"))return true;
         const send=text=>ctx.sock.sendMessage(ctx.chat,{text},{quoted:ctx.message});
@@ -38,7 +48,7 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
         try{
             const local=localEnabled(ctx);
             const voiceEnabled=!local&&ttsEnabled(ctx);
-            const task=local?null:contextStore.begin(ctx);
+            const task=local?null:addressedTask||contextStore.begin(ctx);
             await presence(ctx,async()=>{
                 const bytes=await collectAudio(node,{download});
                 if(local){
@@ -89,12 +99,16 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
                             const delivered=await ctx.sock.sendMessage(ctx.chat,{audio:voice,mimetype:"audio/ogg; codecs=opus",ptt:true},{quoted:ctx.message});
                             contextStore.complete(task,"voice","Mensagem de voz do usuário (sem transcrição armazenada)",text,delivered);
                             return;
-                        }catch(error){log({...diagnostic(error,"delivery"),phase:"tts_delivery"});}
+                        }catch(error){
+                            // Submission may have succeeded despite an error. Never send a duplicate text reply.
+                            log({...diagnostic(error,"delivery"),phase:"tts_delivery"});
+                            return;
+                        }
                     }
                 }
                 if(voiceEnabled&&!require("./aiVoiceTts").speechText(text))log({phase:"tts",code:"tts_text",status:null});
                 phase="delivery";
-                const delivered=await send(text);
+                const delivered=await sendText(ctx,require("./aiReplyPersonalization").personalize(ctx,text));
                 contextStore.complete(task,"voice","Mensagem de voz do usuário (sem transcrição armazenada)",text,delivered);
             },{type:voiceEnabled?"recording":"composing",maxMs:120000});
         }catch(error){

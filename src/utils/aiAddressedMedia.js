@@ -10,10 +10,13 @@ function ordinary(m){
 function normalize(s){
  return typeof s==="string"?s.normalize("NFKC").normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().trim().replace(/[!?.,]+$/u,"").trim():"";
 }
+function isNameOnly(text,name){
+ const n=normalize(name),s=normalize(text);
+ return n.length>=2&&n.length<=40&&Boolean(s)&&[n,"ei "+n,"oi "+n,"hey "+n].includes(s);
+}
 function addressedMediaContext(ctx,name){
  if(ctx?.naturalOwnerVerified!==true||ctx.isCommand||ctx.isInternal||ctx.aiToolCall===true||!allowedOwnerChat(ctx))return ctx;
- const n=normalize(name),s=normalize(ctx.text);
- if(n.length<2||n.length>40||!s||![n,"ei "+n,"oi "+n,"hey "+n].includes(s))return ctx;
+ if(!isNameOnly(ctx.text,name))return ctx;
  const m=ctx.message?.message;
  if(!ordinary(m))return ctx;
  const info=m.extendedTextMessage?.contextInfo;
@@ -39,4 +42,4 @@ function addressedMediaContext(ctx,name){
  const selectors={image:()=>require("./aiVision").selectImage(candidate),video:()=>require("./aiVideo").selectVideo(candidate),audio:()=>require("./aiAudio").selectAudio(candidate),document:()=>require("./aiDocument").selectDocument(candidate)};
  return selectors[kind]()===node?candidate:ctx;
 }
-module.exports={addressedMediaContext};
+module.exports={addressedMediaContext,isNameOnly};
