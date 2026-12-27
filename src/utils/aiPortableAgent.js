@@ -125,16 +125,18 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledg
      result=await registry.execute(ctx,step);
     }catch{result={status:"unconfirmed"};}
     const status=["completed","handled_error"].includes(result?.status)?result.status:"unconfirmed";
-    ledger.step(ctx,task,index,status);
-    receipts.push({name:step.name,status});
+    const observed=status==="completed"?require("./aiToolResult").validateResult(step.name,result?.result):null;
+    ledger.step(ctx,task,index,status,observed);
+    receipts.push({name:step.name,status,...(observed?{result:observed}:{})});
     if(status!=="completed"){
      if(steps.length===1&&status==="handled_error")return {text:"O comando informou uma falha.",provider:"local",toolDelivered:true};
      const done=receipts.filter(r=>r.status==="completed").length;
-     return {text:"Concluí "+done+"/"+steps.length+" operações. Não consegui confirmar a próxima etapa; não vou repeti-la automaticamente.",provider:"local"};
+     return {text:"Concluí "+done+"/"+steps.length+" operações. "+(status==="handled_error"?"A próxima etapa informou uma falha.":"Não consegui confirmar a próxima etapa; não vou repeti-la automaticamente.")+(receipts.some(r=>r.result)?"\n"+taskSummary({state:"interrupted",steps:steps.map((s,i)=>receipts[i]||{name:s.name,status:"pending"})}):""),provider:"local",...(receipts.some(r=>r.result)?{diagnostic:true}:{})};
     }
    }
    if(steps.length===1)return {text:"Comando executado: "+steps[0].name,provider:"local",toolDelivered:true};
-   return {text:"Concluí "+steps.length+"/"+steps.length+" operações solicitadas. Os resultados estão nas mensagens acima.",provider:"local"};
+   const hasValues=receipts.some(r=>r.result);
+   return {text:"Concluí "+steps.length+"/"+steps.length+" operações solicitadas. "+(hasValues?"\n"+taskSummary({state:"completed",steps:receipts}):"Os resultados estão nas mensagens acima."),provider:"local",...(hasValues?{diagnostic:true}:{})};
   }finally{busy.delete(scope);}
  };
 }

@@ -1,7 +1,8 @@
 "use strict";
-// Ephemeral execution receipts: only tool identifiers and observed outcomes.
+// Ephemeral execution receipts: tool identifiers, observed outcomes and reviewed scalar values.
 // Never store model prompts, arguments, command output, or message contents.
 const {scopeFor}=require("./aiMemory");
+const {validateResult,resultLabel}=require("./aiToolResult");
 const TTL=30*60*1000, MAX_SCOPES=250, MAX_EVENTS=16;
 function createTaskLedger({now=Date.now}={}){
  const scopes=new Map();
@@ -20,7 +21,7 @@ function createTaskLedger({now=Date.now}={}){
   if(record)record.tasks=record.tasks.filter(x=>x.state==="running"||x.expires>t);
   return record;
  }
- const publicTask=t=>t?{state:t.state,steps:t.steps.map(s=>({...s}))}:null;
+ const publicTask=t=>t?{state:t.state,steps:t.steps.map(s=>({...s,...(s.result?{result:{...s.result}}:{})}))}:null;
  function begin(ctx,steps){
   const id=ctx.message?.key?.id;
   if(typeof id!=="string"||!id||id.length>128)throw Error("task_identity");
@@ -32,10 +33,12 @@ function createTaskLedger({now=Date.now}={}){
   record.expires=now()+TTL;
   return {duplicate:false,task};
  }
- function step(ctx,task,index,status){
+ function step(ctx,task,index,status,result){
   const record=scope(ctx);
   if(!record?.tasks.includes(task)||task.state!=="running"||task.steps[index]?.status!=="pending"||!["completed","handled_error","unconfirmed"].includes(status))throw Error("invalid_receipt");
   task.steps[index].status=status;
+  const observed=status==="completed"?validateResult(task.steps[index].name,result):null;
+  if(observed)task.steps[index].result=observed;
   if(status!=="completed")task.state="interrupted";
   else if(task.steps.every(x=>x.status==="completed"))task.state="completed";
   task.expires=now()+TTL;record.expires=task.expires;
@@ -61,6 +64,6 @@ function taskSummary(task){
  const done=task.steps.filter(x=>x.status==="completed").length;
  const title=task.state==="completed"?"Tarefa concluída":task.state==="running"?"Tarefa em andamento":"Tarefa interrompida";
  const labels={completed:"concluída",handled_error:"falhou",unconfirmed:"não confirmada",pending:"pendente"};
- return title+": "+done+"/"+task.steps.length+" etapas.\n"+task.steps.map((s,i)=>(i+1)+". "+s.name+" — "+labels[s.status]).join("\n");
+ return title+": "+done+"/"+task.steps.length+" etapas.\n"+task.steps.map((s,i)=>(i+1)+". "+s.name+" — "+labels[s.status]+(s.result?" ("+resultLabel(s.result)+")":"")).join("\n");
 }
 module.exports={createTaskLedger,isTaskStatus,taskSummary,TTL};

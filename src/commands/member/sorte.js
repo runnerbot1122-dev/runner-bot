@@ -5,7 +5,9 @@ module.exports = {
         const opcoes = ctx.args.length
             ? ctx.args
             : ["sim", "não", "talvez"];
-        const escolha = opcoes[Math.floor(Math.random() * opcoes.length)];
+        const index = Math.floor(Math.random() * opcoes.length);
+        const escolha = opcoes[index];
         await ctx.reply(`🍀 Minha escolha: *${escolha}*.`);
+        return {ok:true,agentResult:{kind:"option_index",value:index+1}};
     }
 };

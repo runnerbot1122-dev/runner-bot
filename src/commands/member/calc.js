@@ -16,6 +16,6 @@ module.exports={
   }
   try{await ctx.react("🧮");}catch{}
   await replyNYX(ctx,"🧮 *RESULTADO*\n\n📝 Conta: "+expressao+"\n✅ Resultado: *"+resultado+"*","bot");
-  return {ok:true};
+  return {ok:true,agentResult:{kind:"number",value:resultado}};
  }
 };

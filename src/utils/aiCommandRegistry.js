@@ -145,7 +145,9 @@ function createRegistry({loader,runCommand}){
             // Never merge model-supplied identity, destination or permissions into this context.
             const commandCtx={...ctx,command:tool.command,args,aiToolCall:true,text:ctx.prefix+tool.command+(args.length?" "+args.join(" "):""),customReactionSent:false,customReactionEmoji:null};
             const result=await runCommand(commandCtx);
-            return {tool:tool.name,status:["completed","handled_error"].includes(result?.status)?result.status:"unconfirmed"};
+            const status=["completed","handled_error"].includes(result?.status)?result.status:"unconfirmed";
+            const observed=status==="completed"?require("./aiToolResult").validateResult(tool.name,result.result):null;
+            return {tool:tool.name,status,...(observed&&(tool.name!=="choose_option"||observed.value<=args.length)?{result:observed}:{})};
         }
     };
 }
