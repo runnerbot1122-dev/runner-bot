@@ -12,4 +12,12 @@ function sdkVersion(baileys){
     if(manifest.version==="7.2.1"&&["@whiskeysockets/baileys","baileys"].includes(manifest.name))return "7.2.1";
     throw Error("codec_version_unverified");
 }
-module.exports={sdkVersion};
+// Default connection must positively identify the reviewed official factory.
+// This file is deliberately excluded from the disposable import rewrite.
+function exactOfficialFactory(factory){
+    try{
+        const actual=require("@whiskeysockets/baileys");
+        return typeof factory==="function"&&(factory===actual.default||factory===actual.makeWASocket)&&Boolean(sdkVersion(actual));
+    }catch{return false;}
+}
+module.exports={sdkVersion,exactOfficialFactory};

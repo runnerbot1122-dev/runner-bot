@@ -54,3 +54,11 @@ test("private console exposes capability report without sending a WhatsApp messa
         assert.match(response.text,/Nenhuma mensagem de teste enviada/);
     }finally{await r.handle(ctx("7console close",{sock}));}
 });
+
+test("bound candidate capability query never falls back to the official probe",async()=>{
+ const socket={};let reads=0;
+ const registry={has:s=>s===socket,capabilitiesFor:async()=>{reads++;throw Error("gitplog_capabilities_unavailable");}};
+ const read=createCapabilityReader({getRegistry:()=>registry,probe:async()=>{throw Error("unexpected official fallback");}});
+ await assert.rejects(read(ctx("",{sock:socket})),/gitplog_capabilities_unavailable/);
+ assert.equal(reads,1);
+});

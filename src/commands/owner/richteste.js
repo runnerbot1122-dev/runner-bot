@@ -7,7 +7,13 @@ const {getChannelContext,withChannel}=require("../../utils/responseChannelContex
 module.exports={name:"richteste",description:"Diagnóstico e piloto de tabela nativa AIRich (dono)",async execute(ctx){
  const send=text=>ctx.sock.sendMessage(ctx.chat,withChannel({text},getChannelContext()),{quoted:ctx.message});
  const mode=ctx.args?.[0]||"codec";
- if(ctx.args?.length>1||!["codec","enviar","semcanal","v2codec","v2enviar","v2semcanal","inspecionar","observar","investigar","parar","classico3codec","classico3"].includes(mode)){await send("Uso: "+ctx.prefix+"richteste codec | enviar | semcanal | v2codec | v2enviar | v2semcanal | inspecionar | observar | investigar | parar | classico3codec | classico3");return {ok:false};}
+ if(ctx.args?.length>1||!["codec","enviar","semcanal","v2codec","v2enviar","v2semcanal","inspecionar","observar","investigar","parar","gitplog","classico3codec","classico3"].includes(mode)){await send("Uso: "+ctx.prefix+"richteste codec | enviar | semcanal | v2codec | v2enviar | v2semcanal | inspecionar | observar | investigar | parar | gitplog | classico3codec | classico3");return {ok:false};}
+ if(mode==="gitplog"){
+  const result=await require("../../utils/gitplogTablePilot").pilot.run(ctx);
+  if(result.code==="forbidden"||result.code==="submission_uncertain"||result.status==="submitted_unverified")return result;
+  await send(result.code==="pilot_used"?"O teste já foi solicitado nesta conexão.":"Piloto Gitplog indisponível nesta sessão.");
+  return result;
+ }
  if(["observar","investigar","parar"].includes(mode)){
   const {observer,formatComparison}=require("../../utils/aiRichObserver");
   const result=mode==="observar"?observer.arm(ctx):mode==="parar"?observer.stop(ctx):observer.compare(ctx);
