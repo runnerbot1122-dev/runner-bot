@@ -280,6 +280,10 @@ async function executarComando(ctx){
             level: ctx.level,
             chat: ctx.chat
         });
+        if(ctx.aiToolCall===true){
+            const result=require("../utils/aiToolResult").commandResult(ctx.command,executionResult,ctx.args);
+            return {status:"completed",...(result?{result}:{})};
+        }
         return {status:"completed"};
 
     } catch(error) {
