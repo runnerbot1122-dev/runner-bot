@@ -33,7 +33,7 @@ function actionRequest(text){
  const s=String(text||"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase();
  // Do not dispatch requests quoted as examples, negated, or hypothetical.
  if(/\b(?:nao|nunca|jamais|exemplo|hipotetico|simulacao|simule|finja)\b/.test(s)||/[\x60]/.test(s))return false;
- return /\b(?:quero|queria|preciso|pode|poderia|consegue|gostaria|mostr\w*|envi\w*|mand\w*|abr\w*|execut\w*|rod\w*|test\w*|verifi\w*|chec\w*|consult\w*|analisa\w*|analise|inspec\w*|cri\w*|faz\w*|fac\w*|lanc\w*|jog\w*|escolh\w*|sortei\w*|qual|quanto|como esta|me diz|me diga|me informa)\b/u.test(s);
+ return /\b(?:quero|queria|preciso|pode|poderia|consegue|gostaria|mostr\w*|envi\w*|mand\w*|abr\w*|execut\w*|rod\w*|test\w*|verifi\w*|chec\w*|consult\w*|analisa\w*|analise|inspec\w*|cri\w*|faz\w*|fac\w*|lanc\w*|jog\w*|escolh\w*|sortei\w*|ger\w*|cont\w*|d[ae]|qual|quanto|como esta|me diz|me diga|me informa)\b/u.test(s);
 }
 async function planWithTextProvider({messages,declarations,provider},{ask=(p,m,f)=>require("./aiProviders").askWithFallback(p,m,f)}={}){
  const system=messages.find(m=>m.role==="system")?.content||"";
