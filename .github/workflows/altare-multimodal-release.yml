@@ -1,0 +1,39 @@
+name: Altare multimodal release validation
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - scripts/altare-multimodal-launch.js
+      - tests/altare-multimodal-launch.test.js
+      - .github/workflows/altare-multimodal-release.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  release-guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Verify pinned release and exact direct diff
+        run: |
+          node --check scripts/altare-multimodal-launch.js
+          node --test tests/altare-multimodal-launch.test.js
+          node - <<'JS'
+          const assert=require('node:assert/strict');
+          const {execFileSync}=require('node:child_process');
+          const {targetCommit,expectedChanges}=require('./scripts/altare-multimodal-launch');
+          for(const [base,expected] of Object.entries(expectedChanges)){
+            execFileSync('git',['merge-base','--is-ancestor',base,targetCommit]);
+            const diff=execFileSync('git',['diff','--name-only',base,targetCommit],{encoding:'utf8'}).trim().split('\n').sort();
+            assert.deepEqual(diff,[...expected].sort());
+            for(const p of ['package.json','package-lock.json','src/core/altareBootOptions.js'])assert.equal(execFileSync('git',['rev-parse',base+':'+p],{encoding:'utf8'}),execFileSync('git',['rev-parse',targetCommit+':'+p],{encoding:'utf8'}));
+            console.log('ALTARE_EXACT_RELEASE_DIFF_OK',diff.length,targetCommit);
+          }
+          JS
