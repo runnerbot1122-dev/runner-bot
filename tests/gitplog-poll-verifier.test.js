@@ -43,3 +43,13 @@ test("native transport must preserve explicit settings and complete canonical po
  const invalid=sdk();invalid.encodeWAMessage=()=>Buffer.from([1,2,3]);
  await assert.rejects(verifyGitplogPoll(p,{baileys:invalid,now}),/poll_transport_invalid/);
 });
+
+test("in-place serializer mutation cannot rewrite the canonical comparison baseline",async()=>{
+ const lib=sdk();
+ const original=lib.encodeWAMessage;
+ lib.encodeWAMessage=message=>{
+  message.messageContextInfo={messageSecret:"unexpected mutation"};
+  return original(message);
+ };
+ assert.deepEqual(await verifyGitplogPoll(base,{baileys:lib,now}),{supported:false,unsupported:["integridade do conteúdo"]});
+});

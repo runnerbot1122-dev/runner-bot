@@ -33,11 +33,13 @@ async function verifyGitplogPoll(input,{baileys,now=Date.now}={}){
  const decoded=codec.decode(encoded);
  const first=inspectPoll(decoded,p);
  if(!first.supported)return first;
+ // Snapshot before calling the serializer: it may mutate its argument in place.
+ const canonical=Buffer.from(codec.encode(decoded).finish());
  const transport=decodeTransport(baileys.encodeWAMessage(decoded),codec);
  const result=inspectPoll(transport,p);
  // Require the entire canonical payload to survive serialization, not just
  // displayed labels and flags; the encryption secret must survive as well.
- if(result.supported&&!Buffer.from(codec.encode(transport).finish()).equals(Buffer.from(codec.encode(decoded).finish())))return {supported:false,unsupported:["integridade do conteúdo"]};
+ if(result.supported&&!Buffer.from(codec.encode(transport).finish()).equals(canonical))return {supported:false,unsupported:["integridade do conteúdo"]};
  return result;
 }
 module.exports={verifyGitplogPoll};
