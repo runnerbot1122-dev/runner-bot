@@ -55,7 +55,15 @@ async function answerArtifact(ctx,question,task,provider,{voice=false,ask=(p,m,f
   const ref=reference(ctx,task);
   if(!ref)return {kind:"text",text:"Não encontrei uma resposta de texto ou código confirmada e recente para exportar. Peça para gerar o documento novamente."};
   if(req.mode==="export"&&!structured)return {kind:"artifact",format:req.format,text:ref.answer};
-  previous=ref.answer;
+  if(structured&&ref.tableFormat){
+   const table=require("./aiTableArtifact");
+   try{
+    const original=table.recoverTable(ref);
+    if(!original)throw Error("missing_table");
+    if(req.mode==="export")return {kind:"artifact",format:req.format,text:table.serializeTable(original,req.format),table:original};
+    previous=JSON.stringify(original);
+   }catch{return {kind:"text",text:"Não consegui recuperar ou converter a tabela integralmente nesse formato. Peça uma tabela menor ou gere novamente o arquivo original."};}
+  }else previous=ref.answer;
  }
  if(structured){
   const table=require("./aiTableArtifact");

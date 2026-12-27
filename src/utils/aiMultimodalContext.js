@@ -89,16 +89,21 @@ function createMultimodalContext({now=Date.now}={}){
         const source=stripped?record.references.findLast(t=>t.sourceId===stripped&&t.sourceExpires>now()):null;
         return {key,record,history,references:record.references.map(t=>({...t})),referenced:reply?{...reply}:source?{...source}:null,referencedSource:Boolean(source),unresolvedOwnQuote:Boolean(stripped&&!source),source:sourceFor(ctx),chat:ctx.chat};
     }
-    function complete(task,kind,prompt,answer,delivery){
+    function complete(task,kind,prompt,answer,delivery,artifact){
         if(!task||!KINDS.has(kind)||records.get(task.key)!==task.record||task.record.expires<=now())return false;
-        const text=bounded(answer,["code","artifact"].includes(kind)?12000:kind==="document"||kind==="text"?4000:1000);
+        const text=kind==="artifact"&&typeof answer==="string"&&answer.length<=12000&&!answer.includes("\u0000")?answer:bounded(answer,["code","artifact"].includes(kind)?12000:kind==="document"||kind==="text"?4000:1000);
         if(!text)return false;
         const query=bounded(prompt,400);
         const key=delivery?.key;
         const reply=key?.fromMe===true&&key.remoteJid===task.chat&&validId(key.id)?{replyId:key.id,replyExpires:now()+TTL}:{};
         const delivered=Boolean(reply.replyId);
         const original=delivered&&task.source&&(kind===task.source.kind||kind==="voice"&&task.source.kind==="audio")?{sourceId:task.source.id,sourceExpires:now()+TTL}:{};
-        const turn={kind,query,answer:text,...reply,...original};
+        let metadata={};
+        if(delivered&&kind==="artifact"&&artifact&&["csv","json"].includes(artifact.format)){
+            try{metadata=require("./aiTableArtifact").rememberTable(artifact,text)||{};}
+            catch{return false;}
+        }
+        const turn={kind,query,answer:text,...reply,...original,...metadata};
         task.record.turns=[...task.record.turns,turn].slice(-MAX_TURNS);
         if(delivered){
             // Do not extend older references when the conversation continues.

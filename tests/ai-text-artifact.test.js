@@ -138,3 +138,47 @@ test("structured documents can also be generated from local voice without exposi
  const result=await answerLocalVoice(c,"Gere uma tabela em JSON",null,"gemini",{ask:async()=>({text:'{"columns":["Etapa"],"rows":[["Estudar"]]}'})});
  assert.equal(result.kind,"artifact");assert.equal(result.format,"json");assert.equal(result.table.rows[0][0],"Estudar");
 });
+
+test("confirmed CSV converts locally to JSON and back preserving scalar types and original strings",async()=>{
+ const store=createMultimodalContext(),c=ctx("Crie uma tabela em CSV");
+ const {serializeTable}=require("../src/utils/aiTableArtifact");
+ const data={columns:["Nome","Valor"],rows:[["=1+2",null],["001",12],["",false],["linha\nnova",-3]]};
+ const csv={kind:"artifact",format:"csv",text:serializeTable(data,"csv"),table:data};
+ const delivery=await deliverArtifact(c,csv,{channel:()=>null});
+ assert.equal(store.complete(store.begin(c),"artifact",c.text,csv.text,delivery,csv),true);
+ const q=ctx("Transforme essa tabela em JSON","two");
+ const json=await answerArtifact(q,q.text,store.begin(q),"gemini",{ask:()=>assert.fail("local conversion")});
+ assert.deepEqual(JSON.parse(json.text),data);
+ const second={key:{...key,id:"doc2"}};
+ store.complete(store.begin(q),"artifact",q.text,json.text,second,json);
+ const r=ctx("Transforme essa tabela em CSV","three");
+ const roundtrip=await answerArtifact(r,r.text,store.begin(r),"openrouter",{ask:()=>assert.fail("local conversion")});
+ assert.equal(roundtrip.text,csv.text);assert.deepEqual(roundtrip.table,data);
+});
+test("table metadata binds only confirmed canonical bytes and is isolated across scope and expiry",async()=>{
+ let now=0;const store=createMultimodalContext({now:()=>now}),c=ctx("Crie uma tabela em JSON");
+ const {serializeTable}=require("../src/utils/aiTableArtifact"),data={columns:["A"],rows:[[1]]};
+ const json={kind:"artifact",format:"json",text:serializeTable(data,"json"),table:data};
+ assert.equal(store.complete(store.begin(c),"artifact",c.text,json.text,key,json),true);
+ assert.equal(store.begin(c).history[0].tableSource,undefined);
+ assert.equal(store.complete(store.begin(c),"artifact",c.text,"wrong",{key},json),false);
+ assert.equal(store.complete(store.begin(c),"artifact",c.text,json.text,{key},json),true);
+ data.rows[0][0]=99;
+ const q=ctx("Transforme essa tabela em CSV","two");
+ const result=await answerArtifact(q,q.text,store.begin(q),"gemini",{ask:()=>assert.fail("local")});
+ assert.deepEqual(result.table.rows,[[1]]);
+ const other={...q,sessionId:"other"};
+ assert.equal((await answerArtifact(other,q.text,store.begin(other),"gemini",{ask:()=>assert.fail("isolation")})).kind,"text");
+ now=10*60*1000+1;assert.equal((await answerArtifact(q,q.text,store.begin(q),"gemini",{ask:()=>assert.fail("expired")})).kind,"text");
+});
+test("structured revision receives typed original values rather than spreadsheet-escaped CSV",async()=>{
+ const store=createMultimodalContext(),c=ctx("Crie tabela em CSV");
+ const {serializeTable}=require("../src/utils/aiTableArtifact"),data={columns:["A"],rows:[["=literal"],[false],[null]]};
+ const csv={kind:"artifact",format:"csv",text:serializeTable(data,"csv"),table:data};
+ store.complete(store.begin(c),"artifact",c.text,csv.text,{key},csv);
+ const q=ctx("Revise essa tabela em JSON","two");
+ await answerArtifact(q,q.text,store.begin(q),"gemini",{ask:async(p,m)=>{
+  assert.deepEqual(JSON.parse(JSON.parse(m[1].content).referencia),data);
+  return {text:JSON.stringify(data)};
+ }});
+});

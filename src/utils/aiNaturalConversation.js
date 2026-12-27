@@ -111,7 +111,7 @@ async function answerWithPresence(ctx,provider){
                 const result=await artifact.answerArtifact(ctx,ctx.text,task,provider);
                 if(result.kind==="artifact"){
                     const delivered=await artifact.deliverArtifact(ctx,result);
-                    multimodal.complete(task,"artifact",ctx.text,result.text,delivered);
+                    multimodal.complete(task,"artifact",ctx.text,result.text,delivered,result);
                 }else await sendText(ctx,{text:result.text});
             }catch(error){
                 if(error?.code==="ai_reply_submission_uncertain"){console.warn("[IA:artifact] submission_uncertain");return;}

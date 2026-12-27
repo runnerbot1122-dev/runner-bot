@@ -140,7 +140,7 @@ test("numbered AI list selection reaches the actual voice conversation pipeline 
 test("configured local Whisper fallback transcribes only on unavailable cloud audio response",async()=>{
  const c=context(),sent=[],logs=[];let downloads=0,asks=0,transcripts=0,commits=0;
  c.sock.sendMessage=async(...args)=>sent.push(args);
- const run=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),localEnabled:()=>false,localFallbackEnabled:()=>true,ttsEnabled:()=>true,download:async()=>{downloads++;return Readable.from([fixture()]);},ask:async()=>{asks++;throw Object.assign(Error("private-provider-info"),{code:"model_not_found",status:404});},transcribe:async bytes=>{transcripts++;assert.deepEqual(bytes,fixture());return "Pergunta falada.";},synthesize:()=>assert.fail("no TTS"),contextStore:{begin:()=>({history:[]}),complete:()=>{commits++;}},log:info=>logs.push(info)});
+ const run=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),localEnabled:()=>false,localFallbackEnabled:()=>true,localReplyEnabled:()=>false,ttsEnabled:()=>true,download:async()=>{downloads++;return Readable.from([fixture()]);},ask:async()=>{asks++;throw Object.assign(Error("private-provider-info"),{code:"model_not_found",status:404});},transcribe:async bytes=>{transcripts++;assert.deepEqual(bytes,fixture());return "Pergunta falada.";},synthesize:()=>assert.fail("no TTS"),contextStore:{begin:()=>({history:[]}),complete:()=>{commits++;}},log:info=>logs.push(info)});
  assert.equal(await run(c),true);assert.equal(downloads,1);assert.equal(asks,1);assert.equal(transcripts,1);assert.equal(commits,0);
  assert.equal(sent.length,1);assert.match(sent[0][1].text,/transcrever localmente/);assert.match(sent[0][1].text,/Pergunta falada/);
  assert.equal(logs[0].phase,"voice_provider_fallback");assert.ok(!JSON.stringify(logs).includes("private-provider-info"));
@@ -249,4 +249,19 @@ test("local voice text artifact is delivered as an actual document and indexed w
  const run=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),localEnabled:()=>true,localReplyEnabled:()=>true,download:async()=>Readable.from([fixture()]),transcribe:async()=>"gere um arquivo TXT",answerLocal:async()=>({kind:"artifact",format:"txt",text}),contextStore:{begin:()=>({history:[]}),complete:(...args)=>commits.push(args)}});
  assert.equal(await run(c),true);assert.equal(sent.length,1);assert.equal(sent[0][1].fileName,"documento.txt");assert.equal(sent[0][1].document.toString("utf8"),text);
  assert.equal(commits[0][1],"artifact");assert.equal(commits[0][3],text);assert.ok(!JSON.stringify(commits).includes("gere um arquivo TXT"));
+});
+
+test("configured local interpretation answers cloud audio failure once instead of echoing transcript",async()=>{
+ const c=context(),sent=[],commits=[];let localCalls=0,cloudCalls=0;
+ c.sock.sendMessage=async(...args)=>{sent.push(args);return {key:{id:"fallback-reply",fromMe:true,remoteJid:chat}};};
+ const run=createVoiceConversation({getSettings:()=>enabled,mode:()=>({provider:"openrouter"}),limiter:()=>true,presence:(_c,fn)=>fn(),localEnabled:()=>false,localReplyEnabled:()=>true,localFallbackEnabled:()=>true,ttsEnabled:()=>true,download:async()=>Readable.from([fixture()]),ask:async()=>{cloudCalls++;throw Object.assign(Error("fixture"),{code:"rate_limit"});},transcribe:async()=>"Pergunta falada privada.",answerLocal:async(_c,transcript,_task,provider)=>{localCalls++;assert.equal(provider,"openrouter");assert.equal(transcript,"Pergunta falada privada.");return {text:"Resposta à pergunta."};},synthesize:()=>assert.fail("no fallback TTS"),contextStore:{begin:()=>({history:[]}),complete:(...args)=>commits.push(args)},log:()=>{}});
+ assert.equal(await run(c),true);assert.equal(cloudCalls,1);assert.equal(localCalls,1);assert.equal(sent.length,1);assert.match(sent[0][1].text,/Resposta à pergunta/);
+ assert.equal(commits.length,1);assert.doesNotMatch(JSON.stringify(commits),/Pergunta falada privada/);
+});
+test("cloud recovery interpretation sends a structured artifact and does not duplicate uncertain delivery",async()=>{
+ const c=context(),commits=[];let sends=0;
+ const data={columns:["A"],rows:[[1]]},text=require("../src/utils/aiTableArtifact").serializeTable(data,"csv");
+ c.sock.sendMessage=async()=>{sends++;throw Error("uncertain");};
+ const run=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),localEnabled:()=>false,localReplyEnabled:()=>true,localFallbackEnabled:()=>true,ttsEnabled:()=>false,download:async()=>Readable.from([fixture()]),ask:async()=>{throw Object.assign(Error("fixture"),{code:"upstream_error"});},transcribe:async()=>"gere uma tabela CSV",answerLocal:async()=>({kind:"artifact",format:"csv",text,table:data}),contextStore:{begin:()=>({history:[]}),complete:(...args)=>commits.push(args)},log:()=>{}});
+ assert.equal(await run(c),true);assert.equal(sends,1);assert.equal(commits.length,0);
 });

@@ -1,6 +1,7 @@
 "use strict";
 // Direct voice conversation is opt-in and restricted to the verified owner.
-// Audio remains data-only: no tool execution, transcription persistence or cross-provider routing.
+// Audio remains data-only: no tool execution or transcription persistence.
+// Configured local recognition may use the selected text provider.
 const {allowedOwnerChat}=require("./aiOwnerChatAccess");
 const {normalizeJid,settings,allow}=require("./aiChatbot");
 const {getMode}=require("./aiConversation");
@@ -50,6 +51,25 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
             const voiceEnabled=!local&&ttsEnabled(ctx);
             const localReply=local&&localReplyEnabled(ctx);
             const task=local&&!localReply?null:addressedTask||contextStore.begin(ctx);
+            const deliverInterpreted=async transcript=>{
+                phase="provider";
+                let result;
+                try{
+                    result=await answerLocal(ctx,transcript,task,activeMode?.provider||"gemini");
+                    if(typeof result?.text!=="string"||!result.text.trim())throw Object.assign(Error("empty_response"),{code:"empty_response"});
+                }catch(error){
+                    log({...diagnostic(error,"provider"),phase:"local_voice_reply"});
+                    phase="delivery";
+                    await send("Entendi seu áudio, mas a IA não conseguiu gerar uma resposta agora. Tenta novamente daqui a pouco.");
+                    return;
+                }
+                phase="delivery";
+                const kind=["code","artifact"].includes(result.kind)?result.kind:"voice";
+                const text=kind==="voice"?result.text.trim().slice(0,4000):result.text;
+                const delivered=kind==="artifact"?await require("./aiTextArtifact").deliverArtifact(ctx,result):kind==="code"?await require("./aiCodeAnswer").deliverCode(ctx,text,{sendText}):await sendText(ctx,require("./aiReplyPersonalization").personalize(ctx,text));
+                if(kind==="artifact")contextStore.complete(task,kind,"Mensagem de voz do usuário (sem transcrição armazenada)",text,delivered,result);
+                else contextStore.complete(task,kind,"Mensagem de voz do usuário (sem transcrição armazenada)",text,delivered);
+            };
             await presence(ctx,async()=>{
                 const bytes=await collectAudio(node,{download});
                 if(local){
@@ -61,22 +81,7 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
                         await send("🎙️ Transcrição local:\n"+transcript.trim().slice(0,4000));
                         return;
                     }
-                    phase="provider";
-                    let result;
-                    try{
-                        result=await answerLocal(ctx,transcript,task,activeMode?.provider||"gemini");
-                        if(typeof result?.text!=="string"||!result.text.trim())throw Object.assign(Error("empty_response"),{code:"empty_response"});
-                    }catch(error){
-                        log({...diagnostic(error,"provider"),phase:"local_voice_reply"});
-                        phase="delivery";
-                        await send("Entendi seu áudio, mas a IA não conseguiu gerar uma resposta agora. Tenta novamente daqui a pouco.");
-                        return;
-                    }
-                    phase="delivery";
-                    const kind=["code","artifact"].includes(result.kind)?result.kind:"voice";
-                    const text=kind==="voice"?result.text.trim().slice(0,4000):result.text;
-                    const delivered=kind==="artifact"?await require("./aiTextArtifact").deliverArtifact(ctx,result):kind==="code"?await require("./aiCodeAnswer").deliverCode(ctx,text,{sendText}):await sendText(ctx,require("./aiReplyPersonalization").personalize(ctx,text));
-                    contextStore.complete(task,kind,"Mensagem de voz do usuário (sem transcrição armazenada)",text,delivered);
+                    await deliverInterpreted(transcript);
                     return;
                 }
                 phase="provider";
@@ -87,8 +92,8 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
                     if(typeof result?.text!=="string"||!result.text.trim())throw Object.assign(Error("empty_response"),{code:"empty_response"});
                 }catch(primary){
                     // Local fallback only for a configured installation and
-                    // provider unavailability. Never route the transcript
-                    // into developer tools, another cloud, TTS or memory.
+                    // provider unavailability. Interpretation is opt-in;
+                    // no raw audio fallback, tools, TTS or transcript persistence.
                     const recoverable=new Set(["model_not_found","not_configured","rate_limit","upstream_error","timeout","empty_response"]);
                     if(!recoverable.has(primary?.code)||!localFallbackEnabled(ctx))throw primary;
                     let transcript;
@@ -99,6 +104,10 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
                     }catch(localError){
                         log({...diagnostic(localError,"provider"),phase:"local_fallback"});
                         throw primary;
+                    }
+                    if(localReplyEnabled(ctx)){
+                        await deliverInterpreted(transcript);
+                        return;
                     }
                     phase="delivery";
                     await send("🎙️ Consegui transcrever localmente, mas a IA não conseguiu responder ao áudio agora.\n\n"+transcript.trim().slice(0,4000));
