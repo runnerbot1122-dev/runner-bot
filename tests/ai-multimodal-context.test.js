@@ -146,9 +146,11 @@ test("exact reference index survives recent history eviction, bounds size and ex
  add(MAX_REFERENCES);
  assert.equal(store.begin(quote("OUT_0")).referenced,null);
  time+=TTL-1;add(MAX_REFERENCES+1);
- assert.ok(store.begin(quote("OUT_1")).referenced);
- time+=1;
+ // The second overflow evicts OUT_1 as well; OUT_2 is the oldest surviving entry.
  assert.equal(store.begin(quote("OUT_1")).referenced,null);
+ assert.ok(store.begin(quote("OUT_2")).referenced);
+ time+=1;
+ assert.equal(store.begin(quote("OUT_2")).referenced,null);
  assert.ok(store.begin(quote("OUT_"+(MAX_REFERENCES+1))).referenced);
  store.clear(owner);
  assert.equal(store.begin(quote("OUT_"+(MAX_REFERENCES+1))).referenced,null);

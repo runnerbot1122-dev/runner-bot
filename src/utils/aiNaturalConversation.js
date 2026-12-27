@@ -27,6 +27,7 @@ async function answer(ctx,provider){
 }
 async function answerWithPresence(ctx,provider){
     try{
+        ctx=require("./aiAddressedMedia").addressedMediaContext(ctx,getBotName());
         const task=multimodal.begin(ctx);
         const mediaOptions={history:mediaHistory(task,ctx.text)};
         // Image prompts never reach the command planner or persistent conversation history.
