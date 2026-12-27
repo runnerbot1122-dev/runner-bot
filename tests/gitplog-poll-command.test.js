@@ -113,3 +113,27 @@ test("advanced command handler preserves preview and never retries uncertain sub
  const ok={commandAvailable:()=>true,prepareCommand:async()=>async()=>({key:{id:"synthetic"}})};
  assert.deepEqual(await handleAdvancedPoll(localCtx,text,{registry:ok,preview,now}),{status:"submitted_unverified",result:{key:{id:"synthetic"}}});
 });
+
+test("ordinary command selects official path only for official context; unbound candidate cannot submit",async()=>{
+ const {handleBasicPoll}=require("../src/utils/gitplogPollCommand");
+ const ctx={...localCtx,sessionId:"main",sock:{}};
+ const input={name:"Q",values:["A","B"],selectableCount:1};
+ const registry={has:()=>false,commandAvailable(){throw Error("must not check");},prepare(){throw Error("must not prepare");}};
+ assert.equal(await handleBasicPoll(ctx,input,{registry,env:{},now}),null);
+ assert.match((await handleBasicPoll({...ctx,sessionId:"gitplog-candidate"},input,{registry,env:{},now})).text,/indisponíveis/);
+ assert.match((await handleBasicPoll(ctx,input,{registry,env:{RUNNER_SDK:"gitplog"},now})).text,/indisponíveis/);
+});
+test("bound ordinary candidate uses verified preparation, approval recheck and no retry",async()=>{
+ const {handleBasicPoll}=require("../src/utils/gitplogPollCommand");
+ const ctx={...localCtx,sessionId:"gitplog-candidate",sock:{}};
+ const input={name:"Q",values:["A","B"],selectableCount:1};let approvals=true,preparations=0,sends=0;
+ const registry={has:s=>s===ctx.sock,commandAvailable:()=>approvals,prepare:async(c,p)=>{assert.equal(c,ctx);assert.deepEqual(p,input);preparations++;return async()=>{sends++;throw Error("uncertain");};}};
+ const opts={registry,env:{RUNNER_SDK:"gitplog"},now};
+ approvals=false;assert.match((await handleBasicPoll(ctx,input,opts)).text,/indisponíveis/);
+ assert.equal(preparations,0);approvals=true;
+ assert.equal((await handleBasicPoll(ctx,input,opts)).status,"submission_uncertain");
+ assert.equal(sends,1);
+ registry.prepare=async()=>{approvals=false;return async()=>{sends++;};};
+ assert.match((await handleBasicPoll(ctx,input,opts)).text,/Nenhuma enquete enviada/);
+ assert.equal(sends,1);
+});

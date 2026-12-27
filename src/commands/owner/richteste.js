@@ -14,6 +14,16 @@ module.exports={name:"richteste",description:"Diagnóstico e piloto de tabela na
   await send(result.code==="pilot_used"?"O teste já foi solicitado nesta conexão.":"Piloto Gitplog indisponível nesta sessão.");
   return result;
  }
+ // Never run historical native serializers against a candidate socket.
+ if(!["observar","investigar","parar","inspecionar"].includes(mode)){
+  const registry=require("../../utils/gitplogPublicPoll").registry;
+  const provider=require("../../utils/gitplogPollRouting").providerFor(ctx,{registry});
+  if(provider!=="baileys"){
+   if(!allowedOwnerChat(ctx)||ctx.isInternal||ctx.aiToolCall===true)return {ok:false,code:"forbidden"};
+   await send("Diagnóstico legado disponível apenas no Baileys. Use o adaptador Gitplog.");
+   return {ok:false,code:"legacy_sdk_unavailable"};
+  }
+ }
  if(["observar","investigar","parar"].includes(mode)){
   const {observer,formatComparison}=require("../../utils/aiRichObserver");
   const result=mode==="observar"?observer.arm(ctx):mode==="parar"?observer.stop(ctx):observer.compare(ctx);
