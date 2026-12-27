@@ -40,9 +40,23 @@ def request(url, method, headers, data=None):
         return code, b''
 
 
+def validate_config(origin, key, uid, email, password):
+    if not re.fullmatch(r'https://[a-z0-9]{20}\.supabase\.co', origin):
+        raise ValueError('INVALID_PROJECT_URL')
+    if not re.fullmatch(r'sb_publishable_[A-Za-z0-9_-]{10,200}', key):
+        raise ValueError('INVALID_PUBLISHABLE_KEY')
+    if not UUID.fullmatch(uid):
+        raise ValueError('INVALID_USER_UUID')
+    if not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', email):
+        raise ValueError('INVALID_EMAIL')
+    if len(password) < 16:
+        raise ValueError('PASSWORD_TOO_SHORT_MIN_16')
+    if len(password) > 256:
+        raise ValueError('PASSWORD_TOO_LONG_MAX_256')
+
+
 def run(origin, key, uid, email, password, call=request, report=print):
-    if not re.fullmatch(r'https://[a-z0-9]{20}\.supabase\.co', origin) or not re.fullmatch(r'sb_publishable_[A-Za-z0-9_-]{10,200}', key) or not UUID.fullmatch(uid) or '@' not in email or len(password) < 16:
-        raise ValueError('CONFIG_INVALID')
+    validate_config(origin, key, uid, email, password)
     base = origin + '/storage/v1'
     bucket = 'runner-media-private'
     path = uid + '/' + str(uuid.uuid4()) + '.png'
@@ -111,17 +125,30 @@ def run(origin, key, uid, email, password, call=request, report=print):
 
 
 def main():
-    if len(sys.argv)!=4 or not sys.stdin.isatty():
+    if len(sys.argv) != 4:
+        print('INVALID_ARGUMENT_COUNT'); return 1
+    if not sys.stdin.isatty():
         print('INTERACTIVE_TERMINAL_REQUIRED'); return 1
+    import warnings
+    warnings.simplefilter('error', getpass.GetPassWarning)
     try:
-        # Fail closed if getpass cannot disable terminal echo.
-        import warnings
-        warnings.simplefilter('error', getpass.GetPassWarning)
         email = input('E-mail do usuario exclusivo: ').strip()
+    except (Exception, KeyboardInterrupt):
+        print('EMAIL_INPUT_INTERRUPTED'); return 1
+    try:
         password = getpass.getpass('Senha (oculta): ')
+    except getpass.GetPassWarning:
+        print('TERMINAL_CANNOT_HIDE_PASSWORD'); return 1
+    except (Exception, KeyboardInterrupt):
+        print('PASSWORD_INPUT_INTERRUPTED'); return 1
+    try:
+        validate_config(*sys.argv[1:], email, password)
+    except ValueError as e:
+        print('CONFIG_FAILED ' + str(e)); return 1
+    try:
         return 0 if run(*sys.argv[1:],email,password) else 1
     except (Exception, KeyboardInterrupt):
-        print('TESTE_NAO_APROVADO: CONFIG_OU_TERMINAL'); return 1
+        print('PROBE_INTERRUPTED'); return 1
 
 if __name__ == '__main__':
     sys.exit(main())
