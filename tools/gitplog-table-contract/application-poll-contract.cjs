@@ -3,18 +3,17 @@
 // SDK, not a rewritten Baileys test. The sink only serializes synthetic data.
 // Run exclusively in the existing network-disabled, read-only CI container.
 const assert=require("node:assert/strict");
-const sdk=require("gitplog");
+const {loader}=require("./src/utils/gitplogSdkProfile");
 const {createPublicPollRegistry}=require("./src/utils/gitplogPublicPoll");
 const {createPollRouter}=require("./src/utils/gitplogPollRouting");
 const {handleAdvancedPoll}=require("./src/utils/gitplogPollCommand");
-const {assertMayConnect,validateRuntime}=require("./src/utils/gitplogRuntime");
-const factory=sdk.default||sdk.makeWASocket;
+const {assertMayConnect}=require("./src/utils/gitplogRuntime");
 const now=()=>Date.parse("2026-01-01T00:00:00.000Z");
 const env={RUNNER_SDK:"gitplog",RUNNER_AUTH_STORE:"local",RUNNER_GITPLOG_PILOT_SESSION:"gitplog-candidate"};
+const {runtime,sdk,factory}=loader.load({sessionId:"gitplog-candidate",env,purpose:"offline"});
 const codec=sdk.proto.Message;
 const cases=[];
 async function main(){
- const runtime=validateRuntime({factory,sessionId:"gitplog-candidate",env});
  assert.throws(()=>assertMayConnect(runtime),/GITPLOG_OFFLINE_MIGRATION_ONLY/);
  let captured=[];
  const socket={async sendMessage(jid,content){
