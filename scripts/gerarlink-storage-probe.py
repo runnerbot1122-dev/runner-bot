@@ -49,8 +49,8 @@ def validate_config(origin, key, uid, email, password):
         raise ValueError('INVALID_USER_UUID')
     if not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', email):
         raise ValueError('INVALID_EMAIL')
-    if len(password) < 16:
-        raise ValueError('PASSWORD_TOO_SHORT_MIN_16')
+    if not password:
+        raise ValueError('PASSWORD_EMPTY')
     if len(password) > 256:
         raise ValueError('PASSWORD_TOO_LONG_MAX_256')
 
