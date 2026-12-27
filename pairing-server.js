@@ -1,4 +1,5 @@
 require('dotenv').config();
+require('./src/utils/gitplogBootMode').assertLiveSdkMode();
 const express = require('express');
 const cors = require('cors');
 const manager = require('./src/core/manager');
