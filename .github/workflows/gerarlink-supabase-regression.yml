@@ -1,0 +1,166 @@
+name: Runner private Storage full regression
+on:
+  push:
+    branches: [fix/gerarlink-upload-diagnostics]
+    paths:
+      - 'src/commands/member/gerarlink.js'
+      - 'src/utils/signedMedia*.js'
+      - 'scripts/gerarlink-storage-probe.*'
+      - 'tests/*media*.test.js'
+      - 'tests/gerarlink-storage-probe.test.js'
+      - '.github/workflows/gerarlink-supabase-regression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Prepare independent source snapshots and verify unchanged dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/runner-gerarlink-regression"
+          mkdir -p "$work/base" "$work/candidate"
+          base=e4c78580ec70bb13e17ff3160443d796bee2ee01
+          git archive "$base" | tar -x -C "$work/base"
+          git archive HEAD | tar -x -C "$work/candidate"
+          cmp "$work/base/package.json" "$work/candidate/package.json"
+          cmp "$work/base/package-lock.json" "$work/candidate/package-lock.json"
+          for stage in base candidate; do
+            tree="$work/$stage"
+            rm -rf "$tree/src/sessions" "$tree/sessions" "$tree/src/database/storage"
+            find "$tree" -type f \( -name '.env' -o -name '.env.local' -o -name '.env.production' -o -name 'creds.json' -o -name '.altare-live.env' -o -name '.altare-preflight.env' \) -delete
+            mkdir -p "$tree/src/database/storage" "$tree/src/sessions"
+            for file in groups.json scheduledTasks.json users.json; do
+              printf '{}\n' > "$tree/src/database/storage/$file"
+            done
+          done
+          echo "WORK=$work" >> "$GITHUB_ENV"
+      - name: Install identical tracked dependencies in isolated environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$WORK/image-context"
+          cat > "$WORK/Dockerfile.regression" <<'DOCKER'
+          FROM node:24-bookworm
+          RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg python3 git openssl && rm -rf /var/lib/apt/lists/*
+          DOCKER
+          docker build -f "$WORK/Dockerfile.regression" -t runner-gerarlink-regression:local "$WORK/image-context"
+          image="$(docker image inspect --format '{{.Id}}' runner-gerarlink-regression:local)"
+          common=(--rm --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 5g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache)
+          docker run "${common[@]}" --network none "$image" sh -eu -c 'node --version; git --version; ffmpeg -version | head -1; ffprobe -version | head -1; openssl version; python3 --version'
+          echo "REGRESSION_IMAGE=$image" >> "$GITHUB_ENV"
+          docker run "${common[@]}" -v "$WORK/base:/audit" -w /audit "$image" npm ci --no-audit --no-fund
+          cp -a --reflink=auto "$WORK/base/node_modules" "$WORK/candidate/node_modules"
+      - name: Create synthetic local checkouts
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$WORK/base/scripts/gerarlink-regression-snapshot.cjs" <<'JS'
+          "use strict";
+          // Build a fresh, local-only Git fixture for checkout-dependent regression tests.
+          // Never import real .git, history, remotes, configuration or untracked files.
+          const fs=require("node:fs");
+          const path=require("node:path");
+          const {execFileSync}=require("node:child_process");
+          const {eligible}=require("./ai-project-workspace");
+          const root=fs.realpathSync(process.argv[2]);
+          if(!["base","candidate","scoped"].includes(path.basename(root))||path.basename(path.dirname(root))!=="runner-gerarlink-regression"||fs.existsSync(path.join(root,".git")))throw Error("DISPOSABLE_REGRESSION_ROOT_REQUIRED");
+          const names=[];
+          function visit(dir,relative=""){
+           for(const item of fs.readdirSync(dir,{withFileTypes:true})){
+            const name=relative?relative+"/"+item.name:item.name;
+            if(item.isSymbolicLink()||item.name.startsWith(".")||["node_modules","sessions","session","storage","config","auth","credentials","secrets","temp_backup"].includes(item.name.toLowerCase()))continue;
+            const p=path.join(dir,item.name);
+            if(item.isDirectory()){
+             if(relative||["src","tests","scripts","figurinha-com-som","docs"].includes(name))visit(p,name);
+            }else if(item.isFile()&&eligible(name)){
+             if(fs.statSync(p).size>2*1024*1024)throw Error("FIXTURE_FILE_TOO_LARGE");
+             names.push(name);
+            }
+           }
+          }
+          visit(root);
+          names.sort();
+          if(!names.includes("package.json")||!names.includes("package-lock.json")||!names.includes("src/commands/member/ping.js")||names.length>2500)throw Error("INVALID_FIXTURE_FILES");
+          const env={PATH:process.env.PATH||"/usr/bin:/bin",LANG:"C",HOME:"/tmp",GIT_CONFIG_NOSYSTEM:"1",GIT_CONFIG_GLOBAL:"/dev/null",GIT_NO_REPLACE_OBJECTS:"1",GIT_TERMINAL_PROMPT:"0",GIT_AUTHOR_NAME:"Regression Fixture",GIT_AUTHOR_EMAIL:"fixture@example.invalid",GIT_COMMITTER_NAME:"Regression Fixture",GIT_COMMITTER_EMAIL:"fixture@example.invalid"};
+          function git(args,input){
+           return execFileSync("git",["-C",root,"-c","core.hooksPath=/dev/null","-c","commit.gpgsign=false",...args],{env,input,encoding:"utf8",stdio:["pipe","pipe","pipe"],timeout:60000,maxBuffer:8*1024*1024}).trim();
+          }
+          git(["init","-q","--object-format=sha1","-b","development"]);
+          git(["add","--force","--pathspec-from-file=-","--pathspec-file-nul"],names.join("\0")+"\0");
+          git(["commit","-qm","Synthetic isolated regression snapshot"]);
+          const tracked=git(["ls-files","-z"]).split("\0").filter(Boolean).sort();
+          if(JSON.stringify(tracked)!==JSON.stringify(names)||git(["remote"])!=="")throw Error("FIXTURE_TRACKING_MISMATCH");
+          const sha=git(["rev-parse","HEAD"]);
+          if(!/^[a-f0-9]{40}$/.test(sha))throw Error("INVALID_FIXTURE_COMMIT");
+          console.log("SYNTHETIC_REGRESSION_CHECKOUT",JSON.stringify({mode:path.basename(root),files:names.length,commit:sha,realHistory:false,remote:false}));
+          JS
+          node "$WORK/base/scripts/gerarlink-regression-snapshot.cjs" "$WORK/base"
+          node "$WORK/base/scripts/gerarlink-regression-snapshot.cjs" "$WORK/candidate"
+      - name: Run full official SDK suites with networking disabled
+        shell: bash
+        run: |
+          set -euo pipefail
+          for stage in base candidate; do
+            rc=0
+            timeout 300s docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 5g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=true -v "$WORK/$stage:/audit" -w /audit "$REGRESSION_IMAGE" sh -c 'node --test --test-reporter=tap tests/*.test.js' > "$WORK/$stage.tap" 2>&1 || rc=$?
+            printf '%s\n' "$rc" > "$WORK/$stage.exit"
+          done
+          python3 - "$WORK" <<'PY'
+          import json,pathlib,re,sys
+          p=pathlib.Path(sys.argv[1])
+          report={}
+          for stage in ("base","candidate"):
+              data=(p/(stage+".tap")).read_text(errors="replace")
+              summary={k:int(v) for k,v in re.findall(r"^# (tests|pass|fail|cancelled|skipped|todo) (\d+)\s*$",data,re.M)}
+              failures=[]
+              # Only static test titles and fixed diagnostic labels, not raw TAP or stack traces.
+              data=re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]","",data)
+              for block in re.split(r"(?m)^(?=(?:not )?ok \d+ - )",data):
+                  m=re.match(r"^not ok \d+ - ([^\r\n]+)",block)
+                  if not m: continue
+                  name=m.group(1)[:240]
+                  labels=[k for k,pattern in {
+                      "sdk_identity":r"codec_version_unverified|unsupported_sdk|unsupported_transport",
+                      "assertion":r"ERR_ASSERTION|AssertionError",
+                      "module_resolution":r"MODULE_NOT_FOUND|ERR_MODULE_NOT_FOUND|Cannot find module",
+                      "network":r"ENETUNREACH|EAI_AGAIN|ECONNREFUSED|ENOTFOUND",
+                      "timeout":r"ETIMEDOUT|test timed out",
+                      "git_environment":r"not a git repository|dubious ownership|unknown revision",
+                      "permission":r"EACCES|EPERM"
+                  }.items() if re.search(pattern,block,re.I)]
+                  failures.append({"name":name,"categories":labels or ["unclassified"]})
+              report[stage]={"exit":int((p/(stage+".exit")).read_text()),"summary":summary,"failures":failures}
+              print("GERARLINK_REGRESSION",stage,json.dumps({"exit":report[stage]["exit"],"summary":summary}))
+              for item in failures: print("GERARLINK_FAILURE",stage,json.dumps(item,ensure_ascii=True))
+          b,c=report["base"],report["candidate"]
+          from collections import Counter
+          names=lambda result: Counter(x["name"] for x in result["failures"])
+          new=list((names(c)-names(b)).elements())
+          resolved=list((names(b)-names(c)).elements())
+          report["comparison"]={"candidate_only_failures":new,"baseline_only_failures":resolved,"same_reported_failure_names":names(b)==names(c)}
+          print("GERARLINK_FAILURE_COMPARISON",json.dumps(report["comparison"],ensure_ascii=True))
+          (p/"summary.json").write_text(json.dumps(report,indent=2)+"\n")
+          assert len(b["failures"])==b["summary"].get("fail") and len(c["failures"])==c["summary"].get("fail"),"FAILURE_INVENTORY_INCOMPLETE"
+          for r in (b,c):
+              assert r["exit"]==0 and r["summary"].get("tests",0)>0 and r["summary"].get("fail")==0 and r["summary"].get("cancelled")==0
+          assert c["summary"]["tests"]==b["summary"]["tests"]+18
+          assert c["summary"]["pass"]==b["summary"]["pass"]+18
+          assert c["summary"]["skipped"]==b["summary"]["skipped"]
+          print("GERARLINK_FULL_REGRESSION_OK")
+          PY
+      - name: Retain sanitized regression counts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gerarlink-supabase-regression
+          path: ${{ runner.temp }}/runner-gerarlink-regression/summary.json
+          if-no-files-found: warn
+          retention-days: 7

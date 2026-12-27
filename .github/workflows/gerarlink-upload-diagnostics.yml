@@ -1,0 +1,147 @@
+name: Runner gerarlink upload diagnostics
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix/gerarlink-upload-diagnostics]
+  pull_request:
+    paths:
+      - 'src/commands/member/gerarlink.js'
+      - 'src/utils/publicMediaLink.js'
+      - 'tests/public-media-link.test.js'
+      - '.github/workflows/gerarlink-upload-diagnostics.yml'
+permissions:
+  contents: read
+jobs:
+  media-link:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify official SDK and focused source changes
+        run: |
+          set -euo pipefail
+          node -e 'const p=require("./package.json"); if(p.dependencies.gitplog||p.dependencies["@whiskeysockets/baileys"]!=="7.2.1")process.exit(1)'
+          node --check src/commands/member/gerarlink.js
+          node --check src/utils/publicMediaLink.js
+      - name: Validate isolated private storage adapter
+        run: node --test tests/signed-media-storage.test.js tests/signed-media-runtime.test.js tests/signed-media-command.test.js tests/gerarlink-storage-probe.test.js
+      - name: Verify Python private file writer and Node reader agree
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          python3 - "$work" <<'PY'
+          import importlib.util,os,sys
+          spec=importlib.util.spec_from_file_location("probe","scripts/gerarlink-storage-probe.py")
+          m=importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+          os.chdir(sys.argv[1])
+          args=("https://abcdefghijklmnopqrst.supabase.co","sb_publishable_fixture_only","11111111-1111-4111-8111-111111111111","fixture@example.invalid","fixture'pass#123")
+          m.write_altare_config(*args)
+          assert os.stat(".altare-storage.env").st_mode & 0o777 == 0o600
+          try: m.write_altare_config(*args)
+          except FileExistsError: pass
+          else: raise AssertionError("OVERWRITE_ALLOWED")
+          PY
+          node - "$work" <<'JS'
+          const assert=require('node:assert/strict');
+          const {loadAltareStorageConfig}=require('./scripts/altare-storage-config.cjs');
+          const r=loadAltareStorageConfig(process.argv[2]);
+          assert.equal(r.status,'CONFIGURED');
+          assert.equal(r.env.RUNNER_MEDIA_STORAGE_PASSWORD,"fixture'pass#123");
+          console.log('ALTARE_PRIVATE_CONFIG_ROUNDTRIP_OK');
+          JS
+      - name: Run mocked command and bounded media tests without network
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/runner-public-media-test"
+          mkdir -p "$work/src/commands/member" "$work/src/utils" "$work/tests"
+          cp src/commands/member/gerarlink.js "$work/src/commands/member/"
+          cp src/utils/publicMediaLink.js "$work/src/utils/"
+          cp tests/public-media-link.test.js "$work/tests/"
+          docker pull node:24-bookworm-slim
+          timeout 60s docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 512m --cpus 1 --user "$(id -u):$(id -g)" -e HOME=/tmp --tmpfs /tmp:rw,noexec,nosuid,size=32m -v "$work:/audit:ro" -w /audit node:24-bookworm-slim node --test tests/public-media-link.test.js
+
+
+  catbox-synthetic-probe:
+    # Explicit manual probe only; prior HTTP 412 remains unresolved.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install only locked HTTP dependencies in temporary directory
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/catbox-probe"
+          node - "$RUNNER_TEMP/catbox-probe" <<'JS'
+          const fs=require('node:fs'),path=require('node:path');
+          const lock=require('./package-lock.json');
+          const deps=Object.fromEntries(['axios','form-data'].map(k=>[k,lock.packages['node_modules/'+k].version]));
+          fs.writeFileSync(path.join(process.argv[2],'package.json'),JSON.stringify({name:'runner-catbox-synthetic-probe',private:true,version:'1.0.0',dependencies:deps}));
+          console.log('HTTP_PROBE_VERSIONS',JSON.stringify(deps));
+          JS
+          cd "$RUNNER_TEMP/catbox-probe"
+          npm install --ignore-scripts --no-audit --no-fund
+      - name: Send a single synthetic public PNG using the actual command upload path
+        shell: bash
+        run: |
+          set -euo pipefail
+          NODE_PATH="$RUNNER_TEMP/catbox-probe/node_modules" node <<'JS'
+          const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),zlib=require('node:zlib');
+          const axios=require('axios'),FormData=require('form-data');
+          const helper=require('./src/utils/publicMediaLink');
+          // Entirely synthetic 2x2 RGB PNG. No personal data, no account credentials.
+          function chunk(type,data){
+            const name=Buffer.from(type),body=Buffer.concat([name,data]);
+            let c=0xffffffff;
+            for(const x of body){c^=x;for(let i=0;i<8;i++)c=(c>>>1)^((c&1)?0xedb88320:0);}
+            const n=Buffer.alloc(4),crc=Buffer.alloc(4);
+            n.writeUInt32BE(data.length);crc.writeUInt32BE((c^0xffffffff)>>>0);
+            return Buffer.concat([n,body,crc]);
+          }
+          const ih=Buffer.alloc(13);ih.writeUInt32BE(2,0);ih.writeUInt32BE(2,4);ih[8]=8;ih[9]=2;
+          const bytes=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',ih),chunk('IDAT',zlib.deflateSync(Buffer.from([0,20,90,160,20,90,160,0,20,90,160,20,90,160]))),chunk('IEND',Buffer.alloc(0))]);
+          const source=fs.readFileSync('src/commands/member/gerarlink.js','utf8');
+          const module={exports:{}},replies=[],diagnostics=[];
+          let requests=0;
+          vm.runInNewContext(source,{module,Buffer,Error,console:{warn:(_,code)=>diagnostics.push(code)},require:id=>{
+            if(id==='axios')return {post:async(url,form,options)=>{
+              assert.equal(url,'https://catbox.moe/user/api.php');
+              assert.equal(++requests,1);
+              assert.equal(options.maxRedirects,0);
+              assert.equal(options.headers['Content-Length'],form.getLengthSync());
+              const response=await axios.post(url,form,options);
+              console.log('CATBOX_PROBE_HTTP_STATUS',response.status);
+              return response;
+            }};
+            if(id==='form-data')return FormData;
+            if(id==='@whiskeysockets/baileys')return {downloadContentFromMessage:async()=> (async function*(){yield bytes;})()};
+            if(id==='../../utils/replyNYX')return async(ctx,text)=>{replies.push(text);};
+            if(id==='../../utils/publicMediaLink')return helper;
+            if(id==='../../utils/soundStickerKit')return {};
+            throw Error('unexpected dependency');
+          }});
+          (async()=>{
+            await module.exports.execute({prefix:'7',args:[],message:{message:{imageMessage:{mimetype:'image/png',fileLength:bytes.length}}},react:async()=>{},reply:async()=>{}});
+            assert.equal(requests,1);
+            if(diagnostics.length){
+              console.log('CATBOX_SYNTHETIC_PROBE_FAILED',diagnostics[0]);
+              process.exitCode=1;return;
+            }
+            const match=replies.at(-1)?.match(/https:\/\/files\.catbox\.moe\/[A-Za-z0-9_-]+\.[A-Za-z0-9]{1,12}/);
+            assert.ok(match,'missing validated public link');
+            const url=helper.catboxUrl(match[0]);
+            const response=await axios.get(url,{timeout:15000,maxRedirects:0,responseType:'arraybuffer',maxContentLength:4096});
+            assert.ok(Buffer.from(response.data).equals(bytes),'downloaded synthetic bytes differ');
+            console.log('CATBOX_SYNTHETIC_UPLOAD_AND_DOWNLOAD_OK');
+            console.log('NETWORK_SCOPE_GITHUB_RUNNER_ONLY; ALTARE_NOT_VERIFIED');
+          })().catch(e=>{console.log('CATBOX_PROBE_FAILED',Number.isInteger(e?.response?.status)?'HTTP_'+e.response.status:'verification_or_transport_failed');process.exitCode=1;});
+          JS

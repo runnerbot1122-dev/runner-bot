@@ -39,7 +39,7 @@ test("gerarlink accepts an ordinary quoted image without additional arguments",a
  const source=fs.readFileSync(path.join(__dirname,"../src/commands/member/gerarlink.js"),"utf8");
  const bytes=Buffer.from([255,216,255,...Array(16).fill(1),255,217]);
  const calls=[],replies=[];
- class Form {append(){} getHeaders(){return {};}}
+ class Form {append(){} getHeaders(){return {};} getLengthSync(){return bytes.length+100;}}
  const module={exports:{}};
  vm.runInNewContext(source,{module,Buffer,Error,require:id=>{
   if(id==="axios")return {post:async(url)=>{calls.push(url);return {data:"https://files.catbox.moe/test.jpg"};}};
@@ -54,4 +54,39 @@ test("gerarlink accepts an ordinary quoted image without additional arguments",a
  assert.deepEqual(calls,["https://catbox.moe/user/api.php"]);
  assert.match(replies.at(-1),/Link público gerado/);
  assert.match(replies.at(-1),/Nome :: https:\/\/files.catbox.moe\/test.jpg/);
+});
+
+test("upload failures report safe stage-specific diagnosis, never raw response contents",async()=>{
+ const fs=require("node:fs"),vm=require("node:vm"),path=require("node:path");
+ const helper=require("../src/utils/publicMediaLink");
+ const source=fs.readFileSync(path.join(__dirname,"../src/commands/member/gerarlink.js"),"utf8");
+ const bytes=Buffer.from([255,216,255,...Array(16).fill(1),255,217]);
+ for(const [failure,expected] of [
+  [{response:{status:403,data:"PRIVATE_RESPONSE"}},"CATBOX_HTTP_403"],
+  [{response:{status:503,data:"PRIVATE_RESPONSE"}},"CATBOX_HTTP_503"],
+  [{code:"ENOTFOUND",message:"PRIVATE_RESPONSE"},"CATBOX_ENOTFOUND"],
+  [{code:"ECONNABORTED",message:"PRIVATE_RESPONSE"},"CATBOX_ECONNABORTED"],
+  [null,"CATBOX_INVALID_RESPONSE"]
+ ]){
+  const replies=[],logs=[],module={exports:{}};
+  class Form{append(){}getHeaders(){return {"content-type":"multipart/form-data; boundary=fixture"};}getLengthSync(){return 256;}}
+  vm.runInNewContext(source,{module,Buffer,Error,Number,console:{warn:(...a)=>logs.push(a.join(" "))},require:id=>{
+   if(id==="axios")return {post:async(url,form,options)=>{
+    assert.equal(options.headers["Content-Length"],256);
+    assert.equal(options.maxRedirects,0);
+    if(failure)throw failure;
+    return {data:"PRIVATE_RESPONSE"};
+   }};
+   if(id==="form-data")return Form;
+   if(id==="@whiskeysockets/baileys")return {downloadContentFromMessage:async()=> (async function*(){yield bytes;})()};
+   if(id==="../../utils/replyNYX")return async(ctx,text)=>{replies.push(text);};
+   if(id==="../../utils/publicMediaLink")return helper;
+   if(id==="../../utils/soundStickerKit")return {};
+   throw Error("unexpected dependency");
+  }});
+  await module.exports.execute({prefix:"7",args:[],message:{message:{imageMessage:{mimetype:"image/jpeg",fileLength:bytes.length}}},react:async()=>{},reply:async()=>{}});
+  assert.ok(replies.at(-1).includes(expected));
+  assert.ok(logs.at(-1).includes(expected));
+  assert.doesNotMatch(JSON.stringify([replies,logs]),/PRIVATE_RESPONSE/);
+ }
 });
