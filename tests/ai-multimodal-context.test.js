@@ -168,3 +168,29 @@ test("captioned attachment and voice note quote select an exact prior answer wit
  const privateVoice={audioMessage:{ptt:true,viewOnce:true,contextInfo:info}};
  assert.equal(store.begin({...owner,message:{...owner.message,message:privateVoice}}).referenced,null);
 });
+
+test("explicit media type references recover the correct delivered summary despite later unrelated turns",async()=>{
+ const {mediaHistory,typedReference}=require("../src/utils/aiMultimodalContext");
+ const store=createMultimodalContext(),owner={...ctx(),sock:{user:{id:"555@s.whatsapp.net"}}};
+ const sent=id=>({key:{id,remoteJid:owner.chat,fromMe:true}});
+ store.complete(store.begin(owner),"document","Resuma","Prazo: 30 de dezembro.",sent("PDF_1"));
+ store.complete(store.begin(owner),"image","Analise","Imagem de teste.",sent("IMG_1"));
+ for(let i=0;i<3;i++)store.complete(store.begin(owner),"text","Outro assunto","Resposta "+i);
+ const task=store.begin(owner);
+ assert.equal(task.history.length,3);
+ assert.equal(typedReference("e aquele PDF?"),"document");
+ assert.equal(typedReference("Crie um PDF"),null);
+ assert.equal(typedReference("compare aquele PDF com essa imagem"),null);
+ assert.equal(isFollowup(task,"Qual era o prazo daquele PDF?"),true);
+ await answerFollowup(task,"Qual era o prazo daquele PDF?",{ask:async messages=>{
+   assert.match(messages[1].content,/Prazo: 30 de dezembro/);
+   assert.doesNotMatch(messages[1].content,/Imagem de teste|Outro assunto|PDF_1/);
+   return {text:"30 de dezembro."};
+ }});
+ assert.match(mediaHistory(task,"compare com a imagem anterior"),/Imagem de teste/);
+ assert.doesNotMatch(mediaHistory(task,"compare com a imagem anterior"),/Prazo/);
+ const missing=await answerFollowup(task,"Sobre o vídeo anterior, qual a duração?",{ask:()=>assert.fail("do not invent missing media")});
+ assert.match(missing.text,/Reenvia o arquivo/);
+ const other=store.begin({...owner,sessionId:"other"});
+ assert.equal(isFollowup(other,"Qual era o prazo daquele PDF?"),false);
+});

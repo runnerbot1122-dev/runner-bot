@@ -2,7 +2,10 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
 const {Readable}=require("node:stream");
-const {directVoice,selectVoice,createVoiceConversation}=require("../src/utils/aiVoiceConversation");
+const {directVoice,selectVoice,createVoiceConversation:realVoiceConversation}=require("../src/utils/aiVoiceConversation");
+const {createTextDelivery}=require("../src/utils/aiTextReplyDelivery");
+// Keep these transport fixtures independent of the project's configured channel.
+const createVoiceConversation=options=>realVoiceConversation({sendText:createTextDelivery({channel:()=>null}),...options});
 const chat="123-456@g.us",sender="333@s.whatsapp.net";
 const node={ptt:true,mimetype:"audio/ogg; codecs=opus",seconds:1};
 const enabled={mode:"owner",explicit:true};
@@ -180,4 +183,15 @@ test("ambiguous native voice delivery does not resend the answer as text",async(
  assert.equal(await run(c),true);
  assert.equal(sends,1);assert.equal(commits,0);
  assert.deepEqual(logs,[{phase:"tts_delivery",code:"timeout",status:null}]);
+});
+
+test("voice-to-text fallback preserves configured channel and returns the actual delivery key",async()=>{
+ const c=context(),sent=[],commits=[];
+ const branding={forwardingScore:1,isForwarded:true,forwardedNewsletterMessageInfo:{newsletterJid:"123@newsletter",serverMessageId:12,newsletterName:"Bot de teste",contentType:"UPDATE"}};
+ const delivered={key:{id:"VOICE_REPLY",remoteJid:chat,fromMe:true}};
+ c.sock.sendMessage=async(...args)=>{sent.push(args);return delivered;};
+ const run=createVoiceConversation({sendText:createTextDelivery({channel:()=>branding}),getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),localEnabled:()=>false,ttsEnabled:()=>false,download:async()=>Readable.from([fixture()]),ask:async()=>({text:"Resposta contextual."}),contextStore:{begin:()=>({history:[]}),complete:(...args)=>commits.push(args)}});
+ assert.equal(await run(c),true);
+ assert.deepEqual(sent,[[chat,{text:"Resposta contextual.",contextInfo:branding},{quoted:c.message}]]);
+ assert.equal(commits.length,1);assert.equal(commits[0][4],delivered);
 });

@@ -27,7 +27,7 @@ function selectVoice(ctx,config,active,{referenced=false}={}){
     if(!["owner","all"].includes(config?.mode)||!(config.explicit===true||active))return null;
     return node;
 }
-function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMode,limiter=allow,download,ask=(prompt,bytes,options)=>require("./aiProviders").askGeminiAudio(prompt,bytes,options),contextStore=multimodal,presence=withTyping,ttsEnabled=()=>process.env.BOT_VOICE_TTS!=="false",synthesize=text=>require("./aiVoiceTts").synthesizeVoice(text),log=info=>console.warn("[IA:voice]",JSON.stringify(info)),localEnabled=()=>process.env.BOT_LOCAL_TRANSCRIPTION==="true",transcribe=bytes=>require("./aiLocalWhisper").transcribe(bytes),localFallbackEnabled=()=>typeof process.env.RUNNER_LOCAL_WHISPER_DIR==="string"&&require("node:path").isAbsolute(process.env.RUNNER_LOCAL_WHISPER_DIR)}={}){
+function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMode,limiter=allow,download,ask=(prompt,bytes,options)=>require("./aiProviders").askGeminiAudio(prompt,bytes,options),contextStore=multimodal,presence=withTyping,ttsEnabled=()=>process.env.BOT_VOICE_TTS!=="false",synthesize=text=>require("./aiVoiceTts").synthesizeVoice(text),log=info=>console.warn("[IA:voice]",JSON.stringify(info)),localEnabled=()=>process.env.BOT_LOCAL_TRANSCRIPTION==="true",transcribe=bytes=>require("./aiLocalWhisper").transcribe(bytes),localFallbackEnabled=()=>typeof process.env.RUNNER_LOCAL_WHISPER_DIR==="string"&&require("node:path").isAbsolute(process.env.RUNNER_LOCAL_WHISPER_DIR),sendText=require("./aiTextReplyDelivery").sendText}={}){
     let active=0;
     return async ctx=>{
         if(!allowedOwnerChat(ctx)||ctx.naturalOwnerVerified!==true||!directVoice(ctx.message))return false;
@@ -108,7 +108,7 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
                 }
                 if(voiceEnabled&&!require("./aiVoiceTts").speechText(text))log({phase:"tts",code:"tts_text",status:null});
                 phase="delivery";
-                const delivered=await require("./aiTextReplyDelivery").sendText(ctx,require("./aiReplyPersonalization").personalize(ctx,text));
+                const delivered=await sendText(ctx,require("./aiReplyPersonalization").personalize(ctx,text));
                 contextStore.complete(task,"voice","Mensagem de voz do usuário (sem transcrição armazenada)",text,delivered);
             },{type:voiceEnabled?"recording":"composing",maxMs:120000});
         }catch(error){
