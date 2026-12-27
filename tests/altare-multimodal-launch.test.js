@@ -1,6 +1,6 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict");
-const {targetCommit,expectedChanges,updateCandidate}=require("../scripts/altare-multimodal-launch");
+const {targetCommit,expectedChanges,updateCandidate,summarizeAiRuntime}=require("../scripts/altare-multimodal-launch");
 const [base]=Object.keys(expectedChanges),changed=expectedChanges[base];
 function fixture({current=base,diff=changed,dirty="",failTest=false,wrongFetch=false}={}){
  const calls=[];
@@ -37,4 +37,18 @@ test("test failure rolls back to exact original snapshot and an already installe
  updateCandidate(installed.run);
  assert.ok(!installed.calls.some(a=>a[1]==="fetch"||a[1]==="checkout"));
  assert.throws(()=>updateCandidate(fixture({current:targetCommit,dirty:" M src/utils/aiVision.js"}).run),/LOCAL_CHANGES_PRESENT/);
+});
+
+test("effective AI status distinguishes default fallback chain from other configured providers without exposing key values",()=>{
+ const secret="fake-secret-never-log";
+ const s=summarizeAiRuntime({GEMINI_API_KEY:" ",OPENROUTER_API_KEY:secret,NVIDIA_API_KEY:"",GROQ_API_KEY:secret,ANTHROPIC_API_KEY:secret,BOT_LOCAL_TRANSCRIPTION:"true",BOT_AI_PROGRESSIVE_TEXT:"true",BOT_AI_MULTIMODAL:"true",BOT_VOICE_TTS:"false"});
+ assert.deepEqual(s,{naturalDefaultChain:["openrouter"],otherConfiguredTextProviders:["groq","claude"],localTranscription:true,progressiveText:true,personalization:true,multimodal:true,tts:false});
+ assert.ok(!JSON.stringify(s).includes(secret));
+});
+test("unconfigured default chain and inactive local transcription are explicit",()=>{
+ const s=summarizeAiRuntime({BOT_AI_PERSONALIZED_REPLY:"false",BOT_VOICE_TTS:"false"});
+ assert.deepEqual(s.naturalDefaultChain,[]);
+ assert.deepEqual(s.otherConfiguredTextProviders,[]);
+ assert.equal(s.localTranscription,false);
+ assert.equal(s.personalization,false);
 });

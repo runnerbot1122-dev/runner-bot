@@ -153,6 +153,20 @@ function localPreflight(){
  for(const [name,cmd,args] of [['python','python3',['--version']],['venv','python3',['-c','import venv']],['pip','python3',['-m','pip','--version']],['cmake','cmake',['--version']],['cxx','c++',['--version']],['make','make',['--version']],['ffmpeg','ffmpeg',['-version']],['ffprobe','ffprobe',['-version']]])console.log('[LOCAL] '+name+'='+check(cmd,args));
  console.log('[LOCAL] ALTARE_LOCAL_PREFLIGHT_COMPLETE (no model installed or inference run)');
 }
+// Describe effective runtime configuration only; never print values, tokens or paths.
+function summarizeAiRuntime(env){
+ const configured=k=>typeof env[k]==='string'&&env[k].trim().length>0;
+ const keys={gemini:'GEMINI_API_KEY',openrouter:'OPENROUTER_API_KEY',nvidia:'NVIDIA_API_KEY',groq:'GROQ_API_KEY',claude:'ANTHROPIC_API_KEY'};
+ return {
+  naturalDefaultChain:['gemini','openrouter','nvidia'].filter(p=>configured(keys[p])),
+  otherConfiguredTextProviders:['groq','claude'].filter(p=>configured(keys[p])),
+  localTranscription:env.BOT_LOCAL_TRANSCRIPTION==='true',
+  progressiveText:env.BOT_AI_PROGRESSIVE_TEXT==='true',
+  personalization:env.BOT_AI_PERSONALIZED_REPLY!=='false',
+  multimodal:env.BOT_AI_MULTIMODAL==='true',
+  tts:env.BOT_VOICE_TTS!=='false'
+ };
+}
 async function main(){
  const vaultConfig=readPrivate('.altare-preflight.env',vaultKeys);
  if(vaultKeys.some(k=>!vaultConfig[k]))throw Error('VAULT_CONFIG_MISSING');
@@ -189,7 +203,7 @@ async function main(){
  const tmp=await fsp.mkdtemp(path.join(os.tmpdir(),'altare-launch-'));
  try{const r=await verifySettings({vault,namespace:remote.namespace,storageDir:tmp,readSnapshot,restoreSnapshot});console.log('[LAUNCH] SETTINGS_OK revision '+r.revision);}
  finally{await fsp.rm(tmp,{recursive:true,force:true});}
- console.log('[LAUNCH] IA configurada: '+['GEMINI_API_KEY','GROQ_API_KEY','OPENROUTER_API_KEY','ANTHROPIC_API_KEY','NVIDIA_API_KEY'].filter(k=>Boolean(live[k])).length+' provedor(es)');
+ console.log('[LAUNCH] IA chaves configuradas antes da politica de elegibilidade: '+['GEMINI_API_KEY','GROQ_API_KEY','OPENROUTER_API_KEY','ANTHROPIC_API_KEY','NVIDIA_API_KEY'].filter(k=>Boolean(live[k])).length+' provedor(es)');
  console.log('[LAUNCH] Media Engine configurado: '+Boolean(live.RUNNER_MEDIA_API_KEY));
  console.log('[LAUNCH] Multimidia independente: true');
  console.log('[LAUNCH] Play local yt-dlp: true');
@@ -226,6 +240,7 @@ async function main(){
  console.log('[AI] PROGRESSIVE_COMPLETED_TEXT_ENABLED');
  console.log('[AI] OCCASIONAL_REPLY_PERSONALIZATION_ENABLED');
  console.log('[AI] LOCAL_OCR_DISABLED; no provider changes');
+ console.log('[AI] EFFECTIVE_RUNTIME '+JSON.stringify(summarizeAiRuntime(env)));
  console.log('[LAUNCH] Gemini desativado; transcricao local sem resposta gerativa.');
  console.log('[LAUNCH] Inicializando sessao local do Runner Bot.');
  const child=spawn(process.execPath,['index.js'],{cwd:dir,env,stdio:['ignore','inherit','inherit']});
@@ -235,4 +250,4 @@ async function main(){
 }
 if(require.main===module)main().catch(e=>{const message=String(e.code||e.message||'UNKNOWN');console.error('[LAUNCH] ALTARE_CONFIG_FAILED: '+(/^[A-Z0-9_]{1,60}$/.test(message)?message:'VERIFICATION_FAILED'));setInterval(()=>{},60000);});
 
-module.exports={targetCommit,expectedChanges,updateCandidate};
+module.exports={targetCommit,expectedChanges,updateCandidate,summarizeAiRuntime};
