@@ -1,11 +1,4 @@
-const {
-    default: makeWASocket,
-    useMultiFileAuthState,
-    DisconnectReason,
-    fetchLatestWaWebVersion,
-    downloadMediaMessage,
-    normalizeMessageContent
-} = require("@whiskeysockets/baileys");
+const {loader: sdkLoader}=require("../utils/gitplogSdkProfile");
 
 const Pino = require("pino");
 const logger = require("../utils/logger");
@@ -176,9 +169,8 @@ function registrarErroListener(contexto, erro) {
 }
 
 async function iniciarConexao(id, cicloVida = {}){
-    const {validateRuntime,assertMayConnect}=require("../utils/gitplogRuntime");
-    const sdkRuntime=validateRuntime({factory:makeWASocket,sessionId:id});
-    assertMayConnect(sdkRuntime);
+    const {runtime:sdkRuntime,sdk,factory:makeWASocket}=sdkLoader.load({sessionId:id,purpose:"live"});
+    const {useMultiFileAuthState,DisconnectReason,fetchLatestWaWebVersion,downloadMediaMessage,normalizeMessageContent}=sdk;
     if(pollCanarySession!==null&&pollCanarySession!==id){
         throw erroConfiguracaoPareamento("Modo experimental de enquete exige processo de sessão única; reinicie sem o modo para abrir outras sessões");
     }
@@ -204,7 +196,7 @@ async function iniciarConexao(id, cicloVida = {}){
         try{
             managed=await openManagedVaultAuth({
                 namespace:remote.namespace,
-                baileys:require("@whiskeysockets/baileys"),
+                baileys:sdk,
                 onFatal:()=>{
                     console.error("[AUTH] Falha de persistência ou bloqueio; encerrando processo.");
                     process.exit(1);
@@ -225,7 +217,7 @@ async function iniciarConexao(id, cicloVida = {}){
     if(process.env.BOT_DEV_POLL_ACCEPTANCE === "true" && process.env.BOT_DEV_POLL_TEST_SESSION === id){
         try{
             if(connectionSessionIds.size!==1)throw Error("multi_session_process");
-            pollCanary=require("../utils/aiPollCanary").configureConnection({id,state,baileys:require("@whiskeysockets/baileys")});
+            pollCanary=require("../utils/aiPollCanary").configureConnection({id,state,baileys:sdk});
             if(pollCanary)pollCanarySession=id;
         }catch(error){
             // Only predefined diagnostic codes are safe to log; never log credentials,
@@ -266,12 +258,12 @@ async function iniciarConexao(id, cicloVida = {}){
     }
 
     const gitplogPilotBinding=require("../utils/gitplogTablePilot").pilot.bind({socket:sock,factory:makeWASocket,sessionId:id,managed});
-    const gitplogPollBinding=sdkRuntime.provider==="gitplog"?require("../utils/gitplogPublicPoll").registry.bind({socket:sock,sdk:require("gitplog"),factory:makeWASocket,sessionId:id,provider:sdkRuntime.provider}):null;
+    const gitplogPollBinding=sdkRuntime.provider==="gitplog"?require("../utils/gitplogPublicPoll").registry.bind({socket:sock,sdk,factory:makeWASocket,sessionId:id,provider:sdkRuntime.provider}):null;
     const pollCanaryBinding=pollCanary?.bind(sock);
     let nativePollBinding=null;
     if(process.env.BOT_DEV_POLL_NATIVE_BASELINE==="true" && process.env.BOT_DEV_POLL_ACCEPTANCE!=="true" && process.env.BOT_DEV_POLL_TEST_SESSION===id){
         try{
-            const baseline=require("../utils/aiPollNativeBaseline").configureNative({id,state,baileys:require("@whiskeysockets/baileys"),report:phase=>console.log("[POLL-BASE] "+phase)});
+            const baseline=require("../utils/aiPollNativeBaseline").configureNative({id,state,baileys:sdk,report:phase=>console.log("[POLL-BASE] "+phase)});
             nativePollBinding=baseline?.bind(sock);
             if(nativePollBinding)console.log("[POLL-BASE] Controle nativo preparado; codec experimental desativado.");
         }catch{
