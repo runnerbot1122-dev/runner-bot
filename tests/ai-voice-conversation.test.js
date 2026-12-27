@@ -150,3 +150,34 @@ test("local fallback does not run for invalid media/provider auth or an unconfig
   assert.doesNotMatch(sent[0][1].text,/transcrever localmente/);
  }
 });
+
+test("tag mode accepts only voice notes explicitly replying to a known delivered analysis",async()=>{
+ const {createMultimodalContext,TTL}=require("../src/utils/aiMultimodalContext");
+ let time=100,downloads=0;const store=createMultimodalContext({now:()=>time});
+ const c=context(),sent=[];
+ c.sock.sendMessage=async(...args)=>{sent.push(args);return {key:{id:"VOICE_OUT",remoteJid:chat,fromMe:true}};};
+ store.complete(store.begin(c),"document","Resuma","Prazo 30 de dezembro.",{key:{id:"PDF_OUT",remoteJid:chat,fromMe:true}});
+ store.complete(store.begin(c),"image","Analise","Outro assunto.",{key:{id:"IMAGE_OUT",remoteJid:chat,fromMe:true}});
+ const quote={stanzaId:"PDF_OUT",participant:"555@s.whatsapp.net",remoteJid:chat,quotedMessage:{conversation:"Texto falso."}};
+ const reply=info=>({...c,message:{...c.message,message:{audioMessage:{...node,contextInfo:info}}}});
+ const run=createVoiceConversation({contextStore:store,getSettings:()=>({mode:"tag",explicit:true}),mode:()=>null,limiter:()=>true,localEnabled:()=>false,ttsEnabled:()=>false,presence:(_c,fn)=>fn(),download:async()=>{downloads++;return Readable.from([fixture()]);},ask:async(_prompt,_bytes,opts)=>{
+  assert.match(opts.history,/Prazo 30 de dezembro/);
+  assert.doesNotMatch(opts.history,/Outro assunto|Texto falso/);
+  return {text:"O prazo é 30 de dezembro."};
+ }});
+ assert.equal(await run(c),false);
+ for(const info of [{...quote,stanzaId:"UNKNOWN"},{...quote,participant:sender},{...quote,remoteJid:"999@g.us"},{...quote,expiration:60}])assert.equal(await run(reply(info)),false);
+ assert.equal(await run({...reply(quote),sessionId:"other"}),false);
+ assert.equal(downloads,0);
+ assert.equal(await run(reply(quote)),true);
+ assert.equal(downloads,1);assert.equal(sent.length,1);
+ time+=TTL;assert.equal(await run(reply(quote)),false);assert.equal(downloads,1);
+});
+test("ambiguous native voice delivery does not resend the answer as text",async()=>{
+ const c=context(),logs=[];let sends=0,commits=0;
+ c.sock.sendMessage=async()=>{sends++;throw Object.assign(Error("unknown submission state"),{code:"timeout"});};
+ const run=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),localEnabled:()=>false,ttsEnabled:()=>true,download:async()=>Readable.from([fixture()]),ask:async()=>({text:"Resposta."}),synthesize:async()=>fixture(),contextStore:{begin:()=>({history:[]}),complete:()=>{commits++;}},log:info=>logs.push(info)});
+ assert.equal(await run(c),true);
+ assert.equal(sends,1);assert.equal(commits,0);
+ assert.deepEqual(logs,[{phase:"tts_delivery",code:"timeout",status:null}]);
+});
