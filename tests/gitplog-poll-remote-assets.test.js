@@ -43,3 +43,20 @@ test("rejects oversized, wrong MIME, wrong signature and compressed bodies",asyn
   await assert.rejects(fetchRemotePollAsset("https://files.catbox.moe/a.jpg",{lookup:publicLookup,request:mockRequest([item],[])}));
  }
 });
+
+test("Runner signed Storage images are fetched exactly once without forwarding bearer tokens",async()=>{
+ const origin="https://abcdefghijklmnopqrst.supabase.co";
+ const object="/storage/v1/object/sign/runner-media-private/11111111-1111-1111-1111-111111111111/22222222-2222-2222-2222-222222222222.jpg";
+ const token="?token=synthetic.payload.signature",url=origin+object+token;
+ assert.equal(normalizeRemoteImageUrl(url).href,url);
+ for(const invalid of [url+"&extra=1",url.replace("runner-media-private","other"),url.replace(".supabase.co",".example.org"),origin+object,url.replace(token,"?token=invalid")])assert.throws(()=>normalizeRemoteImageUrl(invalid),/poll_remote_asset_unavailable/);
+ const calls=[];
+ assert.deepEqual(await fetchRemotePollAsset(url,{lookup:publicLookup,request:mockRequest([{}],calls)}),jpeg);
+ assert.equal(calls.length,1);
+ const blocked=[];
+ await assert.rejects(fetchRemotePollAsset(url,{lookup:publicLookup,request:mockRequest([{status:302,headers:{location:"https://files.catbox.moe/elsewhere.jpg"}}],blocked)}),/poll_remote_asset_unavailable/);
+ assert.equal(blocked.length,1);
+ const incoming=[];
+ await assert.rejects(fetchRemotePollAsset("https://files.catbox.moe/a.jpg",{lookup:publicLookup,request:mockRequest([{status:302,headers:{location:url}}],incoming)}),/poll_remote_asset_unavailable/);
+ assert.equal(incoming.length,1);
+});
