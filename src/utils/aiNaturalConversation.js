@@ -34,8 +34,8 @@ async function answerWithPresence(ctx,provider){
         if(vision.selectImage(ctx)){
             try{
                 const result=await vision.analyzeImage(ctx,mediaOptions);
-                await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
-                multimodal.complete(task,"image",ctx.text,result.text);
+                const delivered=await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
+                multimodal.complete(task,"image",ctx.text,result.text,delivered);
             }catch(error){
                 const errors={vision_limit:"Imagem acima do limite de análise (4 MB).",vision_format:"Não consegui ler esta imagem. Envie JPEG, PNG ou WebP estático.",vision_timeout:"O download da imagem demorou demais.",vision_busy:"Já existem análises em andamento. Tente novamente.",not_configured:"Gemini não está configurado para análise de imagens.",unauthorized:"A autenticação do Gemini falhou.",rate_limit:"O limite de solicitações do Gemini foi atingido.",timeout:"A análise da imagem demorou demais.",invalid_request:"O Gemini recusou a solicitação de análise.",model_not_found:"O modelo Gemini configurado não está disponível."};
                 const info=error?.visionDiagnostic||vision.diagnostic(error,"delivery");
@@ -49,8 +49,8 @@ async function answerWithPresence(ctx,provider){
         if(audio.selectAudio(ctx)){
             try{
                 const result=await audio.analyzeAudio(ctx,mediaOptions);
-                await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
-                multimodal.complete(task,"audio",ctx.text,result.text);
+                const delivered=await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
+                multimodal.complete(task,"audio",ctx.text,result.text,delivered);
             }catch(error){
                 const errors={audio_limit:"Áudio acima do limite de 1 MB ou 60 segundos.",audio_format:"Não consegui ler este formato de áudio.",audio_container:"Não reconheci o formato do arquivo de voz.",audio_decode:"Não consegui decodificar este áudio.",vision_format:"Não consegui acessar a mídia no WhatsApp.",audio_timeout:"O download do áudio demorou demais.",audio_busy:"Já existem análises de áudio em andamento. Tente novamente.",not_configured:"Gemini não está configurado para análise de áudio."};
                 console.warn("[IA:audio]",Object.hasOwn(errors,error?.code)?error.code:"provider_error");
@@ -63,8 +63,8 @@ async function answerWithPresence(ctx,provider){
         if(document.selectDocument(ctx)){
             try{
                 const result=await document.analyzeDocument(ctx,mediaOptions);
-                await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
-                multimodal.complete(task,"document",ctx.text,result.text);
+                const delivered=await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
+                multimodal.complete(task,"document",ctx.text,result.text,delivered);
             }catch(error){
                 const errors={document_limit:"O PDF excede o limite de 8 MiB.",document_format:"Não consegui ler o arquivo. Envie um PDF válido.",vision_format:"Não consegui acessar o arquivo no WhatsApp.",document_timeout:"O download do PDF demorou demais.",document_busy:"Já existem análises de documentos em andamento. Tente novamente.",not_configured:"Gemini não está configurado para análise de documentos.",rate_limit:"O limite temporário de solicitações do Gemini foi atingido.",upstream_error:"O Gemini está temporariamente indisponível para análise do PDF.",timeout:"A análise do PDF demorou demais.",model_not_found:"O modelo Gemini configurado não está disponível."};
                 console.warn("[IA:document]",JSON.stringify(vision.diagnostic(error,"provider")));
@@ -77,8 +77,8 @@ async function answerWithPresence(ctx,provider){
         if(video.selectVideo(ctx)){
             try{
                 const result=await video.analyzeVideo(ctx,mediaOptions);
-                await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
-                multimodal.complete(task,"video",ctx.text,result.text);
+                const delivered=await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
+                multimodal.complete(task,"video",ctx.text,result.text,delivered);
             }catch(error){
                 const errors={video_limit:"O vídeo excede o limite de 4 MB ou 60 segundos.",video_format:"Não consegui ler o vídeo. Envie um MP4 comum.",vision_format:"Não consegui acessar o vídeo no WhatsApp.",video_timeout:"O download do vídeo demorou demais.",video_busy:"Já existe uma análise de vídeo em andamento. Tente novamente.",not_configured:"Gemini não está configurado para análise de vídeos.",invalid_request:"O modelo recusou a análise de vídeo. Se você pediu uma linha do tempo detalhada, tente uma análise geral.",rate_limit:"O limite temporário de solicitações da IA foi atingido.",timeout:"A análise do vídeo demorou demais.",model_not_found:"O modelo configurado não está disponível."};
                 console.warn("[IA:video]",Object.hasOwn(errors,error?.code)?error.code:"provider_error");
@@ -88,12 +88,12 @@ async function answerWithPresence(ctx,provider){
         }
         // Explicit local help uses the existing native menu, without calling a model.
         const directText=ctx.message?.message?.conversation||ctx.message?.message?.extendedTextMessage?.text;
-        if(typeof directText==="string"&&directText.trim()===ctx.text.trim()&&await require("./aiRichMenu").richMenu.open(ctx))return;
+        if(!task?.referenced&&typeof directText==="string"&&directText.trim()===ctx.text.trim()&&await require("./aiRichMenu").richMenu.open(ctx))return;
         // Contextual media follow-ups are data-only, never routed to developer tools.
         if(isFollowup(task,ctx.text)){
             const result=await answerFollowup(task,ctx.text);
-            await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
-            multimodal.complete(task,"text",ctx.text,result.text);
+            const delivered=await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
+            multimodal.complete(task,"text",ctx.text,result.text,delivered);
             return;
         }
         if(await naturalDeveloper(ctx))return;
