@@ -64,6 +64,9 @@ async function sendRichCarousel(ctx,input,{richToken,baileys,prepareMedia,render
     const message=lib.generateWAMessageFromContent(ctx.chat,content,{userJid:ctx.sock.user.id});
     if(typeof message?.key?.id!=="string"||!message.message)throw Error("carousel_runtime_unavailable");
     verifyCarousel(message.message,lib.proto.Message);
-    await ctx.sock.relayMessage(ctx.chat,message.message,{messageId:message.key.id,additionalNodes:require("./sendMenuReferencia.funcionando").menuRelayNodes(ctx.chat)});
+    const additionalNodes=require("./sendMenuReferencia.funcionando").menuRelayNodes(ctx.chat);
+    try{await ctx.sock.relayMessage(ctx.chat,message.message,{messageId:message.key.id,additionalNodes});}
+    catch{throw Object.assign(Error("Rich carousel submission uncertain"),{code:"ai_reply_submission_uncertain"});}
+    return {key:message.key};
 }
 module.exports={validateCarousel,renderArt,buildCarousel,verifyCarousel,sendRichCarousel};

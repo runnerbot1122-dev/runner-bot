@@ -2,7 +2,7 @@
 // Provider-independent planning for verified direct owner requests. The native
 // registry remains the sole execution boundary; model output is only a proposal.
 const {allowedOwnerChat}=require("./aiOwnerChatAccess");
-const MAX_STEPS=6, MAX_OUTPUT=4000;
+const MAX_STEPS=6, MAX_OUTPUT=8000;
 const {createTaskLedger,isTaskStatus,taskSummary}=require("./aiTaskLedger");
 const taskLedger=createTaskLedger();
 const exact=(o,keys)=>o&&Object.getPrototypeOf(o)===Object.prototype&&Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k));
@@ -24,7 +24,7 @@ function verifiedStickerRequest(ctx){
 function parsePlan(raw){
  if(typeof raw!=="string"||raw.length>MAX_OUTPUT)return null;
  let value;try{value=JSON.parse(raw.trim().replace(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i,"$1"));}catch{return null;}
- if(exact(value,["answer"])&&typeof value.answer==="string"&&value.answer.trim())return {answer:value.answer.trim()};
+ if(exact(value,["answer"])&&typeof value.answer==="string"&&value.answer.trim()&&value.answer.trim().length<=4000&&!value.answer.includes("\u0000"))return {answer:value.answer.trim()};
  if(!exact(value,["steps"])||!Array.isArray(value.steps)||value.steps.length<1||value.steps.length>MAX_STEPS)return null;
  if(value.steps.some(s=>!exact(s,["name","arguments"])||typeof s.name!=="string"||!plain(s.arguments)))return null;
  const keys=value.steps.map(s=>JSON.stringify([s.name,Object.keys(s.arguments).sort().map(k=>[k,s.arguments[k]])]));
@@ -37,7 +37,7 @@ function actionRequest(text){
  if(/\b(?:nao|nunca|jamais|exemplo|hipotetico|simulacao|simule|finja)\b/.test(s)||/[\x60]/.test(s))return false;
  return /\b(?:quero|queria|preciso|pode|poderia|consegue|gostaria|mostr\w*|envi\w*|mand\w*|abr\w*|execut\w*|rod\w*|test\w*|verifi\w*|chec\w*|consult\w*|analisa\w*|analise|inspec\w*|cri\w*|faz\w*|fac\w*|lanc\w*|jog\w*|escolh\w*|sortei\w*|ger\w*|cont\w*|calcul\w*|motiv\w*|d[ae]|qual|quanto|como esta|me diz|me diga|me informa)\b/u.test(s);
 }
-async function planWithTextProvider({messages,declarations,provider,repair},{ask=(p,m,f)=>require("./aiProviders").askWithFallback(p,m,f)}={}){
+async function planWithTextProvider({messages,declarations,provider,repair},{ask=(p,m,f,o)=>require("./aiProviders").askWithFallback(p,m,f,o)}={}){
  const system=messages.find(m=>m.role==="system")?.content||"";
  const current=messages.at(-1)?.content;
  const history=messages.filter(m=>m.role!=="system").slice(0,-1).slice(-6).map(m=>({role:m.role,content:String(m.content||"").slice(0,2000)}));
@@ -48,7 +48,7 @@ async function planWithTextProvider({messages,declarations,provider,repair},{ask
  if(repair)payload.revisao={motivo:"argumentos_invalidos",ferramentas:repair.names};
  const request=[{role:"system",content:system+"\n"+policy+(repair?"\nCorrija somente os argumentos das ferramentas indicadas, preservando nomes e ordem. Se não puder corrigir, responda com answer.":"")},{role:"user",content:JSON.stringify(payload)}];
  const primary=provider||"gemini",alternatives=["openrouter","nvidia"];
- let result=await ask(primary,request,alternatives);
+ let result=await ask(primary,request,alternatives,{profile:"structured"});
  let parsed=parsePlan(result?.text);
  // Retry formatting once, before any native operation. Use another existing
  // eligible provider when possible; never forward malformed model output.
@@ -57,7 +57,7 @@ async function planWithTextProvider({messages,declarations,provider,repair},{ask
   const remaining=[...new Set([primary,...alternatives])].filter(name=>name!==used);
   const retry=request.map(m=>({...m}));
   retry[0].content+="\nA resposta anterior não correspondeu ao esquema. Retorne somente um objeto JSON válido, completo, sem explicações fora do objeto.";
-  result=await ask(remaining[0]||used,retry,remaining.slice(1));
+  result=await ask(remaining[0]||used,retry,remaining.slice(1),{profile:"structured"});
   parsed=parsePlan(result?.text);
  }
  return parsed?{...parsed,provider:result.provider}:null;

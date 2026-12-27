@@ -72,7 +72,7 @@ test("expiry, clear, mode off, and failed delivery cannot create selection histo
     await menu.presentPlan(owner,plan);
     mode="off";assert.equal(await menu.select(owner,id(2,"optiona")),false);
     mode="owner";await menu.presentPlan(owner,plan);
-    await assert.rejects(menu.select({...owner,sock:{...owner.sock,sendMessage:async()=>{throw Error("delivery failed");}}},id(3,"optiona")),/delivery failed/);
+    await assert.rejects(menu.select({...owner,sock:{...owner.sock,sendMessage:async()=>{throw Error("delivery failed");}}},id(3,"optiona")),{code:"ai_reply_submission_uncertain"});
     assert.deepEqual(store.begin(owner).history,[]);
 });
 test("clear while a selected answer is being delivered prevents late context restoration",async()=>{

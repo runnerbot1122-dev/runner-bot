@@ -25,11 +25,11 @@ function parseAction(id){
     const m=/^rich_menu\|([a-f0-9]{32})\|([a-z]+)$/.exec(id);
     return m&&(Object.hasOwn(OPTIONS,m[2])||m[2]==="back"||m[2]==="close"||/^option[a-e]$/.test(m[2]))?{token:m[1],action:m[2]}:null;
 }
-function createRichMenu({now=Date.now,sendMenu=sendDraftMenu,sendCarousel=require("./aiRichCarousel").sendRichCarousel,getSettings=ctx=>settings.get(ctx),contextStore=require("./aiMultimodalContext").context}={}){
+function createRichMenu({now=Date.now,sendMenu=sendDraftMenu,sendCarousel=require("./aiRichCarousel").sendRichCarousel,getSettings=ctx=>settings.get(ctx),contextStore=require("./aiMultimodalContext").context,sendText=require("./aiTextReplyDelivery").sendText}={}){
     const pending=new Map();
     function eligible(ctx){return ctx?.naturalOwnerVerified===true&&allowedOwnerChat(ctx)&&getSettings(ctx)?.mode!=="off";}
     function prune(){for(const [key,value] of pending)if(value.expires<=now())pending.delete(key);}
-    async function present(ctx,input,kind,fallback,answers=null){
+    async function present(ctx,input,kind,fallback,answers=null,onDelivered){
         prune();
         const scope=scopeFor(ctx).key;
         for(const [key,value] of pending)if(value.scope===scope)pending.delete(key);
@@ -40,11 +40,16 @@ function createRichMenu({now=Date.now,sendMenu=sendDraftMenu,sendCarousel=requir
         const topic=typeof ctx.text==="string"?ctx.text.trim().slice(0,240):"";
         const record={scope,kind,answers,labels,topic,expires:now()+TTL,actions:new Set(offered.map(item=>item.id))};
         pending.set(token,record);
-        try{await (kind==="carousel"?sendCarousel:sendMenu)({...ctx,command:"richhelp"},input,{richToken:token});}
-        catch{
+        let receipt;
+        try{receipt=await (kind==="carousel"?sendCarousel:sendMenu)({...ctx,command:"richhelp"},input,{richToken:token});}
+        catch(error){
+            // The relay might have succeeded despite the error. Keep the scoped
+            // token usable if the user sees the menu; never send a duplicate.
+            if(error?.code==="ai_reply_submission_uncertain")return true;
             if(pending.get(token)===record)pending.delete(token);
-            await ctx.sock.sendMessage(ctx.chat,{text:fallback},{quoted:ctx.message});
+            receipt=await sendText({...ctx,isInternal:false,isCommand:false},{text:fallback});
         }
+        if(typeof onDelivered==="function")onDelivered(receipt);
         return true;
     }
     const helpText=()=>MENU.text+"\n\n"+Object.values(OPTIONS).map(v=>v.label+": "+v.answer).join("\n\n");
@@ -96,13 +101,13 @@ function createRichMenu({now=Date.now,sendMenu=sendDraftMenu,sendCarousel=requir
         const task=contextStore.begin({...ctx,isInternal:false,isCommand:false});
         const prompt="Assunto: "+(record.topic||"Recursos da IA")+" | Opção selecionada: "+label;
         if(record.kind==="quick"||record.kind==="carousel"){
-            await present(ctx,{text:answer,buttons:NAV},"navigation",answer);
+            await present(ctx,{text:answer,buttons:NAV},"navigation",answer,null,receipt=>contextStore.complete(task,"selection",prompt,answer,receipt));
         }else{
-            await ctx.sock.sendMessage(ctx.chat,{text:answer},{quoted:ctx.message});
+            const receipt=await sendText({...ctx,isInternal:false,isCommand:false},{text:answer});
+            contextStore.complete(task,"selection",prompt,answer,receipt);
         }
-        contextStore.complete(task,"selection",prompt,answer);
         return true;
     }
     return {open,select,presentPlan,clear};
 }
-module.exports={recognizes,recognizesQuick,recognizesCarousel,parseAction,createRichMenu,richMenu:createRichMenu(),MENU,QUICK,CAROUSEL,TTL};
+module.exports={recognizes,recognizesQuick,recognizesCarousel,parseAction,createRichMenu,richMenu:createRichMenu(),MENU,QUICK,CAROUSEL,OPTIONS,TTL};
