@@ -26,26 +26,9 @@ const {createDiagnosticPlanner,formatPlan:formatDiagnosticPlan,formatResult:form
 const {selectWithGemini}=require("./aiToolSelection");
 const {readCapabilities,formatCapabilities}=require("./aiMessageCapabilities");
 const {validateAdvancedPoll,verifyAdvancedPoll,sendContent}=require("./aiAdvancedPolls");
-const {getCanary}=require("./aiPollCanary");
-const hasPollExtensions=p=>["endDate","hideVoter","canAddOption"].some(k=>Object.hasOwn(p,k));
-async function verifyRuntimePoll(p,{now=Date.now,ctx}={}){
-    const registry=require("./gitplogPublicPoll").registry;
-    if(registry.has(ctx?.sock))return registry.verifyFor(ctx,p,{now});
-    if(!hasPollExtensions(p))return verifyAdvancedPoll(p,{now});
-    const canary=getCanary(ctx?.sock);
-    return canary?canary.verifyConsolePoll(ctx,p):{supported:false};
-}
-async function prepareRuntimePoll(ctx,p,{now=Date.now}={}){
-    const registry=require("./gitplogPublicPoll").registry;
-    if(registry.has(ctx?.sock))return registry.prepare(ctx,p,{now});
-    if(!hasPollExtensions(p)){
-        const content=sendContent(p,{now});
-        return ()=>ctx.sock.sendMessage(ctx.chat,content);
-    }
-    const canary=getCanary(ctx.sock);
-    if(!canary)throw Error("advanced_poll_unavailable");
-    return canary.prepareConsoleDelivery(ctx,p);
-}
+const {router:pollRouter}=require("./gitplogPollRouting");
+const verifyRuntimePoll=pollRouter.verify;
+const prepareRuntimePoll=pollRouter.prepare;
 const {parseSendSyntax}=require("./aiConsoleSendSyntax");
 const TTL=600000,MAX_SESSIONS=8,MAX_SEEN=256;
 const PATH="src/commands/(?:member|menu)/[a-z][a-z0-9_-]{0,39}\\.js";
