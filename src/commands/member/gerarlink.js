@@ -34,10 +34,16 @@ function fileNameFor(type, content) {
 let active=0,signedRuntime;
 function signedMode(){return typeof process!=="undefined"&&process.env?.RUNNER_MEDIA_LINK_PROVIDER==="supabase";}
 function ownImage(ctx,media){
- if(ctx.isOwner!==true||ctx.isInternal===true||ctx.aiToolCall===true||media.type!=="imageMessage"||ctx.message?.key?.fromMe!==false||ctx.message?.key?.remoteJid!==ctx.chat||typeof ctx.sender!=="string"||!ctx.sender)return false;
- if(ctx.isGroup===true&&ctx.message.key.participant!==ctx.sender&&ctx.message.key.participantAlt!==ctx.sender)return false;
- if(ctx.isGroup!==true&&ctx.chat!==ctx.sender)return false;
- return !media.quoted||media.author===ctx.sender;
+ const key=ctx.message?.key;
+ if(ctx.isOwner!==true||ctx.isInternal===true||ctx.aiToolCall===true||media.type!=="imageMessage"||key?.fromMe!==false||key?.remoteJid!==ctx.chat||typeof ctx.sender!=="string"||!ctx.sender)return false;
+ // Match the same message-key aliases used by the handler; never resolve aliases
+ // from quoted content or a user-supplied lookup.
+ const group=ctx.chat.endsWith("@g.us");
+ if(group!==(ctx.isGroup===true))return false;
+ const aliases=(group?[key.participant,key.participantAlt]:[key.remoteJid,key.remoteJidAlt])
+  .filter(id=>typeof id==="string"&&/^[0-9]+(?::[0-9]+)?@(?:s\.whatsapp\.net|c\.us|lid)$/.test(id));
+ if(!aliases.includes(ctx.sender))return false;
+ return !media.quoted||aliases.includes(media.author);
 }
 // Never expose request headers, response bodies, URLs, media or raw exceptions.
 function failureCode(error,stage){
