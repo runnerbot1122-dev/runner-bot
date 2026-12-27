@@ -43,4 +43,20 @@ async function handleAdvancedPoll(ctx,text,{registry=require("./gitplogPublicPol
  try{return {status:"submitted_unverified",result:await submit()};}
  catch{return {text:"⚠️ Não consegui confirmar o envio da enquete. Confira a conversa antes de repetir.",status:"submission_uncertain"};}
 }
-module.exports={isAdvancedPollCommand,parseAdvancedPollCommand,formatPreview,previewAdvancedPoll,previewLocalPoll,handleAdvancedPoll};
+
+// The ordinary command must not bypass provider selection or the command
+// approval gate. Return null only for the existing official SDK path.
+async function handleBasicPoll(ctx,input,{registry=require("./gitplogPublicPoll").registry,env=process.env,now=Date.now}={}){
+ const provider=require("./gitplogPollRouting").providerFor(ctx,{registry,env});
+ if(provider==="baileys")return null;
+ if(provider!=="gitplog"||!registry.commandAvailable(ctx))return {text:"❌ Enquetes Gitplog ainda indisponíveis nesta sessão."};
+ let submit;
+ try{
+  const poll=require("./aiAdvancedPolls").validateAdvancedPoll(input,{now});
+  submit=await registry.prepare(ctx,poll,{now});
+  if(!registry.commandAvailable(ctx))throw Error("gitplog_command_unavailable");
+ }catch{return {text:"❌ Enquete Gitplog inválida ou indisponível. Nenhuma enquete enviada."};}
+ try{return {status:"submitted_unverified",result:await submit()};}
+ catch{return {status:"submission_uncertain",text:"⚠️ Não consegui confirmar o envio da enquete. Confira a conversa antes de repetir."};}
+}
+module.exports={isAdvancedPollCommand,parseAdvancedPollCommand,formatPreview,previewAdvancedPoll,previewLocalPoll,handleAdvancedPoll,handleBasicPoll};
