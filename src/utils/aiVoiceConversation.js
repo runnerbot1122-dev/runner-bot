@@ -53,7 +53,7 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
                 const prompt=voiceEnabled?PROMPT+" Prefira respostas faladas concisas, com até 800 caracteres, quando suficiente para responder com precisão.":PROMPT;
                 let result;
                 try{
-                    result=await ask(prompt,bytes,{history:serializeHistory(task?.history)});
+                    result=await ask(prompt,bytes,{history:serializeHistory(task?.referenced?[task.referenced]:task?.history)});
                     if(typeof result?.text!=="string"||!result.text.trim())throw Object.assign(Error("empty_response"),{code:"empty_response"});
                 }catch(primary){
                     // Local fallback only for a configured installation and
