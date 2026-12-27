@@ -70,7 +70,7 @@ function createAgent({registry,plan=geminiPlan,botName=getBotName,naturalDiagnos
     const orchestrate=createOrchestrator({registry,directCall,botName});
     return async ({ctx,messages,provider,fallback})=>{
         if(ctx.isOwner!==true)return fallback();
-        if(typeof naturalDiagnostics==="function"){
+        if(typeof naturalDiagnostics==="function"&&!(portable&&require("./aiResultFollowup").resultFollowup(ctx.text))){
             const diagnostic=await naturalDiagnostics(ctx);
             if(diagnostic)return diagnostic;
         }

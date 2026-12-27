@@ -34,6 +34,13 @@ async function answerWithPresence(ctx,provider){
             await sendText(ctx,{text:status.taskSummary(intake.taskLedger.latest(ctx))});
             return;
         }
+        // An explicit follow-up to a native numeric result must use the local
+        // task ledger rather than a media summary or a model's recollection.
+        if(intake.directOwner(ctx)&&require("./aiResultFollowup").resultFollowup(ctx.text)){
+            const result=await require("./aiFunctionCalling").runAgent({ctx,messages:[],provider,fallback:async()=>({text:"O cálculo contextual não está disponível agora.",provider:"local",diagnostic:true})});
+            if(!result.toolDelivered)await sendText(ctx,{text:result.text});
+            return;
+        }
         ctx=require("./aiAddressedMedia").addressedMediaContext(ctx,getBotName());
         const task=multimodal.begin(ctx);
         const mediaOptions={history:mediaHistory(task,ctx.text)};

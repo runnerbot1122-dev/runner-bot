@@ -115,7 +115,7 @@ test("larger PDF path preserves bytes and bounds the serialized provider request
         const result=await askGeminiDocument("Resuma o PDF",collected,{history:"Contexto anterior.",requestDocument:async config=>{
             assert.equal(config.maxBodyLength,MAX_PDF_BODY);
             assert.ok(Buffer.byteLength(JSON.stringify(config.data))<MAX_PDF_BODY);
-            assert.equal(config.timeout,75000);
+            assert.ok(config.timeout>0&&config.timeout<=75000,"remaining request timeout must stay within the 75-second budget");
             assert.equal(config.maxRedirects,0);
             const media=config.data.contents[0].parts.at(-1).inlineData;
             assert.ok(Buffer.from(media.data,"base64").equals(bytes));

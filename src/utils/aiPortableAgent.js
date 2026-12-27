@@ -6,6 +6,7 @@ const MAX_STEPS=6, MAX_OUTPUT=8000;
 const {createTaskLedger,isTaskStatus,taskSummary}=require("./aiTaskLedger");
 const taskLedger=createTaskLedger();
 const {dependencySpec,resolveDependency,requestedDependency}=require("./aiPlanDependencies");
+const {resultFollowup,resolveFollowup}=require("./aiResultFollowup");
 const exact=(o,keys)=>o&&Object.getPrototypeOf(o)===Object.prototype&&Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k));
 const plain=o=>o&&Object.getPrototypeOf(o)===Object.prototype;
 function directOwner(ctx){
@@ -75,6 +76,12 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledg
   if(busy.has(scope)||busy.size>=4)return {text:"Já estou processando uma solicitação. Tenta novamente quando terminar.",provider:"local"};
   busy.add(scope);
   try{
+   const followup=directOwner(ctx)?resultFollowup(ctx.text):null;
+   if(followup){
+    try{explicitRequest=resolveFollowup(followup,ledger.latest(ctx));}
+    catch{return {text:"Não foi possível realizar essa conta com o último resultado. Confira a expressão.",provider:"local",diagnostic:true};}
+    if(!explicitRequest)return {text:"A última tarefa deste chat não tem um resultado numérico final confirmado. Faça uma nova conta ou lance um dado primeiro.",provider:"local",diagnostic:true};
+   }
    let proposed;
    try{proposed=explicitRequest?{steps:[explicitRequest]}:await plan({messages,declarations,provider});}catch{return fallback();}
    if(!proposed)return fallback();
