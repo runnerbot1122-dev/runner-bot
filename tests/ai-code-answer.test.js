@@ -46,3 +46,32 @@ test("exact code document reference preserves complete answer for later text or 
  await answerCode(q,task,"openrouter",{system:()=>"persona",ask:async(p,m)=>{assert.equal(JSON.parse(m[1].content).referencia,text);return {text:"revisado"};}});
  assert.equal(store.begin({...q,sessionId:"other"}).referenced,null);
 });
+
+test("a concise revision can reuse the immediately preceding delivered code without a quote",async()=>{
+ const store=createMultimodalContext(),c=ctx("crie um site"),text="x".repeat(8500)+" FINAL";
+ store.complete(store.begin(c),"code",c.text,text,{key:{id:"code1",fromMe:true,remoteJid:chat}});
+ const next=ctx("melhore esse site","two"),task=store.begin(next);
+ assert.equal(wantsCode(next,task),true);
+ await answerCode(next,task,"gemini",{system:()=>"persona",ask:async(p,m)=>{assert.equal(JSON.parse(m[1].content).referencia,text);return {text:"revisado"};}});
+ const {sourceReference}=require("../src/utils/aiCodeAnswer");
+ const continuation=ctx("prossiga","three");
+ assert.equal(wantsCode(continuation,store.begin(continuation)),true);
+ const unrelated=ctx("crie um programa python","four");
+ assert.equal(sourceReference(unrelated,store.begin(unrelated)),"");
+ const stale=ctx("melhore esse site","five");
+ stale.message.message={extendedTextMessage:{text:stale.text,contextInfo:{stanzaId:"UNKNOWN",participant:"555@s.whatsapp.net",remoteJid:chat}}};
+ assert.equal(sourceReference(stale,store.begin(stale)),"");
+ store.complete(store.begin(next),"text","outro assunto","resposta");
+ assert.equal(sourceReference(next,store.begin(next)),"");
+});
+test("local speech revision sends full reference with code output profile, not the command planner",async()=>{
+ const {answerLocalVoice}=require("../src/utils/aiLocalVoiceReply");
+ const c=ctx("","audio1"),store=createMultimodalContext(),text="x".repeat(8500)+" FINAL";
+ store.complete(store.begin(c),"code","crie um site",text,{key:{id:"code1",fromMe:true,remoteJid:chat}});
+ c.message.message={audioMessage:{ptt:true,contextInfo:{stanzaId:"code1",participant:"555@s.whatsapp.net",remoteJid:chat,quotedMessage:{conversation:"<html>partial</html>"}}}};
+ const task=store.begin(c);
+ const result=await answerLocalVoice(c,"melhore esse site",task,"gemini",{system:()=>"persona",ask:async(p,m,f,o)=>{assert.deepEqual(o,{profile:"code"});assert.equal(JSON.parse(m[1].content).referencia,text);return {text:"y".repeat(8000)};}});
+ assert.equal(result.kind,"code");assert.equal(result.text.length,8000);
+ const review=await answerLocalVoice(c,"esse site ficou bom?",task,"gemini",{system:()=>"persona",ask:async(p,m,f,o)=>{assert.equal(o,undefined);const payload=JSON.parse(m[1].content);assert.equal(payload.contexto_citado,"");assert.equal(JSON.parse(payload.contexto_recente).resposta,text);return {text:"Avaliação"};}});
+ assert.equal(review.text,"Avaliação");
+});

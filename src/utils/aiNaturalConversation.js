@@ -120,15 +120,17 @@ async function answerWithPresence(ctx,provider){
             return;
         }
         // Contextual media follow-ups are data-only, never routed to developer tools.
-        const quoted=require("./aiLocalVoiceReply").quotedBotText(ctx);
+        const priorCode=task?.referenced?.kind==="code"?task.referenced:code.recentCode(ctx,task,ctx.text);
+        const contextualTask=priorCode?{...task,referenced:priorCode}:task;
+        const quoted=priorCode?"":require("./aiLocalVoiceReply").quotedBotText(ctx);
         if(quoted){
             const result=await require("./aiLocalVoiceReply").answerQuotedText(ctx,ctx.text,provider);
             const delivered=await sendText(ctx,personalize(ctx,result.text));
             multimodal.complete(task,"text",ctx.text,result.text,delivered);
             return;
         }
-        if(isFollowup(task,ctx.text)){
-            const result=await answerFollowup(task,ctx.text,{ask:messages=>require("./aiProviders").askWithFallback(provider,messages,["openrouter","nvidia"])});
+        if(isFollowup(contextualTask,ctx.text)){
+            const result=await answerFollowup(contextualTask,ctx.text,{ask:messages=>require("./aiProviders").askWithFallback(provider,messages,["openrouter","nvidia"])});
             const delivered=await sendText(ctx,personalize(ctx,result.text));
             multimodal.complete(task,"text",ctx.text,result.text,delivered);
             return;
