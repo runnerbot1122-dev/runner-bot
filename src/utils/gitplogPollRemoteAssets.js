@@ -20,7 +20,18 @@ function normalizeRemoteImageUrl(raw){
  if(u.protocol!=="https:"||u.username||u.password||u.port||u.hash||net.isIP(host)||host.includes(":")||
  !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$/.test(host)||
  /(?:^|\.)(?:localhost|local|internal|invalid|test|example|onion|home|lan)$/.test(host))throw fail();
+ // Runner's temporary Storage URLs are bearer capabilities. Only the exact
+ // generated object shape is accepted; do not allow extra query parameters.
+ if(isSignedStoragePath(u)){
+  const uuid="[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}";
+  const expected=new RegExp("^/storage/v1/object/sign/runner-media-private/"+uuid+"/"+uuid+"\\.(?:jpg|png)$");
+  if(!/^[a-z0-9]{20}\\.supabase\\.co$/.test(host)||!expected.test(u.pathname)||
+   !/^\\?token=[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/.test(u.search))throw fail();
+ }
  return u;
+}
+function isSignedStoragePath(u){
+ return u.pathname.startsWith("/storage/v1/object/sign/");
 }
 function abortable(p,signal){
  if(signal.aborted)return Promise.reject(fail());
@@ -86,8 +97,11 @@ async function fetchRemotePollAsset(raw,{lookup=dns.lookup,request=https.request
    if(!Array.isArray(addresses)||!addresses.length||addresses.some(x=>x.family!==4||!publicIPv4(x.address)))throw fail();
    const result=await abortable(readResponse(url,addresses[0].address,signal,request),signal);
    if(result.data)return result.data;
-   if(i===3)throw fail();
+   // Never follow a redirect from a signed Storage URL, nor transition a
+   // public image request to a signed URL supplied by an external server.
+   if(i===3||isSignedStoragePath(url))throw fail();
    url=normalizeRemoteImageUrl(new URL(result.location,url).toString());
+   if(isSignedStoragePath(url))throw fail();
   }
   throw fail();
  }catch{throw fail();}finally{active--;}
