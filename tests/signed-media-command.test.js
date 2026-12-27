@@ -21,6 +21,11 @@ function fixture({fail=false}={}){
 }
 test("owner image uses only selected storage and communicates expiry",async()=>{
  const x=fixture();await x.run();assert.deepEqual(x.calls,["download","signed-upload"]);assert.match(x.replies.at(-1),/Expira em 1 hora/);
+ const group=fixture();group.ctx.message.key.participant="777@lid";group.ctx.message.key.participantAlt=sender;
+ group.ctx.message.message={extendedTextMessage:{contextInfo:{participant:"777@lid",quotedMessage:{imageMessage:{mimetype:"image/jpeg"}}}}};
+ await group.run();assert.deepEqual(group.calls,["download","signed-upload"]);
+ const direct=fixture();direct.ctx.chat="777@lid";direct.ctx.isGroup=false;direct.ctx.message.key={remoteJid:"777@lid",remoteJidAlt:sender,fromMe:false};
+ await direct.run();assert.deepEqual(direct.calls,["download","signed-upload"]);
 });
 test("non-owner, third-party quote and internal request rejected before download",async()=>{
  for(const kind of ["non-owner","third-party","internal"]){
