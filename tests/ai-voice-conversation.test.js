@@ -195,3 +195,34 @@ test("voice-to-text fallback preserves configured channel and returns the actual
  assert.deepEqual(sent,[[chat,{text:"Resposta contextual.",contextInfo:branding},{quoted:c.message}]]);
  assert.equal(commits.length,1);assert.equal(commits[0][4],delivered);
 });
+
+test("local speech reply interprets the transcript once, delivers the answer and never persists the transcript",async()=>{
+ const c=context(),sent=[],commits=[];c.sock.sendMessage=async(...args)=>{sent.push(args);return {key:{remoteJid:chat,fromMe:true,id:"answer"}};};
+ let calls=0;
+ const run=createVoiceConversation({getSettings:()=>enabled,mode:()=>({provider:"openrouter"}),limiter:()=>true,presence:(_c,fn)=>fn(),localEnabled:()=>true,localReplyEnabled:()=>true,download:async()=>Readable.from([fixture()]),transcribe:async()=>"Você acha que esse site ficou bom?",answerLocal:async(ctx,transcript,task,provider)=>{calls++;assert.equal(ctx,c);assert.equal(transcript,"Você acha que esse site ficou bom?");assert.equal(provider,"openrouter");return {text:"O HTML está organizado, mas preciso ver o CSS para avaliar o visual."};},ask:()=>assert.fail("raw audio must not go to provider"),synthesize:()=>assert.fail("local TTS disabled"),contextStore:{begin:()=>({history:[]}),complete:(...args)=>commits.push(args)}});
+ assert.equal(await run(c),true);assert.equal(calls,1);assert.equal(sent.length,1);
+ assert.match(sent[0][1].text,/HTML está organizado/);assert.equal(commits.length,1);assert.ok(!JSON.stringify(commits).includes("Você acha"));
+});
+test("local voice reply failure is explicit and does not echo the transcript",async()=>{
+ const c=context(),sent=[];c.sock.sendMessage=async(...args)=>sent.push(args);
+ const run=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),localEnabled:()=>true,localReplyEnabled:()=>true,download:async()=>Readable.from([fixture()]),transcribe:async()=>"fala privada",answerLocal:async()=>{throw Object.assign(Error("secret"),{code:"not_configured"});},contextStore:{begin:()=>({history:[]}),complete:()=>assert.fail("no persistence")},log:()=>{}});
+ assert.equal(await run(c),true);assert.equal(sent.length,1);assert.match(sent[0][1].text,/não conseguiu gerar/);assert.ok(!JSON.stringify(sent).includes("fala privada"));
+});
+test("local speech reply uses only same-chat bot text quote as contextual data",async()=>{
+ const {answerLocalVoice,quotedBotText}=require("../src/utils/aiLocalVoiceReply");
+ const q={stanzaId:"html1",participant:"555@s.whatsapp.net",remoteJid:chat,quotedMessage:{conversation:"<html><h1>Barbearia</h1></html>"}};
+ const c=context({audioMessage:{...node,contextInfo:q}});
+ assert.equal(quotedBotText(c),q.quotedMessage.conversation);
+ let calls=0;
+ const result=await answerLocalVoice(c,"Esse site ficou bom?",{history:[]},"openrouter",{system:()=>"Personalidade configurada",ask:async(p,m,f)=>{calls++;assert.equal(p,"openrouter");assert.deepEqual(f,["openrouter","nvidia"]);assert.match(m[0].content,/Não apenas repita/);assert.deepEqual(JSON.parse(m[1].content),{contexto_citado:q.quotedMessage.conversation,contexto_recente:"",pergunta_falada:"Esse site ficou bom?"});return {text:"A estrutura está clara."};}});
+ assert.equal(calls,1);assert.equal(result.text,"A estrutura está clara.");
+ for(const patch of [{participant:"999@s.whatsapp.net"},{remoteJid:"999@g.us"},{expiration:1},{quotedMessage:{viewOnceMessage:{message:{conversation:"secret"}}}},{quotedMessage:{extendedTextMessage:{text:"secret",contextInfo:{expiration:1}}}}]){
+  assert.equal(quotedBotText(context({audioMessage:{...node,contextInfo:{...q,...patch}}})),"");
+ }
+ await assert.rejects(answerLocalVoice({...c,naturalOwnerVerified:false},"oi",null,"openrouter",{ask:()=>assert.fail("unauthorized")}),/voice_owner_required/);
+});
+test("explicit transcription-only mode remains unchanged",async()=>{
+ const c=context(),sent=[];c.sock.sendMessage=async(...args)=>sent.push(args);
+ const run=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),localEnabled:()=>true,localReplyEnabled:()=>false,download:async()=>Readable.from([fixture()]),transcribe:async()=>"texto pedido",answerLocal:()=>assert.fail("no provider"),contextStore:{begin:()=>assert.fail("no history")}});
+ assert.equal(await run(c),true);assert.equal(sent.length,1);assert.match(sent[0][1].text,/Transcrição local:\ntexto pedido/);
+});
