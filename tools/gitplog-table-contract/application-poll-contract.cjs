@@ -6,7 +6,7 @@ const assert=require("node:assert/strict");
 const {loader}=require("./src/utils/gitplogSdkProfile");
 const {createPublicPollRegistry}=require("./src/utils/gitplogPublicPoll");
 const {createPollRouter}=require("./src/utils/gitplogPollRouting");
-const {handleAdvancedPoll}=require("./src/utils/gitplogPollCommand");
+const {handleAdvancedPoll,handleBasicPoll}=require("./src/utils/gitplogPollCommand");
 const {assertMayConnect}=require("./src/utils/gitplogRuntime");
 const now=()=>Date.parse("2026-01-01T00:00:00.000Z");
 const env={RUNNER_SDK:"gitplog",RUNNER_AUTH_STORE:"local",RUNNER_GITPLOG_PILOT_SESSION:"gitplog-candidate"};
@@ -53,12 +53,26 @@ async function main(){
   assert.equal(Number(p.endTime),Date.parse(poll.endDate));
  }
  cases.push("command_native_serialization");
+ const basic={name:poll.name,values:poll.values,selectableCount:1};
+ const normal=await handleBasicPoll(ctx,basic,{registry,env,now});
+ assert.equal(normal.status,"submitted_unverified");
+ assert.equal(normal.result.status,"offline_serialized");
+ assert.equal(captured.length,3);
+ const plain=captured[2];
+ assert.equal(plain.name,basic.name);
+ assert.deepEqual(plain.options.map(x=>x.optionName),basic.values);
+ assert.equal(plain.selectableOptionsCount,1);
+ assert.equal(plain.hideParticipantName,false);
+ assert.equal(plain.allowAddOption,false);
+ assert.equal(Object.hasOwn(plain,"endTime"),false);
+ cases.push("ordinary_command_native_serialization");
  binding.close();
  assert.equal((await router.verify(poll,{ctx,now})).supported,false);
  await assert.rejects(router.prepare(ctx,poll,{now}),/unavailable/);
  const denied=await handleAdvancedPoll({...ctx,isOwner:false},"avancada Q | A | B",{registry,now});
  assert.match(denied.text,/dono autorizado/);
- assert.equal(captured.length,2);
+ assert.match((await handleBasicPoll(ctx,basic,{registry,env,now})).text,/indisponíveis/);
+ assert.equal(captured.length,3);
  cases.push("closed_binding_no_fallback");
  console.log("GITPLOG_APPLICATION_POLL_CONTRACT_OK",JSON.stringify({cases,serializations:captured.length,realSocket:false,credentials:false,delivery:"not_tested"}));
 }
