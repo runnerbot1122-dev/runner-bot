@@ -1,5 +1,5 @@
 "use strict";
-// A bounded, declarative carousel adapter for verified local help.
+// A bounded declarative carousel adapter for fixed help and generated informational cards.
 // No arbitrary media URLs, paths, commands or remote destinations.
 const {validateMenu}=require("./aiCommandTest");
 const ART=Object.freeze({
@@ -11,17 +11,54 @@ const ART=Object.freeze({
 });
 function exact(value,keys){return value&&Object.getPrototypeOf(value)===Object.prototype&&Object.keys(value).length===keys.length&&keys.every(k=>Object.hasOwn(value,k));}
 function clean(s,max){return typeof s==="string"&&s.trim()&&Buffer.byteLength(s,"utf8")<=max&&!/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(s);}
+function generatedAsset(asset){return typeof asset==="string"&&/^option[a-e]$/.test(asset);}
+function safeTitle(s){
+    return clean(s,60)&&!/(?:https?:\/\/|www\.|wa\.me\/|@(?:\d{5,}|all\b))/iu.test(s);
+}
 function validateCarousel(input){
     if(!exact(input,["text","cards"])||!clean(input.text,300)||!Array.isArray(input.cards)||input.cards.length<2||input.cards.length>5)throw Error("invalid_carousel");
     const cards=input.cards.map(c=>{
-        if(!exact(c,["asset","text","button"])||!Object.hasOwn(ART,c.asset)||!clean(c.text,250)||!exact(c.button,["id","label"])||c.button.id!==c.asset)throw Error("invalid_carousel");
+        const generated=generatedAsset(c?.asset);
+        if(!exact(c,generated?["asset","title","text","button"]:["asset","text","button"])||
+            (!generated&&!Object.hasOwn(ART,c.asset))||!clean(c.text,250)||!exact(c.button,["id","label"])||c.button.id!==c.asset||
+            (generated&&(!safeTitle(c.title)||c.button.label!==c.title)))throw Error("invalid_carousel");
         const button=validateMenu({text:c.text,buttons:[c.button]}).buttons[0];
-        return {asset:c.asset,text:c.text,button};
+        return {asset:c.asset,text:c.text,button,...(generated?{title:c.title}:{})};
     });
-    if(new Set(cards.map(c=>c.asset)).size!==cards.length)throw Error("invalid_carousel");
+    if(new Set(cards.map(c=>c.asset)).size!==cards.length||cards.some(c=>generatedAsset(c.asset))&&cards.some(c=>!generatedAsset(c.asset)))throw Error("invalid_carousel");
     return {text:input.text,cards};
 }
-async function renderArt(asset){
+const PALETTE=["#164e63","#312e81","#7f1d1d","#14532d","#334155"];
+const escapeXml=s=>s.replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&apos;"}[ch]));
+function titleLines(title){
+    const lines=[];let line="";
+    for(const word of title.split(/\s+/u)){
+        const chars=Array.from(word);
+        while(chars.length>22){
+            if(line){lines.push(line);line="";}
+            lines.push(chars.splice(0,22).join(""));
+        }
+        const part=chars.join("");
+        if(!part)continue;
+        if(Array.from(line+" "+part).length>22&&line){lines.push(line);line=part;}
+        else line+=(line?" ":"")+part;
+    }
+    if(line)lines.push(line);
+    return lines;
+}
+async function renderGeneratedArt(asset,title){
+    if(!generatedAsset(asset)||!safeTitle(title))throw Error("invalid_carousel");
+    const number="abcde".indexOf(asset.at(-1))+1;
+    const lines=titleLines(title);
+    const font=lines.length>3?28:38;
+    const step=font+10;
+    const svg='<svg xmlns="http://www.w3.org/2000/svg" width="720" height="405" viewBox="0 0 720 405"><rect width="720" height="405" fill="'+PALETTE[number-1]+'"/><rect x="34" y="34" width="652" height="337" rx="24" fill="none" stroke="#ffffff" stroke-opacity=".45" stroke-width="2"/><circle cx="360" cy="92" r="35" fill="#ffffff" fill-opacity=".15"/><text x="360" y="104" text-anchor="middle" fill="#fff" font-size="34" font-family="sans-serif">'+number+'</text>'+lines.map((line,i)=>'<text x="360" y="'+(190+i*step)+'" text-anchor="middle" fill="#fff" font-size="'+font+'" font-family="sans-serif">'+escapeXml(line)+'</text>').join("")+'</svg>';
+    const bytes=await require("sharp")(Buffer.from(svg)).jpeg({quality:76}).toBuffer();
+    if(bytes.length>256*1024)throw Error("carousel_media_limit");
+    return bytes;
+}
+async function renderArt(asset,title){
+    if(generatedAsset(asset))return renderGeneratedArt(asset,title);
     if(!Object.hasOwn(ART,asset))throw Error("invalid_carousel");
     const a=ART[asset];
     const svg='<svg xmlns="http://www.w3.org/2000/svg" width="720" height="405" viewBox="0 0 720 405"><rect width="720" height="405" fill="'+a.bg+'"/><g stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="none">'+a.icon+'</g><text x="360" y="345" text-anchor="middle" fill="#fff" font-size="36" font-family="sans-serif">'+a.title+'</text></svg>';
@@ -58,7 +95,7 @@ async function sendRichCarousel(ctx,input,{richToken,baileys,prepareMedia,render
     if(!/^[a-f0-9]{32}$/.test(richToken||"")||typeof ctx?.chat!=="string"||typeof ctx.sock?.user?.id!=="string"||typeof ctx.sock.relayMessage!=="function")throw Error("carousel_runtime_unavailable");
     const prepare=prepareMedia||((bytes)=>lib.prepareWAMessageMedia({image:bytes},{upload:ctx.sock.waUploadToServer}));
     const media=[];
-    for(const card of spec.cards)media.push(await prepare(await render(card.asset),card.asset));
+    for(const card of spec.cards)media.push(await prepare(await render(card.asset,card.title),card.asset));
     const content=buildCarousel(spec,richToken,media,lib.proto);
     verifyCarousel(content,lib.proto.Message);
     const message=lib.generateWAMessageFromContent(ctx.chat,content,{userJid:ctx.sock.user.id});
