@@ -73,9 +73,9 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
                         return;
                     }
                     phase="delivery";
-                    const kind=result.kind==="code"?"code":"voice";
-                    const text=kind==="code"?result.text:result.text.trim().slice(0,4000);
-                    const delivered=kind==="code"?await require("./aiCodeAnswer").deliverCode(ctx,text,{sendText}):await sendText(ctx,require("./aiReplyPersonalization").personalize(ctx,text));
+                    const kind=["code","artifact"].includes(result.kind)?result.kind:"voice";
+                    const text=kind==="voice"?result.text.trim().slice(0,4000):result.text;
+                    const delivered=kind==="artifact"?await require("./aiTextArtifact").deliverArtifact(ctx,result):kind==="code"?await require("./aiCodeAnswer").deliverCode(ctx,text,{sendText}):await sendText(ctx,require("./aiReplyPersonalization").personalize(ctx,text));
                     contextStore.complete(task,kind,"Mensagem de voz do usuário (sem transcrição armazenada)",text,delivered);
                     return;
                 }

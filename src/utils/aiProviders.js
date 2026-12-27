@@ -5,9 +5,9 @@ const DEFAULT_TIMEOUT = 60000;
 const MAX_OUTPUT = 700;
 const LONG_OUTPUT = Object.freeze({tokens:4096,chars:12000});
 const STRUCTURED_OUTPUT=Object.freeze({tokens:2048,chars:8000});
-function outputSettings(options){return options?.profile==="code"?LONG_OUTPUT:options?.profile==="structured"?STRUCTURED_OUTPUT:{tokens:MAX_OUTPUT,chars:4000};}
+function outputSettings(options){return ["code","document"].includes(options?.profile)?LONG_OUTPUT:options?.profile==="structured"?STRUCTURED_OUTPUT:{tokens:MAX_OUTPUT,chars:4000};}
 function completeText(value,provider,finish,options){
-    if(!["code","structured"].includes(options?.profile))return cleanText(value);
+    if(!["code","structured","document"].includes(options?.profile))return cleanText(value);
     const stops={gemini:["STOP"],claude:["end_turn","stop_sequence"],groq:["stop"],openrouter:["stop"],nvidia:["stop"]};
     if(!stops[provider]?.includes(finish))throw new AIProviderError("Resposta incompleta",{provider,code:"incomplete_response"});
     if(typeof value!=="string"||!value.trim())return "";

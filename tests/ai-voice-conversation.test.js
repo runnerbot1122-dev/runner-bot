@@ -242,3 +242,11 @@ test("local voice tag mode accepts only exact scoped reply when interpretation i
  const run=createVoiceConversation({getSettings:()=>({mode:"tag",explicit:true}),mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),localEnabled:()=>true,localReplyEnabled:()=>true,download:async()=>{downloads++;return Readable.from([fixture()]);},transcribe:async()=>"avalie o site",answerLocal:async(_c,_q,task)=>{assert.equal(task.referenced.answer,"HTML");return {text:"Avaliação"};},contextStore:store});
  assert.equal(await run(c),false);assert.equal(await run({...q,sessionId:"other"}),false);assert.equal(downloads,0);assert.equal(await run(q),true);assert.equal(downloads,1);assert.equal(sent.length,1);
 });
+
+test("local voice text artifact is delivered as an actual document and indexed without transcript",async()=>{
+ const c=context(),sent=[],commits=[],text="á".repeat(6000);
+ c.sock.sendMessage=async(...args)=>{sent.push(args);return {key:{remoteJid:chat,fromMe:true,id:"artifact-reply"}};};
+ const run=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),localEnabled:()=>true,localReplyEnabled:()=>true,download:async()=>Readable.from([fixture()]),transcribe:async()=>"gere um arquivo TXT",answerLocal:async()=>({kind:"artifact",format:"txt",text}),contextStore:{begin:()=>({history:[]}),complete:(...args)=>commits.push(args)}});
+ assert.equal(await run(c),true);assert.equal(sent.length,1);assert.equal(sent[0][1].fileName,"documento.txt");assert.equal(sent[0][1].document.toString("utf8"),text);
+ assert.equal(commits[0][1],"artifact");assert.equal(commits[0][3],text);assert.ok(!JSON.stringify(commits).includes("gere um arquivo TXT"));
+});

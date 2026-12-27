@@ -105,6 +105,20 @@ async function answerWithPresence(ctx,provider){
             }
             return;
         }
+        const artifact=require("./aiTextArtifact");
+        if(artifact.requestFor(ctx,ctx.text)){
+            try{
+                const result=await artifact.answerArtifact(ctx,ctx.text,task,provider);
+                if(result.kind==="artifact"){
+                    const delivered=await artifact.deliverArtifact(ctx,result);
+                    multimodal.complete(task,"artifact",ctx.text,result.text,delivered);
+                }else await sendText(ctx,{text:result.text});
+            }catch(error){
+                if(error?.code==="ai_reply_submission_uncertain"){console.warn("[IA:artifact] submission_uncertain");return;}
+                await sendText(ctx,{text:"Não consegui preparar o documento completo agora. Tente novamente com um pedido menor."});
+            }
+            return;
+        }
         // A stripped original quote is never silently substituted with the latest unrelated media.
         if(missingMediaReference(task,ctx.text)){
             await ctx.sock.sendMessage(ctx.chat,{text:"Não recebi o conteúdo da mídia citada nem encontrei uma análise anterior dela. Reenvia o arquivo pra eu conferir."},{quoted:ctx.message});
