@@ -55,3 +55,21 @@ test("both live entrypoints reject candidate mode before any persistent service 
   }
  }
 });
+
+test("shared SDK loader returns exact selected provider and refuses candidate live boot before import",()=>{
+ const {createSdkLoader}=require("../src/utils/gitplogSdkProfile");
+ const shape=f=>({default:f,useMultiFileAuthState(){throw Error("auth forbidden");},fetchLatestWaWebVersion(){throw Error("network forbidden");},downloadMediaMessage(){},normalizeMessageContent(){},DisconnectReason:{loggedOut:401}});
+ const officialSdk=shape(official),candidateSdk=shape(gitplog),calls=[];
+ const loader=createSdkLoader({official:()=>{calls.push("official");return officialSdk;},candidate:()=>{calls.push("candidate");return candidateSdk;},verify,verifyOfficial});
+ assert.equal(loader.load({sessionId:"main",env:{}}).sdk,officialSdk);
+ assert.throws(()=>loader.load({sessionId:"gitplog-candidate",env:local}),/GITPLOG_OFFLINE_MIGRATION_ONLY/);
+ assert.throws(()=>loader.load({sessionId:"main",env:local,purpose:"offline"}),/GITPLOG_SESSION_MISMATCH/);
+ assert.throws(()=>loader.load({sessionId:"main",env:{},purpose:"offline"}),/GITPLOG_OFFLINE_PROFILE_REQUIRED/);
+ const selected=loader.load({sessionId:"gitplog-candidate",env:local,purpose:"offline"});
+ assert.equal(selected.sdk,candidateSdk);
+ assert.equal(selected.factory,gitplog);
+ assert.equal(selected.runtime.offlineOnly,true);
+ assert.deepEqual(calls,["official","candidate"]);
+ const invalid=createSdkLoader({official:()=>({default:official}),verifyOfficial});
+ assert.throws(()=>invalid.load({sessionId:"main",env:{}}),/RUNNER_SDK_API_MISSING/);
+});
