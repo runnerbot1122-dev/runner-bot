@@ -94,3 +94,47 @@ test("explicit revision uses the full previous source, not a model reconstructio
  const other={...q,sessionId:"other"};
  assert.equal((await answerArtifact(other,q.text,store.begin(other),"gemini",{ask:()=>assert.fail("no stale reference")})).kind,"text");
 });
+
+test("structured table requests recognize CSV and JSON without changing ordinary document intents",()=>{
+ assert.deepEqual(intent("Crie uma planilha CSV de estudos"),{mode:"generate",format:"csv"});
+ assert.deepEqual(intent("Gere uma tabela em JSON"),{mode:"generate",format:"json"});
+ assert.deepEqual(intent("Transforme essa resposta em CSV"),{mode:"export",format:"csv"});
+ assert.deepEqual(intent("Revise essa tabela em JSON"),{mode:"revise",format:"json"});
+ assert.equal(intent("gere um arquivo CSV e um arquivo JSON"),null);
+});
+test("table schema validates all cells, rejects ragged or oversized rows and neutralizes spreadsheet formulas",()=>{
+ const {parseTable,serializeTable}=require("../src/utils/aiTableArtifact");
+ const data=parseTable(JSON.stringify({columns:["Nome","Valor"],rows:[["Item, \"A\"",12],[" =1+2",-3],["@SUM(1)",null],["linha\nnova",false]]}));
+ const csv=serializeTable(data,"csv");
+ assert.equal(csv,'"Nome","Valor"\r\n"Item, ""A""","12"\r\n"\' =1+2","-3"\r\n"\'@SUM(1)",""\r\n"linha\nnova","false"\r\n');
+ assert.deepEqual(JSON.parse(serializeTable(data,"json")),data);
+ for(const value of [{columns:["A","a"],rows:[]},{columns:["A"],rows:[[1,2]]},{columns:["A"],rows:[[{}]]},{columns:["A"],rows:Array.from({length:101},()=>[1])},{columns:["A"],rows:[],extra:1}])assert.throws(()=>parseTable(JSON.stringify(value)),{code:"artifact_table_invalid"});
+});
+test("CSV generation repairs invalid data before delivery, writes real UTF-8 CSV and rejects changed payload",async()=>{
+ const c=ctx("Crie uma tabela em CSV");let calls=0;
+ const result=await answerArtifact(c,c.text,null,"gemini",{ask:async(p,m,f,o)=>{
+  calls++;assert.equal(o.profile,"document");
+  if(calls===1)return {text:'{"columns":["A"],"rows":[[1,2]]}'};
+  assert.match(m[0].content,/não passou na validação/);return {text:'{"columns":["A"],"rows":[[1]]}'};
+ }});
+ assert.equal(calls,2);assert.equal(result.format,"csv");await deliverArtifact(c,result,{channel:()=>null});
+ assert.equal(c.sent.length,1);assert.equal(c.sent[0][1].fileName,"tabela.csv");assert.equal(c.sent[0][1].mimetype,"text/csv");
+ assert.equal(c.sent[0][1].document.toString("utf8"),"\ufeff"+result.text);
+ await assert.rejects(deliverArtifact(c,{...result,text:"changed"},{channel:()=>null}),{code:"artifact_invalid"});assert.equal(c.sent.length,1);
+});
+test("structured conversion requires exact recent source and validates model-produced table",async()=>{
+ const c=ctx("gere uma lista"),store=createMultimodalContext(),text="A: 12\nB: 8";
+ store.complete(store.begin(c),"text",c.text,text,{key});
+ const q=ctx("Transforme essa resposta em JSON","two");
+ const result=await answerArtifact(q,q.text,store.begin(q),"openrouter",{ask:async(p,m)=>{
+  assert.equal(JSON.parse(m[1].content).referencia,text);assert.equal(JSON.parse(m[1].content).modo,"export");return {text:'{"columns":["Nome","Valor"],"rows":[["A",12],["B",8]]}'};
+ }});
+ await deliverArtifact(q,result,{channel:()=>null});assert.equal(q.sent[0][1].fileName,"tabela.json");assert.deepEqual(JSON.parse(q.sent[0][1].document.toString("utf8")).rows,[["A",12],["B",8]]);
+ const other={...q,sessionId:"other"};
+ assert.equal((await answerArtifact(other,q.text,store.begin(other),"gemini",{ask:()=>assert.fail("missing source")})).kind,"text");
+});
+test("structured documents can also be generated from local voice without exposing raw audio",async()=>{
+ const c=ctx("");c.message.message={audioMessage:{ptt:true}};
+ const result=await answerLocalVoice(c,"Gere uma tabela em JSON",null,"gemini",{ask:async()=>({text:'{"columns":["Etapa"],"rows":[["Estudar"]]}'})});
+ assert.equal(result.kind,"artifact");assert.equal(result.format,"json");assert.equal(result.table.rows[0][0],"Estudar");
+});
