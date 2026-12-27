@@ -8,7 +8,7 @@ function createSignedMediaRuntime({env=process.env,post,now=Date.now}={}){
  const projectUrl=env.RUNNER_MEDIA_STORAGE_URL,publishableKey=env.RUNNER_MEDIA_STORAGE_KEY;
  const email=env.RUNNER_MEDIA_STORAGE_EMAIL,password=env.RUNNER_MEDIA_STORAGE_PASSWORD,expectedUser=env.RUNNER_MEDIA_STORAGE_USER_ID;
  if(typeof post!=="function"||typeof email!=="string"||email.length>254||!/^\S+@\S+\.\S+$/.test(email)||
- typeof password!=="string"||password.length<16||password.length>256||typeof expectedUser!=="string"||!UUID.test(expectedUser))throw Error("storage_configuration_invalid");
+ typeof password!=="string"||!password.length||password.length>256||typeof expectedUser!=="string"||!UUID.test(expectedUser))throw Error("storage_configuration_invalid");
  let cached=null,pending=null;
  async function authenticate(){
   let response;
