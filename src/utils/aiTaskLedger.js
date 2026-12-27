@@ -35,7 +35,7 @@ function createTaskLedger({now=Date.now}={}){
  }
  function step(ctx,task,index,status,result){
   const record=scope(ctx);
-  if(!record?.tasks.includes(task)||task.state!=="running"||task.steps[index]?.status!=="pending"||!["completed","handled_error","unconfirmed"].includes(status))throw Error("invalid_receipt");
+  if(!record?.tasks.includes(task)||task.state!=="running"||task.steps[index]?.status!=="pending"||!["completed","handled_error","unconfirmed","blocked"].includes(status))throw Error("invalid_receipt");
   task.steps[index].status=status;
   const observed=status==="completed"?validateResult(task.steps[index].name,result):null;
   if(observed)task.steps[index].result=observed;
@@ -63,7 +63,7 @@ function taskSummary(task){
  if(!task)return "Ainda não tenho uma tarefa recente do Agent neste chat.";
  const done=task.steps.filter(x=>x.status==="completed").length;
  const title=task.state==="completed"?"Tarefa concluída":task.state==="running"?"Tarefa em andamento":"Tarefa interrompida";
- const labels={completed:"concluída",handled_error:"falhou",unconfirmed:"não confirmada",pending:"pendente"};
+ const labels={completed:"concluída",handled_error:"falhou",unconfirmed:"não confirmada",blocked:"bloqueada antes da execução",pending:"pendente"};
  return title+": "+done+"/"+task.steps.length+" etapas.\n"+task.steps.map((s,i)=>(i+1)+". "+s.name+" — "+labels[s.status]+(s.result?" ("+resultLabel(s.result)+")":"")).join("\n");
 }
 module.exports={createTaskLedger,isTaskStatus,taskSummary,TTL};
