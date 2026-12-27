@@ -17,23 +17,56 @@ function readPrivate(name,allowed){
  return cfg;
 }
 // This release is explicitly pinned to a validated main snapshot.
-const targetCommit='83f4f71bd6b1dbc108e093ae4b6d4b5876c7ba0d';
+const targetCommit='ef3cdd2b0e21d76ba08ef45a92322ff2aa0a9fcc';
 const playPaths=['src/commands/member/play.js','src/commands/member/play_opcao.js','src/utils/runnerMediaFlow.js','src/utils/youtubeAudio.js'];
 const launcherPaths=['scripts/altare-local-transcription-launch.js','scripts/altare-whisper-preflight-launch.js'];
 const audioPaths=['src/utils/aiLocalWhisper.js','src/utils/aiVoiceConversation.js','tests/ai-local-whisper.test.js'];
 const expectedChanges=Object.freeze({
-  "7ada1eb441e40b4e8caf45c4ee7026cc54a29a4d": [
-    ".github/workflows/altare-multimodal-release.yml",
+  "83f4f71bd6b1dbc108e093ae4b6d4b5876c7ba0d": [
+    "docs/ai-agent-provider-independent.md",
     "docs/altare-multimodal-release.md",
     "scripts/altare-multimodal-launch.js",
+    "src/commands/ia/modoia.js",
+    "src/utils/aiCommandRegistry.js",
+    "src/utils/aiConversation.js",
+    "src/utils/aiFunctionCalling.js",
     "src/utils/aiLocalVoiceReply.js",
+    "src/utils/aiNaturalConversation.js",
+    "src/utils/aiPortableAgent.js",
+    "src/utils/aiRichResponse.js",
+    "src/utils/aiTaskLedger.js",
+    "tests/ai-command-registry.test.js",
+    "tests/ai-mode-provider-selection.test.js",
+    "tests/ai-portable-agent.test.js",
+    "tests/ai-task-ledger.test.js",
+    "tests/altare-multimodal-launch.test.js"
+  ],
+  "7ada1eb441e40b4e8caf45c4ee7026cc54a29a4d": [
+    ".github/workflows/altare-multimodal-release.yml",
+    "docs/ai-agent-provider-independent.md",
+    "docs/altare-multimodal-release.md",
+    "scripts/altare-multimodal-launch.js",
+    "src/commands/ia/modoia.js",
+    "src/utils/aiCommandRegistry.js",
+    "src/utils/aiConversation.js",
+    "src/utils/aiFunctionCalling.js",
+    "src/utils/aiLocalVoiceReply.js",
+    "src/utils/aiNaturalConversation.js",
+    "src/utils/aiPortableAgent.js",
+    "src/utils/aiRichResponse.js",
+    "src/utils/aiTaskLedger.js",
     "src/utils/aiVoiceConversation.js",
+    "tests/ai-command-registry.test.js",
+    "tests/ai-mode-provider-selection.test.js",
+    "tests/ai-portable-agent.test.js",
+    "tests/ai-task-ledger.test.js",
     "tests/ai-voice-conversation.test.js",
     "tests/altare-multimodal-launch.test.js"
   ],
   "258c7a4869bd94b116c6285b50690b8a17c8863a": [
     ".github/workflows/ai-local-ocr.yml",
     ".github/workflows/altare-multimodal-release.yml",
+    "docs/ai-agent-provider-independent.md",
     "docs/ai-reply-personalization.md",
     "docs/altare-multimodal-release.md",
     "docs/gitplog-integration-status.md",
@@ -48,13 +81,17 @@ const expectedChanges=Object.freeze({
     "pairing-server.js",
     "scripts/altare-local-transcription-launch.js",
     "scripts/altare-multimodal-launch.js",
+    "src/commands/ia/modoia.js",
     "src/commands/member/enquete.js",
     "src/commands/owner/richteste.js",
     "src/core/connection.js",
     "src/utils/aiAddressedMedia.js",
     "src/utils/aiAudio.js",
+    "src/utils/aiCommandRegistry.js",
     "src/utils/aiConsoleRouter.js",
+    "src/utils/aiConversation.js",
     "src/utils/aiDocument.js",
+    "src/utils/aiFunctionCalling.js",
     "src/utils/aiLocalOcr.js",
     "src/utils/aiLocalVoiceReply.js",
     "src/utils/aiMessageCapabilities.js",
@@ -62,10 +99,13 @@ const expectedChanges=Object.freeze({
     "src/utils/aiMultimodalIntent.js",
     "src/utils/aiNaturalConversation.js",
     "src/utils/aiPollSdkVersion.js",
+    "src/utils/aiPortableAgent.js",
     "src/utils/aiProgressiveDelivery.js",
     "src/utils/aiProviders.js",
     "src/utils/aiReplyPersonalization.js",
     "src/utils/aiRichMessages.js",
+    "src/utils/aiRichResponse.js",
+    "src/utils/aiTaskLedger.js",
     "src/utils/aiTextReplyDelivery.js",
     "src/utils/aiVideo.js",
     "src/utils/aiVision.js",
@@ -84,13 +124,17 @@ const expectedChanges=Object.freeze({
     "src/utils/gitplogSdkProfile.js",
     "src/utils/gitplogTablePilot.js",
     "tests/ai-addressed-media.test.js",
+    "tests/ai-command-registry.test.js",
     "tests/ai-document.test.js",
     "tests/ai-local-ocr.test.js",
     "tests/ai-message-capabilities.test.js",
+    "tests/ai-mode-provider-selection.test.js",
     "tests/ai-multimodal-context.test.js",
     "tests/ai-multimodal-intent.test.js",
+    "tests/ai-portable-agent.test.js",
     "tests/ai-progressive-delivery.test.js",
     "tests/ai-reply-personalization.test.js",
+    "tests/ai-task-ledger.test.js",
     "tests/ai-text-reply-delivery.test.js",
     "tests/ai-video.test.js",
     "tests/ai-vision.test.js",
@@ -105,6 +149,33 @@ const expectedChanges=Object.freeze({
     "tests/gitplog-public-poll.test.js",
     "tests/gitplog-runtime.test.js",
     "tests/gitplog-table-pilot.test.js"
+  ],
+  "71f97c8b3223da25254ddc929f9f0900a0a7bcf3": [
+    "docs/ai-agent-provider-independent.md",
+    "src/commands/ia/modoia.js",
+    "src/utils/aiCommandRegistry.js",
+    "src/utils/aiConversation.js",
+    "src/utils/aiFunctionCalling.js",
+    "src/utils/aiLocalVoiceReply.js",
+    "src/utils/aiNaturalConversation.js",
+    "src/utils/aiPortableAgent.js",
+    "src/utils/aiRichResponse.js",
+    "src/utils/aiTaskLedger.js",
+    "tests/ai-command-registry.test.js",
+    "tests/ai-mode-provider-selection.test.js",
+    "tests/ai-portable-agent.test.js",
+    "tests/ai-task-ledger.test.js"
+  ],
+  "b31940f6e9e7e45d38bc57696106f359e41e37b0": [
+    "docs/ai-agent-provider-independent.md",
+    "src/commands/ia/modoia.js",
+    "src/utils/aiConversation.js",
+    "src/utils/aiFunctionCalling.js",
+    "src/utils/aiNaturalConversation.js",
+    "src/utils/aiPortableAgent.js",
+    "src/utils/aiTaskLedger.js",
+    "tests/ai-mode-provider-selection.test.js",
+    "tests/ai-task-ledger.test.js"
   ]
 });
 function updateCommand(cmd,args,capture=false){
@@ -142,6 +213,7 @@ function updateCandidate(run=updateCommand){
    run(process.execPath,['--test','tests/signed-media-storage.test.js','tests/signed-media-runtime.test.js','tests/signed-media-command.test.js','tests/gerarlink-storage-probe.test.js']);
    for(const p of changedPaths.filter(p=>/\.(?:js|cjs|mjs)$/.test(p)))run(process.execPath,['--check',p]);
    run(process.execPath,['--test','--test-concurrency=1','tests/ai-addressed-media.test.js','tests/ai-document.test.js','tests/ai-local-ocr.test.js','tests/ai-multimodal-context.test.js','tests/ai-multimodal-intent.test.js','tests/ai-reply-personalization.test.js','tests/ai-text-reply-delivery.test.js','tests/ai-video.test.js','tests/gitplog-runtime.test.js','tests/gitplog-capability-restrictions.test.js','tests/gitplog-poll-command.test.js','tests/gitplog-table-pilot.test.js']);
+   run(process.execPath,['--test','--test-concurrency=1','tests/ai-portable-agent.test.js','tests/ai-task-ledger.test.js','tests/ai-mode-provider-selection.test.js','tests/ai-command-registry.test.js','tests/ai-function-calling.test.js','tests/ai-agent-orchestrator.test.js']);
    run(process.execPath,['--test','tests/ai-rich-classic3.test.js','tests/ai-rich-shape.test.js','tests/ai-rich-engine-v2.test.js','tests/ai-rich-native-pilot.test.js','tests/ai-progressive-delivery.test.js','tests/progressive-text-pilot.test.js','tests/local-graphics.test.js','tests/ai-local-whisper.test.js','tests/ai-vision.test.js','tests/ai-audio.test.js','tests/ai-voice-conversation.test.js','tests/ai-voice-tts.test.js','tests/runner-media.test.js','tests/altare-boot-options.test.js']);
  }catch(e){
    run('git',['checkout','--detach',current]);
@@ -231,8 +303,8 @@ async function main(){
  if(!registered&&(!opts.pairingNumber||live.RUNNER_ALTARE_PAIRING!=='true'))throw Error('PAIRING_NOT_AUTHORIZED');
  if(registered)env.RUNNER_ALTARE_PAIRING='false';
  try{localPreflight();}catch{console.warn('[LOCAL] PREFLIGHT_FAILED');}
- // Leave the stored key untouched; do not send requests to an ineligible provider.
- delete env.GEMINI_API_KEY;
+ // Preserve the configured Gemini key and model alongside the other providers.
+ // Local Whisper remains preferred when its model files are verified.
  applyLocalVoicePolicy(env,false);
  const whisper=path.join(__dirname,'runner-local-models','whisper-v1.7.6');
  try{
@@ -246,7 +318,7 @@ async function main(){
    console.log('[WHISPER] LOCAL_TRANSCRIPTION_ENABLED');
    console.log('[AI] LOCAL_VOICE_REPLY_ENABLED');
  }catch{console.warn('[WHISPER] LOCAL_TRANSCRIPTION_NOT_READY');}
- // Keep provider eligibility and raw audio local; only recognized text enters the existing text provider chain.
+ // When Whisper is ready, only the recognized text enters the text provider chain.
  env.RUNNER_SDK='baileys';
  env.BOT_AI_LOCAL_OCR='false';
  env.BOT_VOICE_TTS='false';
@@ -255,7 +327,7 @@ async function main(){
  console.log('[AI] OCCASIONAL_REPLY_PERSONALIZATION_ENABLED');
  console.log('[AI] LOCAL_OCR_DISABLED; no provider changes');
  console.log('[AI] EFFECTIVE_RUNTIME '+JSON.stringify(summarizeAiRuntime(env)));
- console.log('[LAUNCH] Gemini desativado; audio local com resposta de IA quando um provedor textual estiver disponivel.');
+ console.log('[LAUNCH] Gemini '+(String(env.GEMINI_API_KEY||'').trim()?'configurado':'sem chave configurada')+'; fallback textual preservado.');
  console.log('[LAUNCH] Inicializando sessao local do Runner Bot.');
  const child=spawn(process.execPath,['index.js'],{cwd:dir,env,stdio:['ignore','inherit','inherit']});
  for(const signal of ['SIGINT','SIGTERM','SIGHUP'])process.on(signal,()=>{child.kill(signal);});
