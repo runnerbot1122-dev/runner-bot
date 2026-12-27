@@ -25,12 +25,23 @@ function buildNative(t,proto){
     if(!rows||rows.length!==t.rows.length+1||!rows[0].isHeading||JSON.stringify(rows.map(r=>r.items))!==JSON.stringify([t.headers,...t.rows]))throw Error("unsupported_native_table");
     return decoded;
 }
-async function sendTable(ctx,t,{enabled=process.env.BOT_RICH_TABLES==="true",baileys,groupSafe=false}={}){
+async function sendTable(ctx,t,{enabled=process.env.BOT_RICH_TABLES==="true",baileys,groupSafe=false,env=process.env,getPilot=()=>require("./gitplogTablePilot").pilot,getRegistry=()=>require("./gitplogPublicPoll").registry}={}){
     // Structured data is trusted application output, never an arbitrary model-supplied protocol object.
     t=table(t.title,t.headers,t.rows,t.description);
     if(ctx.isGroup===true&&!(groupSafe===true&&allowedOwnerChat(ctx)))throw Error("private_table_only");
     const fallback=async()=>{await ctx.reply(plain(t));return "plain";};
-    if(!enabled||!allowedOwnerChat(ctx)||typeof ctx.sock?.relayMessage!=="function"||!ctx.sock.user?.id)return fallback();
+    if(!enabled||!allowedOwnerChat(ctx))return fallback();
+    const pilot=getPilot(),registry=getRegistry();
+    const provider=require("./gitplogPollRouting").providerFor(ctx,{registry,env});
+    if(provider!=="baileys"||pilot.has(ctx.sock)){
+        if(provider==="unbound")return fallback();
+        const submit=pilot.prepareReport(ctx,t);
+        if(!submit)return fallback();
+        // Once native submission begins, never send a second representation.
+        await submit();
+        return "native_submitted";
+    }
+    if(typeof ctx.sock?.relayMessage!=="function"||!ctx.sock.user?.id)return fallback();
     let message;
     try{
         const lib=baileys||require("@whiskeysockets/baileys");
