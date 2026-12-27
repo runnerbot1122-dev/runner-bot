@@ -58,6 +58,8 @@ async function sendDraftMenu(ctx,input,{baileys,previewToken,richToken,prepareLi
     if(typeof m?.key?.id!=="string"||!m.message)throw Error("menu_runtime_unavailable");
     verifyMenuWire(m.message,lib.proto?.Message);
     const additionalNodes=reference?reference.menuRelayNodes(ctx.chat):[{tag:"biz",attrs:{},content:[{tag:"interactive",attrs:{type:"native_flow",v:"1"},content:[{tag:"native_flow",attrs:{v:"9",name:"mixed"}}]}]}];
-    await ctx.sock.relayMessage(ctx.chat,m.message,{messageId:m.key.id,additionalNodes});
+    try{await ctx.sock.relayMessage(ctx.chat,m.message,{messageId:m.key.id,additionalNodes});}
+    catch(error){if(richToken)throw Object.assign(Error("Rich menu submission uncertain"),{code:"ai_reply_submission_uncertain"});throw error;}
+    return {key:m.key};
 }
 module.exports={parseMenuAction,parsePreviewAction,menuContent,verifyMenuWire,sendDraftMenu};

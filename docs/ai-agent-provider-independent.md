@@ -23,3 +23,6 @@ Local interpreted voice now uses the same code-output profile for explicit code-
 
 ## Native utility catalog
 The reviewed catalog adds local arithmetic, literal-text QR code, short random advice and motivation. The calculator uses a bounded expression parser instead of JavaScript evaluation. Direct simple calculations and advice can bypass the model. QR input must occur literally in the current request; QR generation does not fetch its contents. QR submission errors are not retried by the command. No new dependencies, external services, privileges, or deployment changes.
+
+## Rich response reliability
+A separate structured response profile (2048 output tokens, 8000 characters) rejects incomplete provider finish states instead of truncating structured JSON. The rich planner accepts one JSON code fence, validates explicit supported count/format and attempts one pre-delivery repair without forwarding invalid output. A declined native adapter can fall back to readable text. Native relay uncertainty does not trigger duplicate text; scoped callbacks remain usable if the original menu arrived. Selection responses now bind the actual delivery key to temporary multimodal context when available. The rich planner remains informational; no executable actions, external assets, permissions or new dependencies were added.
