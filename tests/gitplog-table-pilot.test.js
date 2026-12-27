@@ -91,3 +91,16 @@ test("unbound candidate cannot reach legacy relay and uncertain submission is ne
  await assert.rejects(sendTable(f.ctx,table,opts),/submission uncertain/);
  assert.equal(replies.length,1);
 });
+
+test("candidate rich diagnostic refuses historical codec mode before any legacy function executes",async()=>{
+ const vm=require("node:vm"),fs=require("node:fs"),path=require("node:path");
+ const source=fs.readFileSync(path.join(__dirname,"../src/commands/owner/richteste.js"),"utf8");
+ const legacy=()=>{throw Error("legacy codec called");},module={exports:{}},sent=[];
+ const ctx={isOwner:true,isGroup:false,sender:"123@s.whatsapp.net",chat:"123@s.whatsapp.net",sessionId:"gitplog-candidate",prefix:"7",message:{key:{id:"fixture",remoteJid:"123@s.whatsapp.net",fromMe:false}},sock:{sendMessage:async(jid,content)=>sent.push(content.text)}};
+ const modules={"../../utils/aiRichNativePilot":{runRichPilot:legacy},"../../utils/aiRichEngineV2":{runV2:legacy,runClassic3:legacy,matrix:legacy,fixture:legacy},"../../utils/aiOwnerChatAccess":{allowedOwnerChat:c=>c.isOwner},"../../utils/aiRichShape":{},"../../utils/responseChannelContext":{getChannelContext:()=>null,withChannel:v=>v},"../../utils/gitplogPublicPoll":{registry:{has:s=>s===ctx.sock}},"../../utils/gitplogPollRouting":require("../src/utils/gitplogPollRouting")};
+ vm.runInNewContext(source,{module,require(id){if(!Object.hasOwn(modules,id))throw Error("unexpected module "+id);return modules[id];}});
+ for(const mode of ["codec","enviar","semcanal","v2codec","v2enviar","v2semcanal","classico3codec","classico3"]){
+  const r=await module.exports.execute({...ctx,args:[mode]});assert.equal(r.code,"legacy_sdk_unavailable");
+ }
+ assert.equal(sent.length,8);
+});

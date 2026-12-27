@@ -1,6 +1,6 @@
 const replyNYX = require("../../utils/replyNYX");
 const fonteNYX = require("../../utils/fonteNYX");
-const {isAdvancedPollCommand,handleAdvancedPoll}=require("../../utils/gitplogPollCommand");
+const {isAdvancedPollCommand,handleAdvancedPoll,handleBasicPoll}=require("../../utils/gitplogPollCommand");
 
 const LIMITE_PERGUNTA = 300;
 const LIMITE_OPCAO = 100;
@@ -64,6 +64,9 @@ module.exports = {
         if (opcoes.some((opcao) => opcao.length > LIMITE_OPCAO)) {
             return replyNYX(ctx, `❌ Cada opção deve ter no máximo ${LIMITE_OPCAO} caracteres.`, "bot");
         }
+
+        const routed=await handleBasicPoll(ctx,{name:pergunta,values:opcoes,selectableCount:1});
+        if(routed!==null)return routed.text?replyNYX(ctx,routed.text,"bot"):routed.result;
 
         const enquete = {
             poll: {
