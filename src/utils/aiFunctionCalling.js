@@ -33,7 +33,7 @@ function buildGeminiTools(declarations){
     return declarations.map(({name,description,parameters})=>{
         const p={type:"OBJECT",properties:{}};
         for(const [key,value] of Object.entries(parameters.properties||{})){
-            if(value.type==="string"&&Array.isArray(value.enum))p.properties[key]={type:"STRING",enum:value.enum};
+            if(value.type==="string")p.properties[key]={type:"STRING",...(Array.isArray(value.enum)?{enum:value.enum}:{}),...(typeof value.description==="string"?{description:value.description}:{})};
             if(value.type==="array")p.properties[key]={type:"ARRAY",items:{type:"STRING"},description:"Lista de opções informadas pelo usuário."};
         }
         if(parameters.required?.length)p.required=parameters.required;

@@ -13,21 +13,21 @@ module.exports = {
 
         try { await ctx.react("⚡"); } catch (e) {}
 
+        let buffer;
         try {
-            const buffer = await QRCode.toBuffer(texto, { 
+            buffer = await QRCode.toBuffer(texto, { 
                 width: 512,
                 margin: 2,
                 color: { dark: '#000000', light: '#FFFFFF' }
             });
 
-            await sendNYXMedia(ctx.sock, ctx.chat, { 
-                image: buffer, 
-                caption: `✅ *QR Code gerado!*\n\n📌 Texto: ${texto}` 
-            }, ctx.message);
-
         } catch (error) {
             console.error("[QRCODE] Erro:", error.message);
             await replyNYX(ctx, "❌ Erro ao gerar o QR Code.", "bot");
+            return {ok:false};
         }
+        // Transport uncertainty is not a generation failure: do not submit twice.
+        await sendNYXMedia(ctx.sock, ctx.chat, {image:buffer,caption:`✅ *QR Code gerado!*\n\n📌 Texto: ${texto}`}, ctx.message);
+        return {ok:true};
     }
 };

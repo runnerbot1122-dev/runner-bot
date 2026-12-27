@@ -23,11 +23,15 @@ const INTENTS=Object.freeze([
     {pattern:/^(?:mostr(?:e|a|ar)|abr(?:a|e|ir)|exib(?:a|ir)) (?:o |seu )?menu (?:de inteligencia artificial|das funcoes de ia)$/,name:"show_ai_menu"},
     {pattern:/^(?:mostr(?:e|a|ar)|consult(?:e|a|ar)|verifi(?:que|ca|car)|chec(?:a|ar|que)) (?:o |a )?(?:uso de memoria|uso de cpu|consumo de ram|memoria ram)(?: do bot| do processo| do servidor)?$/,name:"query_hosting",args:{view:"resources"}},
     {pattern:/^(?:qual (?:e|a)|mostr(?:e|a|ar)|consult(?:e|a|ar)) (?:a )?(?:versao atual do node(?:\.js)?|versao do node(?:\.js)? em execucao)$/,name:"query_hosting",args:{view:"version"}},
+    {pattern:/^(?:me )?(?:d[eai]|mand[ea]|envi[ea]) (?:um )?conselho(?: aleatorio)?$/,name:"random_advice"},
+    {pattern:/^(?:me )?(?:motiv[ea]|mand[ea] uma mensagem motivacional|envi[ea] uma mensagem motivacional)$/,name:"motivation"},
     {pattern:/^(?:lanc(?:e|a|ar)|jog(?:ue|a|ar)|rol(?:e|a|ar)) (?:um |o )?dado(?: virtual)?(?: de seis faces)?$/,name:"roll_dice"}
 ].map(rule=>Object.freeze({...rule,args:Object.freeze(rule.args||{})})));
 function resolveIntent(text,botName){
     const value=cleanRequest(text,botName);
     if(!value)return null;
+    const math=/^(?:calcule|calcula|calcular|quanto (?:e|da)|qual (?:e )?o resultado de)\s+([0-9.,+\-*/×÷()\s]+)$/.exec(value);
+    if(math){try{require("./safeArithmetic").calculate(math[1]);return {name:"calculate",arguments:{expression:math[1].trim()}};}catch{return null;}}
     const matches=INTENTS.filter(rule=>rule.pattern.test(value));
     if(matches.length!==1)return null;
     const rule=matches[0];

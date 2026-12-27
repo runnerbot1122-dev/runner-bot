@@ -20,3 +20,6 @@ Explicit verified owner requests for ordinary source-code generation use a separ
 
 ## Cross-modal code revision
 Local interpreted voice now uses the same code-output profile for explicit code-generation and revision requests, delivering complete long replies as inert text documents. Exact delivered code references take precedence over embedded quote text. An explicit review/revision can reuse the immediately preceding delivered code without a quote, provided its scoped reference is still valid; unrelated tasks and unknown quotes never select the preceding code. Local interpreted voice in tag mode accepts only an exact scoped reply. No transcript persistence, native command dispatch, or permission changes.
+
+## Native utility catalog
+The reviewed catalog adds local arithmetic, literal-text QR code, short random advice and motivation. The calculator uses a bounded expression parser instead of JavaScript evaluation. Direct simple calculations and advice can bypass the model. QR input must occur literally in the current request; QR generation does not fetch its contents. QR submission errors are not retried by the command. No new dependencies, external services, privileges, or deployment changes.

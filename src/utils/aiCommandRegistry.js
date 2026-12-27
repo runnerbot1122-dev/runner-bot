@@ -21,11 +21,15 @@ const TOOLS=Object.freeze([
     Object.freeze({name:"color_palette",command:"paleta",description:"Gera uma paleta de cores local, de um até seis códigos HEX informados ou solicitados pelo usuário.",schema:{type:"object",properties:{colors:{type:"array",items:{type:"string"},minItems:1,maxItems:6}},required:["colors"],additionalProperties:false}}),
     Object.freeze({name:"bar_chart",command:"grafico",description:"Gera um gráfico de barras local a partir de dados explicitamente fornecidos pelo usuário. Cada item é rótulo=valor, de 2 a 8 itens; não invente dados.",schema:{type:"object",properties:{rows:{type:"array",items:{type:"string"},minItems:2,maxItems:8}},required:["rows"],additionalProperties:false}}),
     Object.freeze({name:"style_text",command:"fancy",description:"Transforma texto em fonte decorativa. Estilos smallcaps, fullwidth ou bolinha.",schema:{type:"object",properties:{style:{type:"string",enum:["smallcaps","fullwidth","bolinha"]},text:{type:"string",minLength:1,maxLength:200}},required:["style","text"],additionalProperties:false}}),
+    Object.freeze({name:"calculate",command:"calc",description:"Calcula localmente uma expressão aritmética com números, operadores + - * / e parênteses. Não execute código.",schema:{type:"object",properties:{expression:{type:"string",minLength:1,maxLength:240}},required:["expression"],additionalProperties:false}}),
+    Object.freeze({name:"generate_qr",command:"qrcode",description:"Gera QR Code local de texto ou link literalmente fornecido no pedido atual. Não invente URLs nem consulte o conteúdo.",schema:{type:"object",properties:{text:{type:"string",minLength:1,maxLength:500}},required:["text"],additionalProperties:false}}),
+    Object.freeze({name:"random_advice",command:"conselho",description:"Envia um conselho aleatório curto do catálogo do bot.",schema:{type:"object",properties:{},required:[],additionalProperties:false}}),
+    Object.freeze({name:"motivation",command:"motivacao",description:"Envia uma mensagem motivacional curta do catálogo do bot.",schema:{type:"object",properties:{},required:[],additionalProperties:false}}),
     Object.freeze({name:"bot_ping",command:"ping",description:"Executa o comando de teste de resposta do bot; não é um teste de saúde da infraestrutura.",schema:{type:"object",properties:{},required:[],additionalProperties:false}})
 ]);
 function fail(code){return Object.assign(Error(code),{code});}
 function plain(value){return value!==null&&typeof value==="object"&&[Object.prototype,null].includes(Object.getPrototypeOf(value));}
-function validate(tool,args){
+function validate(tool,args,ctx){
     if(!plain(args))throw fail("invalid_arguments");
     if(tool.name==="query_hosting"){
         if(Object.keys(args).length!==1||!Object.hasOwn(args,"view")||typeof args.view!=="string"||!Object.hasOwn(HOST_VIEWS,args.view))throw fail("invalid_arguments");
@@ -50,6 +54,17 @@ function validate(tool,args){
         const input=values.join(palette?" ":" | ");
         try{const graphics=require("./localGraphics");(palette?graphics.parsePalette:graphics.parseChart)(input);}catch{throw fail("invalid_arguments");}
         return [input];
+    }
+    if(tool.name==="calculate"){
+        if(Object.keys(args).length!==1||typeof args.expression!=="string")throw fail("invalid_arguments");
+        try{require("./safeArithmetic").calculate(args.expression);}catch{throw fail("invalid_arguments");}
+        return [args.expression.trim()];
+    }
+    if(tool.name==="generate_qr"){
+        if(Object.keys(args).length!==1||typeof args.text!=="string"||!args.text.trim()||args.text.length>500||/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(args.text))throw fail("invalid_arguments");
+        const value=args.text.trim();
+        if(typeof ctx?.text!=="string"||!ctx.text.includes(value))throw fail("invalid_arguments");
+        return [value];
     }
     if(tool.name==="style_text"){
         if(Object.keys(args).length!==2||!["smallcaps","fullwidth","bolinha"].includes(args.style)||typeof args.text!=="string"||!args.text.trim()||args.text.length>200||/[\u0000-\u001f\u007f]/.test(args.text))throw fail("invalid_arguments");
@@ -109,7 +124,7 @@ function createRegistry({loader,runCommand}){
         if(!plain(request)||Object.keys(request).length!==2||!Object.hasOwn(request,"name")||!Object.hasOwn(request,"arguments"))throw fail("invalid_request");
         const tool=TOOLS.find(t=>t.name===request.name);
         if(!tool||!available(tool,ctx))throw fail("unknown_tool");
-        return validate(tool,request.arguments);
+        return validate(tool,request.arguments,ctx);
     }
     return {
         validateRequest,
@@ -126,7 +141,7 @@ function createRegistry({loader,runCommand}){
             if(!plain(request)||Object.keys(request).length!==2||!Object.hasOwn(request,"name")||!Object.hasOwn(request,"arguments"))throw fail("invalid_request");
             const tool=TOOLS.find(t=>t.name===request.name);
             if(!tool||!available(tool,ctx))throw fail("unknown_tool");
-            const args=validate(tool,request.arguments);
+            const args=validate(tool,request.arguments,ctx);
             // Never merge model-supplied identity, destination or permissions into this context.
             const commandCtx={...ctx,command:tool.command,args,aiToolCall:true,text:ctx.prefix+tool.command+(args.length?" "+args.join(" "):""),customReactionSent:false,customReactionEmoji:null};
             const result=await runCommand(commandCtx);
