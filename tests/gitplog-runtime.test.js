@@ -36,3 +36,22 @@ test("official boot and invalid candidate configuration never invoke candidate v
  assert.throws(()=>validate(official,{},"../main"),/RUNNER_SESSION_INVALID/);
  assert.equal(calls,0);
 });
+
+test("both live entrypoints reject candidate mode before any persistent service is loaded",()=>{
+ const fs=require("node:fs"),vm=require("node:vm"),path=require("node:path");
+ const {assertLiveSdkMode}=require("../src/utils/gitplogBootMode");
+ assert.equal(assertLiveSdkMode({}),"baileys");
+ for(const entry of ["index.js","pairing-server.js"]){
+  const source=fs.readFileSync(path.join(__dirname,"..",entry),"utf8");
+  for(const mode of ["gitplog","unknown"]){
+   const calls=[];
+   assert.throws(()=>vm.runInNewContext(source,{require(id){
+    calls.push(id);
+    if(id==="dotenv")return {config(){}};
+    if(id==="./src/utils/gitplogBootMode")return {assertLiveSdkMode:()=>assertLiveSdkMode({RUNNER_SDK:mode})};
+    throw Error("UNEXPECTED_LIVE_SERVICE");
+   }}),mode==="gitplog"?/GITPLOG_OFFLINE_MIGRATION_ONLY/:/RUNNER_SDK_INVALID/);
+   assert.deepEqual(calls,["dotenv","./src/utils/gitplogBootMode"]);
+  }
+ }
+});
