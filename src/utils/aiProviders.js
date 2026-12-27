@@ -3,6 +3,16 @@ const {providerReason}=require("./aiProviderErrorReason");
 
 const DEFAULT_TIMEOUT = 60000;
 const MAX_OUTPUT = 700;
+const LONG_OUTPUT = Object.freeze({tokens:4096,chars:12000});
+function outputSettings(options){return options?.profile==="code"?LONG_OUTPUT:{tokens:MAX_OUTPUT,chars:4000};}
+function completeText(value,provider,finish,options){
+    if(options?.profile!=="code")return cleanText(value);
+    const stops={gemini:["STOP"],claude:["end_turn","stop_sequence"],groq:["stop"],openrouter:["stop"],nvidia:["stop"]};
+    if(!stops[provider]?.includes(finish))throw new AIProviderError("Resposta incompleta",{provider,code:"incomplete_response"});
+    if(typeof value!=="string"||!value.trim())return "";
+    if(value.length>LONG_OUTPUT.chars||value.includes("\u0000"))throw new AIProviderError("Resposta excede o formato",{provider,code:"output_limit"});
+    return value.trim();
+}
 const GEMINI_DEFAULT_MODEL = "gemini-3.5-flash-lite";
 
 class AIProviderError extends Error {
@@ -59,7 +69,7 @@ function openAIMessages(messages) {
     return messages.map((item) => ({ role: item.role, content: String(item.content || "") }));
 }
 
-async function gemini(messages) {
+async function gemini(messages,options) {
     const apiKey = key("GEMINI_API_KEY");
     if (!apiKey) throw new AIProviderError("GEMINI_API_KEY não configurada", { provider: "gemini", code: "not_configured", retryable: false });
     const selectedModel = model("GEMINI_MODEL", GEMINI_DEFAULT_MODEL);
@@ -75,31 +85,31 @@ async function gemini(messages) {
         data: {
             ...(system ? { systemInstruction: { parts: [{ text: String(system.content || "") }] } } : {}),
             contents,
-            generationConfig: { temperature: 0.7, maxOutputTokens: MAX_OUTPUT }
+            generationConfig: { temperature: 0.7, maxOutputTokens: outputSettings(options).tokens }
         },
         headers: { Accept: "application/json" }
     }, "gemini");
-    const text = cleanText(data?.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join(""));
+    const text = completeText(data?.candidates?.[0]?.content?.parts?.filter(part=>part.thought!==true).map(part=>part.text||"").join(""),"gemini",data?.candidates?.[0]?.finishReason,options);
     if (!text) throw new AIProviderError("Resposta vazia", { provider: "gemini", code: "empty_response" });
     return { text, provider: "gemini", model: selectedModel };
 }
 
-async function groq(messages) {
+async function groq(messages,options) {
     const apiKey = key("GROQ_API_KEY");
     if (!apiKey) throw new AIProviderError("GROQ_API_KEY não configurada", { provider: "groq", code: "not_configured", retryable: false });
     const selectedModel = model("GROQ_MODEL", "llama-3.3-70b-versatile");
     const data = await request({
         method: "POST",
         url: "https://api.groq.com/openai/v1/chat/completions",
-        data: { model: selectedModel, messages: openAIMessages(messages), temperature: 0.7, max_tokens: MAX_OUTPUT },
+        data: { model: selectedModel, messages: openAIMessages(messages), temperature: 0.7, max_tokens: outputSettings(options).tokens },
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" }
     }, "groq");
-    const text = cleanText(data?.choices?.[0]?.message?.content);
+    const text = completeText(data?.choices?.[0]?.message?.content,"groq",data?.choices?.[0]?.finish_reason,options);
     if (!text) throw new AIProviderError("Resposta vazia", { provider: "groq", code: "empty_response" });
     return { text, provider: "groq", model: selectedModel };
 }
 
-async function claude(messages) {
+async function claude(messages,options) {
     const apiKey = key("ANTHROPIC_API_KEY");
     if (!apiKey) throw new AIProviderError("ANTHROPIC_API_KEY não configurada", { provider: "claude", code: "not_configured", retryable: false });
     const selectedModel = model("CLAUDE_MODEL", "claude-3-5-haiku-latest");
@@ -109,59 +119,59 @@ async function claude(messages) {
         url: "https://api.anthropic.com/v1/messages",
         data: {
             model: selectedModel,
-            max_tokens: MAX_OUTPUT,
+            max_tokens: outputSettings(options).tokens,
             ...(system ? { system: String(system.content || "") } : {}),
             messages: messages.filter((item) => item.role !== "system").map((item) => ({ role: item.role === "assistant" ? "assistant" : "user", content: String(item.content || "") }))
         },
         headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "Content-Type": "application/json" }
     }, "claude");
-    const text = cleanText(data?.content?.filter((item) => item.type === "text").map((item) => item.text).join(""));
+    const text = completeText(data?.content?.filter(item=>item.type==="text").map(item=>item.text).join(""),"claude",data?.stop_reason,options);
     if (!text) throw new AIProviderError("Resposta vazia", { provider: "claude", code: "empty_response" });
     return { text, provider: "claude", model: selectedModel };
 }
 
-async function openrouter(messages) {
+async function openrouter(messages,options) {
     const apiKey = key("OPENROUTER_API_KEY");
     if (!apiKey) throw new AIProviderError("OPENROUTER_API_KEY não configurada", { provider: "openrouter", code: "not_configured", retryable: false });
     const selectedModel = model("OPENROUTER_MODEL", "openrouter/free");
     const data = await request({
         method: "POST",
         url: "https://openrouter.ai/api/v1/chat/completions",
-        data: { model: selectedModel, messages: openAIMessages(messages), temperature: 0.7, max_tokens: MAX_OUTPUT },
+        data: { model: selectedModel, messages: openAIMessages(messages), temperature: 0.7, max_tokens: outputSettings(options).tokens },
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "HTTP-Referer": "https://github.com/runnerbot1122-dev/runner-bot", "X-Title": "Runner Bot" }
     }, "openrouter");
-    const text = cleanText(data?.choices?.[0]?.message?.content);
+    const text = completeText(data?.choices?.[0]?.message?.content,"openrouter",data?.choices?.[0]?.finish_reason,options);
     if (!text) throw new AIProviderError("Resposta vazia", { provider: "openrouter", code: "empty_response" });
     return { text, provider: "openrouter", model: selectedModel };
 }
 
-async function nvidia(messages) {
+async function nvidia(messages,options) {
     const apiKey = key("NVIDIA_API_KEY");
     if (!apiKey) throw new AIProviderError("NVIDIA_API_KEY não configurada", { provider: "nvidia", code: "not_configured", retryable: false });
     const selectedModel = model("NVIDIA_MODEL", "nvidia/nemotron-3.5-lightning-30b-a3b");
     const data = await request({
         method: "POST",
         url: "https://integrate.api.nvidia.com/v1/chat/completions",
-        data: { model: selectedModel, messages: openAIMessages(messages), temperature: 0.7, max_tokens: MAX_OUTPUT },
+        data: { model: selectedModel, messages: openAIMessages(messages), temperature: 0.7, max_tokens: outputSettings(options).tokens },
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" }
     }, "nvidia");
-    const text = cleanText(data?.choices?.[0]?.message?.content);
+    const text = completeText(data?.choices?.[0]?.message?.content,"nvidia",data?.choices?.[0]?.finish_reason,options);
     if (!text) throw new AIProviderError("Resposta vazia", { provider: "nvidia", code: "empty_response" });
     return { text, provider: "nvidia", model: selectedModel };
 }
 
-async function ask(provider, messages) {
+async function ask(provider, messages, options) {
     const providers = { gemini, groq, claude, openrouter, nvidia };
     if (!providers[provider]) throw new AIProviderError(`Provedor desconhecido: ${provider}`, { provider, code: "unknown_provider", retryable: false });
-    return providers[provider](messages);
+    return providers[provider](messages,options);
 }
 
-async function askWithFallback(primary, messages, fallback = []) {
+async function askWithFallback(primary, messages, fallback = [], options) {
     const chain = [primary, ...fallback].filter((name, index, list) => name && list.indexOf(name) === index);
     const errors = [];
     for (const provider of chain) {
         try {
-            return await ask(provider, messages);
+            return await ask(provider, messages, options);
         } catch (error) {
             errors.push(error);
             if (error.code === "unauthorized" || error.code === "rate_limit" || error.code === "timeout" || error.code === "upstream_error") {
@@ -265,4 +275,4 @@ async function askGeminiVideo(prompt,video,{requestVideo=request,history=""}={})
     if(!text)throw new AIProviderError("Resposta vazia",{provider:"gemini",code:"empty_response"});
     return {text,provider:"gemini",model:selectedModel};
 }
-module.exports = { AIProviderError, ask, askWithFallback, cleanText, askGeminiImage, askGeminiAudio, askGeminiDocument, askGeminiVideo };
+module.exports = { AIProviderError, ask, askWithFallback, cleanText, outputSettings, completeText, askGeminiImage, askGeminiAudio, askGeminiDocument, askGeminiVideo };

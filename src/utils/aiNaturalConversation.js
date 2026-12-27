@@ -106,6 +106,19 @@ async function answerWithPresence(ctx,provider){
         // Explicit local help uses the existing native menu, without calling a model.
         const directText=ctx.message?.message?.conversation||ctx.message?.message?.extendedTextMessage?.text;
         if(!task?.referenced&&typeof directText==="string"&&directText.trim()===ctx.text.trim()&&await require("./aiRichMenu").richMenu.open(ctx))return;
+        // Explicit programming responses are text-only and bypass the native tool planner.
+        const code=require("./aiCodeAnswer");
+        if(code.wantsCode(ctx,task)){
+            try{
+                const result=await code.answerCode(ctx,task,provider);
+                const delivery=await code.deliverCode(ctx,result.text);
+                multimodal.complete(task,"code",ctx.text,result.text,delivery);
+            }catch(error){
+                if(error?.code==="ai_reply_submission_uncertain"){console.warn("[IA:code] submission_uncertain");return;}
+                await sendText(ctx,{text:"Não consegui gerar uma resposta de código completa agora. Tenta pedir uma parte menor ou usar outro modelo."});
+            }
+            return;
+        }
         // Contextual media follow-ups are data-only, never routed to developer tools.
         const quoted=require("./aiLocalVoiceReply").quotedBotText(ctx);
         if(quoted){
