@@ -1,6 +1,6 @@
 "use strict";
 const {allowedOwnerChat}=require("./aiOwnerChatAccess");
-const {createGitplogTableAdapter}=require("../../packages/runner-baileys/gitplog-table");
+const {createGitplogTableAdapter,prepareGitplogTable}=require("../../packages/runner-baileys/gitplog-table");
 const fs=require("node:fs");
 const path=require("node:path");
 function exactGitplogFactory(factory){
@@ -21,7 +21,7 @@ function exactGitplogFactory(factory){
  }catch{}
  return false;
 }
-function createPilot({verifyFactory=exactGitplogFactory,authorize=allowedOwnerChat}={}){
+function createPilot({verifyFactory=exactGitplogFactory,authorize=allowedOwnerChat,reportDeliveryApproved=()=>false}={}){
  const bindings=new WeakMap();
  function bind({socket,factory,sessionId,managed,env=process.env}){
   if(!socket||typeof socket!=="object"||managed||env.RUNNER_GITPLOG_TABLE_PILOT!=="true"||
@@ -49,7 +49,30 @@ function createPilot({verifyFactory=exactGitplogFactory,authorize=allowedOwnerCh
    return {ok:true,...result};
   }catch{return {ok:false,code:"submission_uncertain"};}
  }
- return Object.freeze({bind,run});
+ // Structured reports use the same exact bound socket as the synthetic pilot.
+ // The singleton never authorizes report delivery until independently approved.
+ function has(socket){return Boolean(socket&&bindings.has(socket));}
+ function prepareReport(ctx,input){
+  const state=bindings.get(ctx?.sock);
+  const scope={socket:ctx?.sock,chat:ctx?.chat,sender:ctx?.sender,sessionId:ctx?.sessionId,id:ctx?.message?.key?.id};
+  const current=()=>state&&state.open&&!state.closed&&ctx.sock===scope.socket&&ctx.chat===scope.chat&&ctx.sender===scope.sender&&ctx.sessionId===scope.sessionId&&ctx.sessionId===state.sessionId&&ctx.message?.key?.id===scope.id&&typeof scope.id==="string"&&scope.id.length>0&&ctx.message.key.remoteJid===scope.chat&&ctx.message.key.fromMe===false&&!ctx.isInternal&&ctx.aiToolCall!==true&&authorize(ctx)&&reportDeliveryApproved(ctx)===true;
+  if(!current())return null;
+  // Validate and copy before exposing a one-use closure. Do not drop a
+  // description: this provider's public table contract has no such field.
+  let table;
+  try{
+   if(input.description)return null;
+   const normalized=prepareGitplogTable({title:input.title,headers:input.headers,rows:input.rows}).table;
+   table={title:normalized.title,headers:normalized.headers,rows:normalized.rows};
+  }catch{return null;}
+  let used=false;
+  return async()=>{
+   if(used||!current())throw Error("gitplog_table_unavailable");
+   used=true;
+   return state.adapter.sendTable(scope.chat,table);
+  };
+ }
+ return Object.freeze({bind,run,has,prepareReport});
 }
 const pilot=createPilot();
 module.exports={createPilot,pilot,exactGitplogFactory};
