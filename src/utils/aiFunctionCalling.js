@@ -77,8 +77,9 @@ function createAgent({registry,plan=geminiPlan,botName=getBotName,naturalDiagnos
         const declarations=registry.list(ctx);
         if(!declarations.length)return fallback();
         if(portable){
-            if(!require("./aiPortableAgent").directOwner(ctx))return fallback();
             const fast=directCall(ctx.text,botName())||resolveVerifiedIntent(ctx,botName());
+            const intake=require("./aiPortableAgent");
+            if(!intake.directOwner(ctx)&&!(fast?.name==="make_sticker"&&intake.verifiedStickerRequest(ctx)))return fallback();
             if(!fast)return portable({ctx,messages,provider,declarations,fallback});
         }
         const sequence=await orchestrate(ctx,declarations);

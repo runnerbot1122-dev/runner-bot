@@ -15,6 +15,12 @@ const TOOLS=Object.freeze([
     Object.freeze({name:"show_menu",command:"menu",category:"menu",description:"Envia o menu principal original do bot quando o dono pedir para abrir ou mostrar o menu.",schema:{type:"object",properties:{},required:[],additionalProperties:false}}),
     Object.freeze({name:"roll_dice",command:"dado",description:"Lança um dado virtual de seis faces para uma brincadeira.",schema:{type:"object",properties:{},required:[],additionalProperties:false}}),
     Object.freeze({name:"choose_option",command:"sorte",description:"Escolhe aleatoriamente uma opção de uma lista informada pelo usuário, sem dinheiro ou apostas.",schema:{type:"object",properties:{options:{type:"array",items:{type:"string",minLength:1,maxLength:80},minItems:2,maxItems:10}},required:["options"],additionalProperties:false}}),
+    Object.freeze({name:"flip_coin",command:"caraoucoroa",description:"Joga cara ou coroa por diversão, sem apostas.",schema:{type:"object",properties:{},required:[],additionalProperties:false}}),
+    Object.freeze({name:"random_joke",command:"piada",description:"Envia uma piada curta do bot.",schema:{type:"object",properties:{},required:[],additionalProperties:false}}),
+    Object.freeze({name:"random_phrase",command:"frase",description:"Envia uma frase motivacional aleatória do bot.",schema:{type:"object",properties:{},required:[],additionalProperties:false}}),
+    Object.freeze({name:"color_palette",command:"paleta",description:"Gera uma paleta de cores local, de um até seis códigos HEX informados ou solicitados pelo usuário.",schema:{type:"object",properties:{colors:{type:"array",items:{type:"string"},minItems:1,maxItems:6}},required:["colors"],additionalProperties:false}}),
+    Object.freeze({name:"bar_chart",command:"grafico",description:"Gera um gráfico de barras local a partir de dados explicitamente fornecidos pelo usuário. Cada item é rótulo=valor, de 2 a 8 itens; não invente dados.",schema:{type:"object",properties:{rows:{type:"array",items:{type:"string"},minItems:2,maxItems:8}},required:["rows"],additionalProperties:false}}),
+    Object.freeze({name:"style_text",command:"fancy",description:"Transforma texto em fonte decorativa. Estilos smallcaps, fullwidth ou bolinha.",schema:{type:"object",properties:{style:{type:"string",enum:["smallcaps","fullwidth","bolinha"]},text:{type:"string",minLength:1,maxLength:200}},required:["style","text"],additionalProperties:false}}),
     Object.freeze({name:"bot_ping",command:"ping",description:"Executa o comando de teste de resposta do bot; não é um teste de saúde da infraestrutura.",schema:{type:"object",properties:{},required:[],additionalProperties:false}})
 ]);
 function fail(code){return Object.assign(Error(code),{code});}
@@ -37,6 +43,17 @@ function validate(tool,args){
         if(Object.keys(args).length!==1||!Object.hasOwn(args,"options")||!Array.isArray(args.options)||args.options.length<2||args.options.length>10||
             args.options.some(s=>typeof s!=="string"||!s.trim()||s.length>80||/[\u0000-\u001f\u007f]/.test(s)))throw fail("invalid_arguments");
         return args.options.map(s=>s.trim());
+    }
+    if(tool.name==="color_palette"||tool.name==="bar_chart"){
+        const palette=tool.name==="color_palette",key=palette?"colors":"rows",values=args[key];
+        if(Object.keys(args).length!==1||!Array.isArray(values)||values.length<(palette?1:2)||values.length>(palette?6:8)||values.some(v=>typeof v!=="string"||v.length>50||/[\u0000-\u001f\u007f]/.test(v)))throw fail("invalid_arguments");
+        const input=values.join(palette?" ":" | ");
+        try{const graphics=require("./localGraphics");(palette?graphics.parsePalette:graphics.parseChart)(input);}catch{throw fail("invalid_arguments");}
+        return [input];
+    }
+    if(tool.name==="style_text"){
+        if(Object.keys(args).length!==2||!["smallcaps","fullwidth","bolinha"].includes(args.style)||typeof args.text!=="string"||!args.text.trim()||args.text.length>200||/[\u0000-\u001f\u007f]/.test(args.text))throw fail("invalid_arguments");
+        return [args.style,args.text.trim()];
     }
     if(Object.keys(args).length)throw fail("invalid_arguments");
     return [];

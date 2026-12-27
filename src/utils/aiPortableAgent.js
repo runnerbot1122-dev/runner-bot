@@ -12,6 +12,13 @@ function directOwner(ctx){
  const direct=m.conversation||m.extendedTextMessage?.text;
  return typeof direct==="string"&&typeof ctx.text==="string"&&direct.trim()===ctx.text.trim()&&!m.extendedTextMessage?.contextInfo?.quotedMessage;
 }
+function verifiedStickerRequest(ctx){
+ if(ctx?.naturalOwnerVerified!==true||!allowedOwnerChat(ctx)||ctx.isCommand||ctx.isInternal)return false;
+ const m=ctx.message?.message;
+ if(!m||m.ephemeralMessage||m.viewOnceMessage||m.viewOnceMessageV2||m.viewOnceMessageV2Extension)return false;
+ const direct=m.conversation||m.extendedTextMessage?.text||m.imageMessage?.caption||m.videoMessage?.caption;
+ return typeof direct==="string"&&typeof ctx.text==="string"&&direct.trim()===ctx.text.trim()&&require("./aiCommandRegistry").hasStickerMedia(ctx);
+}
 function parsePlan(raw){
  if(typeof raw!=="string"||raw.length>MAX_OUTPUT)return null;
  let value;try{value=JSON.parse(raw.trim().replace(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i,"$1"));}catch{return null;}
@@ -80,4 +87,4 @@ function createPortableAgent({registry,plan=planWithTextProvider}){
   }finally{busy.delete(scope);}
  };
 }
-module.exports={directOwner,parsePlan,actionRequest,planWithTextProvider,createPortableAgent,MAX_STEPS};
+module.exports={directOwner,verifiedStickerRequest,parsePlan,actionRequest,planWithTextProvider,createPortableAgent,MAX_STEPS};

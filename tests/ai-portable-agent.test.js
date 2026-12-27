@@ -42,3 +42,24 @@ test("ordinary verified text replies can recover the exact quoted bot HTML",()=>
  const c=ctx("melhore este site");c.message.message={extendedTextMessage:{text:c.text,contextInfo:{stanzaId:"code1",participant:"555@s.whatsapp.net",remoteJid:chat,quotedMessage:{conversation:"<html>site</html>"}}}};
  assert.equal(quotedBotText(c),"<html>site</html>");c.message.message.extendedTextMessage.contextInfo.remoteJid="999@g.us";assert.equal(quotedBotText(c),"");
 });
+
+test("expanded registry supports graphics, palettes, stylized text and casual utilities with native argument validation",async()=>{
+ const calls=[],registry=createRegistry({loader:new Map(["caraoucoroa","piada","frase","paleta","grafico","fancy"].map(n=>[n,{category:"member",execute(){}}])),runCommand:async c=>{calls.push(c);return {status:"completed"};}});
+ const c=ctx("gera uma paleta e um gráfico");
+ assert.deepEqual(registry.list(c).map(x=>x.name),["flip_coin","random_joke","random_phrase","color_palette","bar_chart","style_text"]);
+ const steps=[{name:"color_palette",arguments:{colors:["#123ABC"]}},{name:"bar_chart",arguments:{rows:["Jan=10","Fev=20"]}},{name:"style_text",arguments:{style:"bolinha",text:"Olá mundo"}}];
+ const agent=createPortableAgent({registry,plan:async()=>({steps})});
+ assert.match((await agent({ctx:c,messages:[],provider:"nvidia",declarations:registry.list(c),fallback:()=>assert.fail("no fallback")})).text,/3\/3/);
+ assert.deepEqual(calls.map(x=>[x.command,x.args]),[["paleta",["#123ABC"]],["grafico",["Jan=10 | Fev=20"]],["fancy",["bolinha","Olá mundo"]]]);
+ for(const bad of [{name:"color_palette",arguments:{colors:["http://example.com"]}},{name:"bar_chart",arguments:{rows:["x=10","x=20"]}},{name:"style_text",arguments:{style:"invalid",text:"x"}}])assert.throws(()=>registry.validateRequest(c,bad));
+});
+test("explicit sticker request still reaches native registry when media is attached or quoted",async()=>{
+ const calls=[],registry=createRegistry({loader:new Map([["fig",{category:"member",execute(){}}]]),runCommand:async c=>{calls.push(c);return {status:"completed"};}});
+ const c=ctx("faz uma figurinha");c.message.message={extendedTextMessage:{text:c.text,contextInfo:{stanzaId:"pic",participant:sender,remoteJid:chat,quotedMessage:{imageMessage:{fileLength:100}}}}};
+ const agent=createAgent({registry,portablePlan:()=>assert.fail("no model for explicit sticker")});
+ const result=await agent({ctx:c,messages:[],provider:"openrouter",fallback:()=>assert.fail("no fallback")});
+ assert.equal(result.toolDelivered,true);assert.equal(calls.length,1);assert.equal(calls[0].command,"fig");
+ c.message.message.extendedTextMessage.contextInfo.quotedMessage.imageMessage.viewOnce=true;
+ const declined=await agent({ctx:c,messages:[],provider:"openrouter",fallback:async()=>({text:"no action"})});
+ assert.equal(declined.text,"no action");assert.equal(calls.length,1);
+});
