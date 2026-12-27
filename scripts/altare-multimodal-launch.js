@@ -17,14 +17,25 @@ function readPrivate(name,allowed){
  return cfg;
 }
 // This release is explicitly pinned to a validated main snapshot.
-const targetCommit='7ada1eb441e40b4e8caf45c4ee7026cc54a29a4d';
+const targetCommit='83f4f71bd6b1dbc108e093ae4b6d4b5876c7ba0d';
 const playPaths=['src/commands/member/play.js','src/commands/member/play_opcao.js','src/utils/runnerMediaFlow.js','src/utils/youtubeAudio.js'];
 const launcherPaths=['scripts/altare-local-transcription-launch.js','scripts/altare-whisper-preflight-launch.js'];
 const audioPaths=['src/utils/aiLocalWhisper.js','src/utils/aiVoiceConversation.js','tests/ai-local-whisper.test.js'];
 const expectedChanges=Object.freeze({
+  "7ada1eb441e40b4e8caf45c4ee7026cc54a29a4d": [
+    ".github/workflows/altare-multimodal-release.yml",
+    "docs/altare-multimodal-release.md",
+    "scripts/altare-multimodal-launch.js",
+    "src/utils/aiLocalVoiceReply.js",
+    "src/utils/aiVoiceConversation.js",
+    "tests/ai-voice-conversation.test.js",
+    "tests/altare-multimodal-launch.test.js"
+  ],
   "258c7a4869bd94b116c6285b50690b8a17c8863a": [
     ".github/workflows/ai-local-ocr.yml",
+    ".github/workflows/altare-multimodal-release.yml",
     "docs/ai-reply-personalization.md",
+    "docs/altare-multimodal-release.md",
     "docs/gitplog-integration-status.md",
     "docs/multimodal-cody-reference.md",
     "docs/multimodal-original-references.md",
@@ -36,6 +47,7 @@ const expectedChanges=Object.freeze({
     "packages/runner-baileys/test/offline-rich-builder.test.js",
     "pairing-server.js",
     "scripts/altare-local-transcription-launch.js",
+    "scripts/altare-multimodal-launch.js",
     "src/commands/member/enquete.js",
     "src/commands/owner/richteste.js",
     "src/core/connection.js",
@@ -44,6 +56,7 @@ const expectedChanges=Object.freeze({
     "src/utils/aiConsoleRouter.js",
     "src/utils/aiDocument.js",
     "src/utils/aiLocalOcr.js",
+    "src/utils/aiLocalVoiceReply.js",
     "src/utils/aiMessageCapabilities.js",
     "src/utils/aiMultimodalContext.js",
     "src/utils/aiMultimodalIntent.js",
@@ -82,6 +95,7 @@ const expectedChanges=Object.freeze({
     "tests/ai-video.test.js",
     "tests/ai-vision.test.js",
     "tests/ai-voice-conversation.test.js",
+    "tests/altare-multimodal-launch.test.js",
     "tests/gitplog-capability-restrictions.test.js",
     "tests/gitplog-poll-command.test.js",
     "tests/gitplog-poll-images.test.js",
@@ -107,7 +121,7 @@ function verifyRegistered(){
 function updateCandidate(run=updateCommand){
  const current=run('git',['rev-parse','HEAD'],true);
  if(current===targetCommit){
-   if(run('git',['status','--porcelain','--',...Object.values(expectedChanges)[0],'package.json','package-lock.json'],true))throw Error('LOCAL_CHANGES_PRESENT');
+   if(run('git',['status','--porcelain','--',...new Set(Object.values(expectedChanges).flat()),'package.json','package-lock.json'],true))throw Error('LOCAL_CHANGES_PRESENT');
    console.log('[UPDATE] ALTARE_LOCAL_TRANSCRIPTION_UPDATE_OK');console.log('[UPDATE] MAIN_SNAPSHOT_OK '+targetCommit);return;
  }
  const changedPaths=expectedChanges[current];
@@ -152,6 +166,18 @@ function localPreflight(){
  console.log('[LOCAL] cpu_flags='+flags.join(','));
  for(const [name,cmd,args] of [['python','python3',['--version']],['venv','python3',['-c','import venv']],['pip','python3',['-m','pip','--version']],['cmake','cmake',['--version']],['cxx','c++',['--version']],['make','make',['--version']],['ffmpeg','ffmpeg',['-version']],['ffprobe','ffprobe',['-version']]])console.log('[LOCAL] '+name+'='+check(cmd,args));
  console.log('[LOCAL] ALTARE_LOCAL_PREFLIGHT_COMPLETE (no model installed or inference run)');
+}
+// This release explicitly opts into text generation from locally recognized speech.
+function applyLocalVoicePolicy(env,ready){
+ env.BOT_LOCAL_VOICE_REPLY=ready?'true':'false';
+ if(ready)env.BOT_LOCAL_TRANSCRIPTION='true';
+ else delete env.BOT_LOCAL_TRANSCRIPTION;
+ return env;
+}
+function summarizeAiRuntime(env){
+ const keys={gemini:'GEMINI_API_KEY',openrouter:'OPENROUTER_API_KEY',nvidia:'NVIDIA_API_KEY',groq:'GROQ_API_KEY',claude:'ANTHROPIC_API_KEY'};
+ const configured=p=>typeof env[keys[p]]==='string'&&env[keys[p]].trim().length>0;
+ return {naturalDefaultChain:['gemini','openrouter','nvidia'].filter(configured),otherConfiguredTextProviders:['groq','claude'].filter(configured),localTranscription:env.BOT_LOCAL_TRANSCRIPTION==='true',localVoiceReply:env.BOT_LOCAL_VOICE_REPLY==='true',progressiveText:env.BOT_AI_PROGRESSIVE_TEXT==='true',personalization:env.BOT_AI_PERSONALIZED_REPLY!=='false',tts:env.BOT_VOICE_TTS!=='false'};
 }
 async function main(){
  const vaultConfig=readPrivate('.altare-preflight.env',vaultKeys);
@@ -207,6 +233,7 @@ async function main(){
  try{localPreflight();}catch{console.warn('[LOCAL] PREFLIGHT_FAILED');}
  // Leave the stored key untouched; do not send requests to an ineligible provider.
  delete env.GEMINI_API_KEY;
+ applyLocalVoicePolicy(env,false);
  const whisper=path.join(__dirname,'runner-local-models','whisper-v1.7.6');
  try{
    const {createHash}=require('node:crypto');
@@ -215,10 +242,11 @@ async function main(){
    const hash=createHash('sha1');for await(const b of fs.createReadStream(model))hash.update(b);
    if(hash.digest('hex')!=='bd577a113a864445d4c299885e0cb97d4ba92b5f')throw Error('WHISPER_MODEL_HASH');
    fs.accessSync(bin,fs.constants.X_OK);
-   env.BOT_LOCAL_TRANSCRIPTION='true';env.RUNNER_LOCAL_WHISPER_DIR=whisper;
+   applyLocalVoicePolicy(env,true);env.RUNNER_LOCAL_WHISPER_DIR=whisper;
    console.log('[WHISPER] LOCAL_TRANSCRIPTION_ENABLED');
+   console.log('[AI] LOCAL_VOICE_REPLY_ENABLED');
  }catch{console.warn('[WHISPER] LOCAL_TRANSCRIPTION_NOT_READY');}
- // Keep the established provider eligibility and local-only audio policy.
+ // Keep provider eligibility and raw audio local; only recognized text enters the existing text provider chain.
  env.RUNNER_SDK='baileys';
  env.BOT_AI_LOCAL_OCR='false';
  env.BOT_VOICE_TTS='false';
@@ -226,7 +254,8 @@ async function main(){
  console.log('[AI] PROGRESSIVE_COMPLETED_TEXT_ENABLED');
  console.log('[AI] OCCASIONAL_REPLY_PERSONALIZATION_ENABLED');
  console.log('[AI] LOCAL_OCR_DISABLED; no provider changes');
- console.log('[LAUNCH] Gemini desativado; transcricao local sem resposta gerativa.');
+ console.log('[AI] EFFECTIVE_RUNTIME '+JSON.stringify(summarizeAiRuntime(env)));
+ console.log('[LAUNCH] Gemini desativado; audio local com resposta de IA quando um provedor textual estiver disponivel.');
  console.log('[LAUNCH] Inicializando sessao local do Runner Bot.');
  const child=spawn(process.execPath,['index.js'],{cwd:dir,env,stdio:['ignore','inherit','inherit']});
  for(const signal of ['SIGINT','SIGTERM','SIGHUP'])process.on(signal,()=>{child.kill(signal);});
@@ -235,4 +264,4 @@ async function main(){
 }
 if(require.main===module)main().catch(e=>{const message=String(e.code||e.message||'UNKNOWN');console.error('[LAUNCH] ALTARE_CONFIG_FAILED: '+(/^[A-Z0-9_]{1,60}$/.test(message)?message:'VERIFICATION_FAILED'));setInterval(()=>{},60000);});
 
-module.exports={targetCommit,expectedChanges,updateCandidate};
+module.exports={targetCommit,expectedChanges,updateCandidate,applyLocalVoicePolicy,summarizeAiRuntime};

@@ -1,6 +1,6 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict");
-const {targetCommit,expectedChanges,updateCandidate}=require("../scripts/altare-multimodal-launch");
+const {targetCommit,expectedChanges,updateCandidate,applyLocalVoicePolicy,summarizeAiRuntime}=require("../scripts/altare-multimodal-launch");
 const [base]=Object.keys(expectedChanges),changed=expectedChanges[base];
 function fixture({current=base,diff=changed,dirty="",failTest=false,wrongFetch=false}={}){
  const calls=[];
@@ -37,4 +37,23 @@ test("test failure rolls back to exact original snapshot and an already installe
  updateCandidate(installed.run);
  assert.ok(!installed.calls.some(a=>a[1]==="fetch"||a[1]==="checkout"));
  assert.throws(()=>updateCandidate(fixture({current:targetCommit,dirty:" M src/utils/aiVision.js"}).run),/LOCAL_CHANGES_PRESENT/);
+});
+
+test("older supported release has its own exact diff and upgrades without a forced checkout",()=>{
+ const previous=Object.keys(expectedChanges)[1];
+ const {calls,run}=fixture({current:previous,diff:expectedChanges[previous]});
+ updateCandidate(run);assert.ok(calls.some(a=>a[0]==="git"&&a[1]==="checkout"&&a[3]===targetCommit));
+});
+test("local voice reply is only enabled after verified local transcription readiness",()=>{
+ const env={BOT_LOCAL_TRANSCRIPTION:"true",BOT_LOCAL_VOICE_REPLY:"true"};
+ applyLocalVoicePolicy(env,false);assert.equal(env.BOT_LOCAL_TRANSCRIPTION,undefined);assert.equal(env.BOT_LOCAL_VOICE_REPLY,"false");
+ applyLocalVoicePolicy(env,true);assert.equal(env.BOT_LOCAL_TRANSCRIPTION,"true");assert.equal(env.BOT_LOCAL_VOICE_REPLY,"true");
+});
+test("effective AI status shows real default chain and local speech mode without key values",()=>{
+ const secret="fake-test-secret";
+ const env={OPENROUTER_API_KEY:secret,GROQ_API_KEY:secret,BOT_LOCAL_TRANSCRIPTION:"true",BOT_LOCAL_VOICE_REPLY:"true",BOT_AI_PROGRESSIVE_TEXT:"true",BOT_VOICE_TTS:"false"};
+ const status=summarizeAiRuntime(env);
+ assert.deepEqual(status,{naturalDefaultChain:["openrouter"],otherConfiguredTextProviders:["groq"],localTranscription:true,localVoiceReply:true,progressiveText:true,personalization:true,tts:false});
+ assert.ok(!JSON.stringify(status).includes(secret));
+ assert.deepEqual(summarizeAiRuntime({}).naturalDefaultChain,[]);
 });
