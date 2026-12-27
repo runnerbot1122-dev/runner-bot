@@ -1,4 +1,5 @@
 require("dotenv").config();
+require("./src/utils/gitplogBootMode").assertLiveSdkMode();
 const {vaultMode}=require("./src/core/vaultAuthRuntime");
 const {settingsMode}=require("./src/core/settingsStoragePath");
 const {lifecycle,createShutdown,bootErrorCode}=require("./src/core/processLifecycle");
