@@ -44,6 +44,8 @@ test("Altare noninteractive config accepts private regular file only",()=>{
  const fs=require("node:fs"),os=require("node:os"),path=require("node:path");
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),"runner-storage-config-test-"));
  try{
+  const {loadAltareStorageConfig}=require("../scripts/altare-storage-config.cjs");
+  assert.deepEqual(loadAltareStorageConfig(tmp),{status:"NOT_CONFIGURED",env:{}});
   const file=path.join(tmp,".altare-storage.env");
   const content=[
    "RUNNER_MEDIA_STORAGE_URL="+origin,
@@ -54,8 +56,14 @@ test("Altare noninteractive config accepts private regular file only",()=>{
   ].join("\n")+"\n";
   fs.writeFileSync(file,content,{mode:0o600});
   assert.deepEqual(readPrivateConfig(file),{origin,key:"sb_publishable_fixture_only",uid,email:"fixture@example.invalid",password:"fixture-password-123#quoted"});
+  const loaded=loadAltareStorageConfig(tmp);
+  assert.equal(loaded.status,"CONFIGURED");
+  assert.equal(loaded.env.RUNNER_MEDIA_LINK_PROVIDER,"supabase");
+  assert.equal(loaded.env.RUNNER_MEDIA_STORAGE_USER_ID,uid);
+  assert.equal(loaded.env.RUNNER_MEDIA_STORAGE_PASSWORD,"fixture-password-123#quoted");
   fs.chmodSync(file,0o644);
   assert.throws(()=>readPrivateConfig(file),{message:"PRIVATE_CONFIG_INVALID"});
+  assert.deepEqual(loadAltareStorageConfig(tmp),{status:"INVALID",env:{RUNNER_MEDIA_LINK_PROVIDER:"supabase"}});
   fs.chmodSync(file,0o600);
   const link=path.join(tmp,"symlink");
   fs.symlinkSync(file,link);
