@@ -1,12 +1,12 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict");
 const {createPilot}=require("../src/utils/gitplogTablePilot");
-function setup(){
+function setup(reportDeliveryApproved=()=>false){
  const calls=[];
  const factory=()=>{};
  const socket={async sendRichAIResponse(...args){calls.push(args);}};
  const env={RUNNER_GITPLOG_TABLE_PILOT:"true",RUNNER_GITPLOG_PILOT_SESSION:"candidate"};
- const p=createPilot({verifyFactory:f=>f===factory});
+ const p=createPilot({verifyFactory:f=>f===factory,reportDeliveryApproved});
  const opts={socket,factory,sessionId:"candidate",managed:null,env};
  const chat="123@s.whatsapp.net";
  const ctx={sock:socket,chat,sender:chat,sessionId:"candidate",isOwner:true,isGroup:false,message:{key:{id:"test",remoteJid:chat,fromMe:false}}};
@@ -50,4 +50,44 @@ test("failed submission is not retried and closed socket cannot reopen pilot",as
  binding.close();binding.open();
  assert.equal((await p.run(ctx)).code,"pilot_unavailable");
  assert.equal(calls,1);
+});
+
+test("structured table route uses native Gitplog public method only after explicit approval",async()=>{
+ const {sendTable}=require("../src/utils/aiRichMessages");
+ let approved=false;
+ const f=setup(()=>approved),replies=[];
+ f.ctx.reply=async text=>replies.push(text);
+ f.socket.relayMessage=()=>{throw Error("legacy relay forbidden");};
+ f.p.bind(f.opts).open();
+ const options={enabled:true,env:{RUNNER_SDK:"gitplog"},getPilot:()=>f.p,getRegistry:()=>({has:s=>s===f.socket})};
+ const table={title:"Status",headers:["Campo","Valor"],rows:[["Ping","OK"]]};
+ assert.equal(await sendTable(f.ctx,table,options),"plain");
+ assert.equal(f.calls.length,0);
+ approved=true;
+ assert.equal(await sendTable(f.ctx,table,options),"native_submitted");
+ assert.equal(f.calls.length,1);
+ assert.deepEqual(f.calls[0][1].table.rows,table.rows);
+ assert.equal(replies.length,1);
+ assert.equal(await sendTable(f.ctx,{...table,description:"Keep this text"},options),"plain");
+ assert.match(replies[1],/Keep this text/);
+ const submit=f.p.prepareReport(f.ctx,table);
+ f.ctx.message.key.id="changed";
+ await assert.rejects(submit(),/gitplog_table_unavailable/);
+ assert.equal(f.calls.length,1);
+});
+test("unbound candidate cannot reach legacy relay and uncertain submission is never repeated as text",async()=>{
+ const {sendTable}=require("../src/utils/aiRichMessages");
+ const f=setup(()=>true),replies=[];
+ f.ctx.reply=async text=>replies.push(text);
+ f.socket.user={id:"999@s.whatsapp.net"};
+ f.socket.relayMessage=()=>{throw Error("legacy relay forbidden");};
+ f.socket.sendRichAIResponse=async()=>{throw Error("submission uncertain");};
+ const opts={enabled:true,env:{RUNNER_SDK:"gitplog"},getPilot:()=>f.p,getRegistry:()=>({has:()=>false})};
+ const table={title:"Status",headers:["Campo","Valor"],rows:[["Ping","OK"]]};
+ assert.equal(await sendTable(f.ctx,table,opts),"plain");
+ assert.equal(replies.length,1);
+ f.p.bind(f.opts).open();
+ opts.getRegistry=()=>({has:s=>s===f.socket});
+ await assert.rejects(sendTable(f.ctx,table,opts),/submission uncertain/);
+ assert.equal(replies.length,1);
 });
