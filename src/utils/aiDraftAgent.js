@@ -27,7 +27,7 @@ function providerStatus(status){
 }
 async function requestGemini({instruction,input,schema,maxOutputTokens=6000},{fetchImpl=fetch,env=process.env,delay=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}){
     const apiKey=String(env.GEMINI_API_KEY||"").trim();
-    const model=String(env.BOT_DEV_GEMINI_MODEL||"gemini-3.5-flash-lite").trim();
+    const model=String(env.BOT_DEV_GEMINI_MODEL||env.GEMINI_MODEL||"gemini-3.5-flash-lite").trim();
     if(!apiKey||!MODEL_ID.test(model))throw Error("provider_unavailable");
     let response;
     const deadline=AbortSignal.timeout(25000);
@@ -303,7 +303,7 @@ function createDraftAgent(ctx,{manager,generate=generateDraft,check=checkSource,
 }
 // Catalog lookup only: no generation, no source, no private context, no API key in URL.
 async function inspectProvider({fetchImpl=fetch,env=process.env}={}){
-    const apiKey=String(env.GEMINI_API_KEY||"").trim(),model=String(env.BOT_DEV_GEMINI_MODEL||"gemini-3.5-flash-lite").trim();
+    const apiKey=String(env.GEMINI_API_KEY||"").trim(),model=String(env.BOT_DEV_GEMINI_MODEL||env.GEMINI_MODEL||"gemini-3.5-flash-lite").trim();
     if(!apiKey||!MODEL_ID.test(model))throw Error("provider_unavailable");
     const signal=AbortSignal.timeout(10000);
     let response;
