@@ -27,6 +27,32 @@ jobs:
           node --check src/utils/publicMediaLink.js
       - name: Validate isolated private storage adapter
         run: node --test tests/signed-media-storage.test.js tests/signed-media-runtime.test.js tests/signed-media-command.test.js tests/gerarlink-storage-probe.test.js
+      - name: Verify Python private file writer and Node reader agree
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          python3 - "$work" <<'PY'
+          import importlib.util,os,sys
+          spec=importlib.util.spec_from_file_location("probe","scripts/gerarlink-storage-probe.py")
+          m=importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+          os.chdir(sys.argv[1])
+          args=("https://abcdefghijklmnopqrst.supabase.co","sb_publishable_fixture_only","11111111-1111-4111-8111-111111111111","fixture@example.invalid","fixture'pass#123")
+          m.write_altare_config(*args)
+          assert os.stat(".altare-storage.env").st_mode & 0o777 == 0o600
+          try: m.write_altare_config(*args)
+          except FileExistsError: pass
+          else: raise AssertionError("OVERWRITE_ALLOWED")
+          PY
+          node - "$work" <<'JS'
+          const assert=require('node:assert/strict');
+          const {loadAltareStorageConfig}=require('./scripts/altare-storage-config.cjs');
+          const r=loadAltareStorageConfig(process.argv[2]);
+          assert.equal(r.status,'CONFIGURED');
+          assert.equal(r.env.RUNNER_MEDIA_STORAGE_PASSWORD,"fixture'pass#123");
+          console.log('ALTARE_PRIVATE_CONFIG_ROUNDTRIP_OK');
+          JS
       - name: Run mocked command and bounded media tests without network
         run: |
           set -euo pipefail
