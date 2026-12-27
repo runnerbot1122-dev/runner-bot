@@ -14,7 +14,7 @@ test("preserves completed answer exactly and bounds edits",()=>{
 test("real completed answer edits only its own key and keeps channel",async()=>{
  const sent=[],waits=[];const run=createDelivery({channel:()=>branding,wait:async n=>waits.push(n),log:()=>{}});
  const c=ctx(async(...a)=>{sent.push(a);return {key};});const r=await run(c,long);
- assert.deepEqual(r,{ok:true,format:"progressive",edits:2});assert.equal(sent.length,3);assert.deepEqual(waits,[1500,1500]);
+ assert.deepEqual(r,{ok:true,format:"progressive",edits:2,key});assert.equal(sent.length,3);assert.deepEqual(waits,[1500,1500]);
  assert.equal(sent[0][2].quoted,c.message);assert.equal(sent.at(-1)[1].text,long);
  for(const a of sent){assert.deepEqual(a[1].contextInfo,branding);assert.equal(a[0],chat);}
  for(const a of sent.slice(1))assert.deepEqual(a[1].edit,key);

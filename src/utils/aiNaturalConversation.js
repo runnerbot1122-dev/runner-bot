@@ -122,7 +122,7 @@ async function answerWithPresence(ctx,provider){
         // Contextual media follow-ups are data-only, never routed to developer tools.
         const priorCode=task?.referenced?.kind==="code"?task.referenced:code.recentCode(ctx,task,ctx.text);
         const contextualTask=priorCode?{...task,referenced:priorCode}:task;
-        const quoted=priorCode?"":require("./aiLocalVoiceReply").quotedBotText(ctx);
+        const quoted=contextualTask?.referenced?"":require("./aiLocalVoiceReply").quotedBotText(ctx);
         if(quoted){
             const result=await require("./aiLocalVoiceReply").answerQuotedText(ctx,ctx.text,provider);
             const delivered=await sendText(ctx,personalize(ctx,result.text));
@@ -142,12 +142,13 @@ async function answerWithPresence(ctx,provider){
         if(result.toolDelivered)return;
         // Only the already generated ordinary text enters progressive delivery. Tools and rich payloads remain untouched.
         const payload=result.diagnostic?{text:result.text}:personalize(ctx,result.text);
+        let delivery;
         if(process.env.BOT_AI_PROGRESSIVE_TEXT==="true"&&!result.diagnostic){
-            const delivery=await require("./aiProgressiveDelivery").deliver(ctx,payload.text,{mentions:payload.mentions});
+            delivery=await require("./aiProgressiveDelivery").deliver(ctx,payload.text,{mentions:payload.mentions});
             if(!delivery.ok)return;
         }else if(result.diagnostic)await ctx.sock.sendMessage(ctx.chat,payload,{quoted:ctx.message});
-        else await sendText(ctx,payload);
-        if(result.contextSafe===true&&!result.diagnostic&&!result.toolDelivered)multimodal.complete(task,"text",ctx.text,result.text);
+        else delivery=await sendText(ctx,payload);
+        if(result.contextSafe===true&&!result.diagnostic&&!result.toolDelivered)multimodal.complete(task,"text",ctx.text,result.text,delivery);
     }catch(error){
         if(error?.code==="ai_reply_submission_uncertain"){console.warn("[IA:reply] submission_uncertain");return;}
         console.error("[IA:chatbot]",error.code||"internal_error");

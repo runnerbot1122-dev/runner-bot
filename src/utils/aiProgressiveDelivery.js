@@ -22,6 +22,7 @@ function splitResponse(text){
  }
  frames.push(text);return frames;
 }
+function verifiedKey(key,chat){return key?.remoteJid===chat&&key.fromMe===true&&typeof key.id==="string"&&key.id?{...key}:undefined;}
 function createDelivery({authorize=allowedOwnerChat,channel=getChannelContext,wait=sleep,log=code=>console.log("[AI:progressive] "+code)}={}){
  let active=false;
  return async (ctx,text,{mentions}={})=>{
@@ -36,7 +37,7 @@ function createDelivery({authorize=allowedOwnerChat,channel=getChannelContext,wa
   const send=(payload,quote)=>ctx.sock.sendMessage(ctx.chat,withChannel(payload,branding),...(quote?[{quoted:ctx.message}]:[]));
   // Never delay or alter routing for others, short replies, or concurrent conversations.
   if(!eligible||active||frames.length===1){
-   try{await send(singlePayload,true);return {ok:true,format:"text"};}
+   try{const result=await send(singlePayload,true);return {ok:true,format:"text",key:verifiedKey(result?.key,ctx.chat)};}
    catch{log("SEND_FAILED");return {ok:false,code:"send_failed"};}
   }
   active=true;
@@ -52,7 +53,7 @@ function createDelivery({authorize=allowedOwnerChat,channel=getChannelContext,wa
     catch{log("EDIT_SUBMISSION_FAILED");return {ok:false,code:"edit_submission_failed",edits};}
    }
    log("COMPLETED_TEXT_EDITS "+edits);
-   return {ok:true,format:"progressive",edits};
+   return {ok:true,format:"progressive",edits,key:ownKey};
   }finally{active=false;}
  };
 }
