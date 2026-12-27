@@ -27,7 +27,7 @@ function selectVoice(ctx,config,active,{referenced=false}={}){
     if(!["owner","all"].includes(config?.mode)||!(config.explicit===true||active))return null;
     return node;
 }
-function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMode,limiter=allow,download,ask=(prompt,bytes,options)=>require("./aiProviders").askGeminiAudio(prompt,bytes,options),contextStore=multimodal,presence=withTyping,ttsEnabled=()=>process.env.BOT_VOICE_TTS!=="false",synthesize=text=>require("./aiVoiceTts").synthesizeVoice(text),log=info=>console.warn("[IA:voice]",JSON.stringify(info)),localEnabled=()=>process.env.BOT_LOCAL_TRANSCRIPTION==="true",transcribe=bytes=>require("./aiLocalWhisper").transcribe(bytes),localFallbackEnabled=()=>typeof process.env.RUNNER_LOCAL_WHISPER_DIR==="string"&&require("node:path").isAbsolute(process.env.RUNNER_LOCAL_WHISPER_DIR),sendText=require("./aiTextReplyDelivery").sendText}={}){
+function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMode,limiter=allow,download,ask=(prompt,bytes,options)=>require("./aiProviders").askGeminiAudio(prompt,bytes,options),contextStore=multimodal,presence=withTyping,ttsEnabled=()=>process.env.BOT_VOICE_TTS!=="false",synthesize=text=>require("./aiVoiceTts").synthesizeVoice(text),log=info=>console.warn("[IA:voice]",JSON.stringify(info)),localEnabled=()=>process.env.BOT_LOCAL_TRANSCRIPTION==="true",localReplyEnabled=()=>process.env.BOT_LOCAL_VOICE_REPLY==="true",answerLocal=require("./aiLocalVoiceReply").answerLocalVoice,transcribe=bytes=>require("./aiLocalWhisper").transcribe(bytes),localFallbackEnabled=()=>typeof process.env.RUNNER_LOCAL_WHISPER_DIR==="string"&&require("node:path").isAbsolute(process.env.RUNNER_LOCAL_WHISPER_DIR),sendText=require("./aiTextReplyDelivery").sendText}={}){
     let active=0;
     return async ctx=>{
         if(!allowedOwnerChat(ctx)||ctx.naturalOwnerVerified!==true||!directVoice(ctx.message))return false;
@@ -48,15 +48,34 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
         try{
             const local=localEnabled(ctx);
             const voiceEnabled=!local&&ttsEnabled(ctx);
-            const task=local?null:addressedTask||contextStore.begin(ctx);
+            const localReply=local&&localReplyEnabled(ctx);
+            const task=local&&!localReply?null:addressedTask||contextStore.begin(ctx);
             await presence(ctx,async()=>{
                 const bytes=await collectAudio(node,{download});
                 if(local){
                     phase="local_transcription";
                     const transcript=await transcribe(bytes);
                     if(typeof transcript!=="string"||!transcript.trim())throw Object.assign(Error("audio_empty"),{code:"audio_empty"});
+                    if(!localReply){
+                        phase="delivery";
+                        await send("🎙️ Transcrição local:\n"+transcript.trim().slice(0,4000));
+                        return;
+                    }
+                    phase="provider";
+                    let result;
+                    try{
+                        result=await answerLocal(ctx,transcript,task,activeMode?.provider||"gemini");
+                        if(typeof result?.text!=="string"||!result.text.trim())throw Object.assign(Error("empty_response"),{code:"empty_response"});
+                    }catch(error){
+                        log({...diagnostic(error,"provider"),phase:"local_voice_reply"});
+                        phase="delivery";
+                        await send("Entendi seu áudio, mas a IA não conseguiu gerar uma resposta agora. Tenta novamente daqui a pouco.");
+                        return;
+                    }
                     phase="delivery";
-                    await send("🎙️ Transcrição local:\n"+transcript.trim().slice(0,4000));
+                    const text=result.text.trim().slice(0,4000);
+                    const delivered=await sendText(ctx,require("./aiReplyPersonalization").personalize(ctx,text));
+                    contextStore.complete(task,"voice","Mensagem de voz do usuário (sem transcrição armazenada)",text,delivered);
                     return;
                 }
                 phase="provider";
