@@ -3,7 +3,7 @@ const { settings,allow,createRouter }=require("./aiChatbot");
 const { getMode,askConversation }=require("./aiConversation");
 const { getBotName }=require("./botNameStore");
 const {withTyping}=require("./aiTypingPresence");
-const {context:multimodal,isFollowup,answerFollowup}=require("./aiMultimodalContext");
+const {context:multimodal,isFollowup,answerFollowup,mediaHistory}=require("./aiMultimodalContext");
 const {createNaturalDeveloper}=require("./aiNaturalDeveloper");
 const naturalDeveloper=createNaturalDeveloper({enabled:()=>process.env.BOT_DEV_CONSOLE==="true"&&process.env.BOT_DEV_CODE_AGENT==="true"&&process.env.BOT_DEV_NATURAL_CODE==="true",groupEnabled:()=>process.env.BOT_DEV_GROUP_RUNTIME==="true",botName:getBotName,dispatch:ctx=>require("./aiConsoleRouter").processConsoleMessage(ctx)});
 const cache=new Map();
@@ -28,11 +28,12 @@ async function answer(ctx,provider){
 async function answerWithPresence(ctx,provider){
     try{
         const task=multimodal.begin(ctx);
+        const mediaOptions={history:mediaHistory(task,ctx.text)};
         // Image prompts never reach the command planner or persistent conversation history.
         const vision=require("./aiVision");
         if(vision.selectImage(ctx)){
             try{
-                const result=await vision.analyzeImage(ctx);
+                const result=await vision.analyzeImage(ctx,mediaOptions);
                 await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
                 multimodal.complete(task,"image",ctx.text,result.text);
             }catch(error){
@@ -47,7 +48,7 @@ async function answerWithPresence(ctx,provider){
         const audio=require("./aiAudio");
         if(audio.selectAudio(ctx)){
             try{
-                const result=await audio.analyzeAudio(ctx);
+                const result=await audio.analyzeAudio(ctx,mediaOptions);
                 await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
                 multimodal.complete(task,"audio",ctx.text,result.text);
             }catch(error){
@@ -61,7 +62,7 @@ async function answerWithPresence(ctx,provider){
         const document=require("./aiDocument");
         if(document.selectDocument(ctx)){
             try{
-                const result=await document.analyzeDocument(ctx);
+                const result=await document.analyzeDocument(ctx,mediaOptions);
                 await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
                 multimodal.complete(task,"document",ctx.text,result.text);
             }catch(error){
@@ -75,7 +76,7 @@ async function answerWithPresence(ctx,provider){
         const video=require("./aiVideo");
         if(video.selectVideo(ctx)){
             try{
-                const result=await video.analyzeVideo(ctx);
+                const result=await video.analyzeVideo(ctx,mediaOptions);
                 await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
                 multimodal.complete(task,"video",ctx.text,result.text);
             }catch(error){

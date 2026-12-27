@@ -1,6 +1,7 @@
 "use strict";
 const {normalizeJid}=require("./aiChatbot");
 const {allowedOwnerChat}=require("./aiOwnerChatAccess");
+const {explicitMediaPrompt}=require("./aiMultimodalIntent");
 const {approvedMediaLocation}=require("./aiVision");
 const MAX_VIDEO=4*1024*1024,MAX_SECONDS=60;
 const PROMPT=/(?<![\p{L}\p{N}_])(?:analis[ea]r?|an[aá]lise|resum[aei]r?|descrev[ea]r?|explique|interprete|transcreva|traduza|o que (?:acontece|aconteceu|tem|h[aá]|diz|est[aá] acontecendo))(?![\p{L}\p{N}_])/iu;
@@ -9,7 +10,7 @@ function fail(code){const e=Error(code);e.code=code;return e;}
 function selectVideo(ctx){
     if(!allowedOwnerChat(ctx)||ctx.naturalOwnerVerified!==true||ctx.isCommand||ctx.isInternal||ctx.isGroup!==ctx.chat.endsWith("@g.us"))return null;
     if(ctx.isGroup?ctx.message.key.participant!==ctx.sender:ctx.sender!==ctx.chat)return null;
-    if(typeof ctx.text!=="string"||ctx.text.length>1200||!PROMPT.test(ctx.text))return null;
+    if(!explicitMediaPrompt(ctx.text,PROMPT))return null;
     const current=ctx.message.message;
     if(blocked(current))return null;
     if(current.videoMessage)return current.videoMessage.viewOnce===true?null:current.videoMessage;
@@ -72,15 +73,15 @@ async function collectVideo(node,{download,timeoutMs=15000}={}){
     try{return await Promise.race([operation,new Promise((_,reject)=>{timer=setTimeout(()=>{expired=true;abort.abort();stream?.destroy?.();reject(fail("video_timeout"));},timeoutMs);})]);}
     finally{clearTimeout(timer);abort.abort();stream?.destroy?.();}
 }
-function createVideo({download,ask=(prompt,bytes)=>require("./aiProviders").askGeminiVideo(prompt,bytes)}={}){
+function createVideo({download,ask=(prompt,bytes,options)=>require("./aiProviders").askGeminiVideo(prompt,bytes,options)}={}){
     let active=0;
-    return async ctx=>{
+    return async (ctx,{history=""}={})=>{
         const node=selectVideo(ctx);
         if(!node)return null;
         if(active>=1)throw fail("video_busy");
         active++;
         try{
-            const result=await ask(ctx.text.trim(),await collectVideo(node,{download}));
+            const result=await ask(ctx.text.trim(),await collectVideo(node,{download}),{history});
             if(typeof result?.text!=="string"||!result.text.trim())throw fail("video_empty");
             return {text:result.text.trim().slice(0,4000),provider:"gemini"};
         }finally{active--;}

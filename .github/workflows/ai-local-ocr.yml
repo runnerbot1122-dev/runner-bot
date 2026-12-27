@@ -1,0 +1,53 @@
+name: Local OCR synthetic smoke
+on:
+  pull_request:
+    paths:
+      - 'src/utils/aiLocalOcr.js'
+      - 'src/utils/aiVision.js'
+      - 'src/utils/aiProviders.js'
+      - 'tests/ai-local-ocr.test.js'
+      - '.github/workflows/ai-local-ocr.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install distribution OCR engine and language packs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-por tesseract-ocr-eng python3-pil fonts-dejavu-core
+      - name: Generate and read a synthetic screenshot
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          /usr/bin/python3 - "$work/synthetic.jpg" <<'PY'
+          from PIL import Image, ImageDraw, ImageFont
+          import sys
+          img=Image.new("RGB",(1200,360),"white")
+          d=ImageDraw.Draw(img)
+          font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",56)
+          d.text((40,40),"Erro 503",font=font,fill="black")
+          d.text((40,145),"Falha de conexão",font=font,fill="black")
+          d.text((40,250),"Connection failed",font=font,fill="black")
+          img.save(sys.argv[1],quality=95)
+          PY
+          node - "$work/synthetic.jpg" <<'JS'
+          const assert=require("node:assert/strict");
+          const {scanText}=require("./src/utils/aiLocalOcr");
+          scanText(require("node:fs").readFileSync(process.argv[2])).then(text=>{
+            assert.match(text,/Erro\s+503/i);
+            assert.match(text,/Falha de conex/i);
+            assert.match(text,/Connection failed/i);
+            console.log("LOCAL_OCR_SYNTHETIC_PT_EN_OK");
+          }).catch(e=>{console.error("LOCAL_OCR_SMOKE_FAILED",e.code||"assertion");process.exitCode=1;});
+          JS

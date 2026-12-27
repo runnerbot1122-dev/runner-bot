@@ -2,6 +2,7 @@
 // Explicit requests for the verified owner's own ordinary voice notes only.
 const {normalizeJid}=require("./aiChatbot");
 const {allowedOwnerChat}=require("./aiOwnerChatAccess");
+const {explicitMediaPrompt}=require("./aiMultimodalIntent");
 const {approvedMediaLocation}=require("./aiVision");
 const MAX_AUDIO=1024*1024, MAX_SECONDS=60;
 const PROMPT=/(?<![\p{L}\p{N}_])(?:transcrev[ae]r?|transcri[cç][aã]o|resum[aei]r?|explique|interprete|traduza|o que (?:eu )?(?:falei|disse)|o que (?:tem|h[aá]) n(?:este|esse|o) [aá]udio)(?![\p{L}\p{N}_])/iu;
@@ -10,7 +11,7 @@ function fail(code){const e=Error(code);e.code=code;return e;}
 function selectAudio(ctx){
     if(!allowedOwnerChat(ctx)||ctx.naturalOwnerVerified!==true||ctx.isCommand||ctx.isInternal||ctx.isGroup!==ctx.chat.endsWith("@g.us"))return null;
     if(ctx.isGroup?ctx.message.key.participant!==ctx.sender:ctx.sender!==ctx.chat)return null;
-    if(typeof ctx.text!=="string"||ctx.text.length>1200||!PROMPT.test(ctx.text))return null;
+    if(!explicitMediaPrompt(ctx.text,PROMPT))return null;
     const current=ctx.message.message;
     if(blocked(current))return null;
     const info=current.extendedTextMessage?.contextInfo;
@@ -117,15 +118,15 @@ async function collectAudio(node,{download,timeoutMs=15000}={}){
     try{return await Promise.race([operation,new Promise((_,reject)=>{timer=setTimeout(()=>{expired=true;abort.abort();stream?.destroy?.();reject(fail("audio_timeout"));},timeoutMs);})]);}
     finally{clearTimeout(timer);abort.abort();stream?.destroy?.();}
 }
-function createAudio({download,ask=(prompt,bytes)=>require("./aiProviders").askGeminiAudio(prompt,bytes)}={}){
+function createAudio({download,ask=(prompt,bytes,options)=>require("./aiProviders").askGeminiAudio(prompt,bytes,options)}={}){
     let active=0;
-    return async ctx=>{
+    return async (ctx,{history=""}={})=>{
         const node=selectAudio(ctx);
         if(!node)return null;
         if(active>=2)throw fail("audio_busy");
         active++;
         try{
-            const result=await ask(ctx.text.trim(),await collectAudio(node,{download}));
+            const result=await ask(ctx.text.trim(),await collectAudio(node,{download}),{history});
             if(typeof result?.text!=="string"||!result.text.trim())throw fail("audio_empty");
             return {text:result.text.trim().slice(0,4000),provider:"gemini"};
         }finally{active--;}
