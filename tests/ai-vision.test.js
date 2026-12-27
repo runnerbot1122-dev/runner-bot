@@ -118,3 +118,24 @@ test("Gemini vision uses supported default model and preserves an explicit model
         if(savedModel===undefined)delete process.env.GEMINI_MODEL;else process.env.GEMINI_MODEL=savedModel;
     }
 });
+
+test("detail mode keeps text-heavy screenshots sharper without increasing upload limit",async()=>{
+ const {needsImageDetail}=require("../src/utils/aiVision");
+ assert.equal(needsImageDetail("oq tá errado nesse print?"),true);
+ assert.equal(needsImageDetail("descreva a paisagem"),false);
+ const input=await sharp({create:{width:2400,height:1200,channels:3,background:"white"}}).png().toBuffer();
+ const detail=await prepareImage(input,{detailed:true});
+ const meta=await sharp(detail).metadata();
+ assert.deepEqual([meta.width,meta.height],[2048,1024]);
+ assert.ok(detail.length<=MAX_OUTPUT);
+ assert.equal(meta.exif,undefined);
+ const ordinary=await prepareImage(input);
+ assert.equal((await sharp(ordinary).metadata()).width,1280);
+});
+test("vision passes screenshot detail hint to preparation based on current user question",async()=>{
+ const source=Buffer.from("synthetic");
+ let detail;
+ const analyze=createVision({download:async()=>Readable.from([source]),prepare:async(bytes,options)=>{assert.deepEqual(bytes,source);detail=options.detailed;return Buffer.from("normalized");},ask:async()=>({text:"Descrição."})});
+ const result=await analyze({...base,text:"oq tá errado nesse print?"});
+ assert.equal(result.text,"Descrição.");assert.equal(detail,true);
+});

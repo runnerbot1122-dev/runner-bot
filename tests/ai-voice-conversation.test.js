@@ -133,3 +133,20 @@ test("numbered AI list selection reaches the actual voice conversation pipeline 
     assert.deepEqual(sent[1],[chat,{audio,mimetype:"audio/ogg; codecs=opus",ptt:true},{quoted:c.message}]);
     assert.equal(store.begin(c).history.at(-1).kind,"voice");
 });
+
+test("configured local Whisper fallback transcribes only on unavailable cloud audio response",async()=>{
+ const c=context(),sent=[],logs=[];let downloads=0,asks=0,transcripts=0,commits=0;
+ c.sock.sendMessage=async(...args)=>sent.push(args);
+ const run=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),localEnabled:()=>false,localFallbackEnabled:()=>true,ttsEnabled:()=>true,download:async()=>{downloads++;return Readable.from([fixture()]);},ask:async()=>{asks++;throw Object.assign(Error("private-provider-info"),{code:"model_not_found",status:404});},transcribe:async bytes=>{transcripts++;assert.deepEqual(bytes,fixture());return "Pergunta falada.";},synthesize:()=>assert.fail("no TTS"),contextStore:{begin:()=>({history:[]}),complete:()=>{commits++;}},log:info=>logs.push(info)});
+ assert.equal(await run(c),true);assert.equal(downloads,1);assert.equal(asks,1);assert.equal(transcripts,1);assert.equal(commits,0);
+ assert.equal(sent.length,1);assert.match(sent[0][1].text,/transcrever localmente/);assert.match(sent[0][1].text,/Pergunta falada/);
+ assert.equal(logs[0].phase,"voice_provider_fallback");assert.ok(!JSON.stringify(logs).includes("private-provider-info"));
+});
+test("local fallback does not run for invalid media/provider auth or an unconfigured installation",async()=>{
+ for(const [code,configured] of [["unauthorized",true],["invalid_request",true],["model_not_found",false]]){
+  const c=context(),sent=[];c.sock.sendMessage=async(...a)=>sent.push(a);
+  const run=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),localEnabled:()=>false,localFallbackEnabled:()=>configured,ttsEnabled:()=>false,download:async()=>Readable.from([fixture()]),ask:async()=>{throw Object.assign(Error("private"),{code});},transcribe:()=>assert.fail("fallback forbidden"),log:()=>{}});
+  assert.equal(await run(c),true);assert.equal(sent.length,1);
+  assert.doesNotMatch(sent[0][1].text,/transcrever localmente/);
+ }
+});

@@ -24,7 +24,7 @@ function selectVoice(ctx,config,active){
     if(!["owner","all"].includes(config?.mode)||!(config.explicit===true||active))return null;
     return directVoice(ctx.message);
 }
-function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMode,limiter=allow,download,ask=(prompt,bytes,options)=>require("./aiProviders").askGeminiAudio(prompt,bytes,options),contextStore=multimodal,presence=withTyping,ttsEnabled=()=>process.env.BOT_VOICE_TTS!=="false",synthesize=text=>require("./aiVoiceTts").synthesizeVoice(text),log=info=>console.warn("[IA:voice]",JSON.stringify(info)),localEnabled=()=>process.env.BOT_LOCAL_TRANSCRIPTION==="true",transcribe=bytes=>require("./aiLocalWhisper").transcribe(bytes)}={}){
+function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMode,limiter=allow,download,ask=(prompt,bytes,options)=>require("./aiProviders").askGeminiAudio(prompt,bytes,options),contextStore=multimodal,presence=withTyping,ttsEnabled=()=>process.env.BOT_VOICE_TTS!=="false",synthesize=text=>require("./aiVoiceTts").synthesizeVoice(text),log=info=>console.warn("[IA:voice]",JSON.stringify(info)),localEnabled=()=>process.env.BOT_LOCAL_TRANSCRIPTION==="true",transcribe=bytes=>require("./aiLocalWhisper").transcribe(bytes),localFallbackEnabled=()=>typeof process.env.RUNNER_LOCAL_WHISPER_DIR==="string"&&require("node:path").isAbsolute(process.env.RUNNER_LOCAL_WHISPER_DIR)}={}){
     let active=0;
     return async ctx=>{
         if(!allowedOwnerChat(ctx)||ctx.naturalOwnerVerified!==true||!directVoice(ctx.message))return false;
@@ -51,8 +51,29 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
                 }
                 phase="provider";
                 const prompt=voiceEnabled?PROMPT+" Prefira respostas faladas concisas, com até 800 caracteres, quando suficiente para responder com precisão.":PROMPT;
-                const result=await ask(prompt,bytes,{history:serializeHistory(task?.history)});
-                if(typeof result?.text!=="string"||!result.text.trim())throw Object.assign(Error("empty_response"),{code:"empty_response"});
+                let result;
+                try{
+                    result=await ask(prompt,bytes,{history:serializeHistory(task?.history)});
+                    if(typeof result?.text!=="string"||!result.text.trim())throw Object.assign(Error("empty_response"),{code:"empty_response"});
+                }catch(primary){
+                    // Local fallback only for a configured installation and
+                    // provider unavailability. Never route the transcript
+                    // into developer tools, another cloud, TTS or memory.
+                    const recoverable=new Set(["model_not_found","not_configured","rate_limit","upstream_error","timeout","empty_response"]);
+                    if(!recoverable.has(primary?.code)||!localFallbackEnabled(ctx))throw primary;
+                    let transcript;
+                    try{
+                        log({...diagnostic(primary,"provider"),phase:"voice_provider_fallback"});
+                        transcript=await transcribe(bytes);
+                        if(typeof transcript!=="string"||!transcript.trim())throw Object.assign(Error("audio_empty"),{code:"audio_empty"});
+                    }catch(localError){
+                        log({...diagnostic(localError,"provider"),phase:"local_fallback"});
+                        throw primary;
+                    }
+                    phase="delivery";
+                    await send("🎙️ Consegui transcrever localmente, mas a IA não conseguiu responder ao áudio agora.\n\n"+transcript.trim().slice(0,4000));
+                    return;
+                }
                 const text=result.text.trim().slice(0,4000);
                 if(voiceEnabled&&require("./aiVoiceTts").speechText(text)){
                     let voice;

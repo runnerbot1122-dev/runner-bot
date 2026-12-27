@@ -12,7 +12,7 @@ function ctx(text,content,extra={}){
 }
 function quote(content,participant=sender){return {extendedTextMessage:{contextInfo:{stanzaId:"quoted",participant,remoteJid:chat,quotedMessage:content}}};}
 test("natural questions are recognized without requiring analysis keywords",()=>{
- for(const s of ["Runner oq ta errado aqui?","como resolvo isso?","me ajuda com isso","tá certo?","qual a diferença?","compare com o anterior","tem algum erro aqui?","o que vc acha disso?"])assert.equal(mediaQuestion(s),true,s);
+ for(const s of ["oq ta errado aqui?","como resolvo isso?","me ajuda com isso","tá certo?","qual a diferença?","compare com o anterior","tem algum erro aqui?","o que vc acha disso?"])assert.equal(mediaQuestion(s),true,s);
  for(const s of ["oi","bom dia","manda uma figurinha","7kick","", "x".repeat(1201)])assert.equal(mediaQuestion(s),false,s);
 });
 test("ordinary media selection remains owner-scoped for all four modalities",()=>{
@@ -24,7 +24,7 @@ test("ordinary media selection remains owner-scoped for all four modalities",()=
   assert.equal(select(ctx("como resolvo isso?",quote({viewOnceMessageV2:{message:content}}))),null,key);
   assert.equal(select(ctx("como resolvo isso?",quote(content),{naturalOwnerVerified:false})),null,key);
  }
- assert.equal(documentCaption({documentMessage:{mimetype:"application/pdf",caption:"Runner me ajuda com isso"}}),"Runner me ajuda com isso");
+ assert.equal(documentCaption({documentMessage:{mimetype:"application/pdf",caption:"me ajuda com isso"}}),"me ajuda com isso");
 });
 test("cross-modal context is bounded text, only on explicit references to earlier items",()=>{
  const task={history:[{kind:"document",query:"resuma",answer:"Resumo entregue: erro de configuração."},{kind:"image",query:"analise",answer:"Captura contém um aviso."}]};
