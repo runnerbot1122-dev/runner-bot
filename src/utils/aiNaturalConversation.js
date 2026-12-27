@@ -3,7 +3,7 @@ const { settings,allow,createRouter }=require("./aiChatbot");
 const { getMode,askConversation }=require("./aiConversation");
 const { getBotName }=require("./botNameStore");
 const {withTyping}=require("./aiTypingPresence");
-const {context:multimodal,isFollowup,answerFollowup,mediaHistory}=require("./aiMultimodalContext");
+const {context:multimodal,isFollowup,answerFollowup,mediaHistory,missingMediaReference}=require("./aiMultimodalContext");
 const {createNaturalDeveloper}=require("./aiNaturalDeveloper");
 const naturalDeveloper=createNaturalDeveloper({enabled:()=>process.env.BOT_DEV_CONSOLE==="true"&&process.env.BOT_DEV_CODE_AGENT==="true"&&process.env.BOT_DEV_NATURAL_CODE==="true",groupEnabled:()=>process.env.BOT_DEV_GROUP_RUNTIME==="true",botName:getBotName,dispatch:ctx=>require("./aiConsoleRouter").processConsoleMessage(ctx)});
 const cache=new Map();
@@ -84,6 +84,11 @@ async function answerWithPresence(ctx,provider){
                 console.warn("[IA:video]",Object.hasOwn(errors,error?.code)?error.code:"provider_error");
                 await ctx.sock.sendMessage(ctx.chat,{text:errors[error?.code]||"Não consegui analisar o vídeo agora."},{quoted:ctx.message});
             }
+            return;
+        }
+        // A stripped original quote is never silently substituted with the latest unrelated media.
+        if(missingMediaReference(task,ctx.text)){
+            await ctx.sock.sendMessage(ctx.chat,{text:"Não recebi o conteúdo da mídia citada nem encontrei uma análise anterior dela. Reenvia o arquivo pra eu conferir."},{quoted:ctx.message});
             return;
         }
         // Explicit local help uses the existing native menu, without calling a model.

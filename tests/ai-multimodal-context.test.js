@@ -83,3 +83,42 @@ test("unverified delivery keys cannot bind media reply context",()=>{
     store.complete(store.begin(owner),"image","Analise","Resposta",{key:{id:"bad",fromMe:false,remoteJid:owner.chat}});
     assert.equal(store.begin(owner).history[0].replyId,undefined);
 });
+
+test("stripped own original media quote reuses only its prior delivered description",async()=>{
+    const {missingMediaReference}=require("../src/utils/aiMultimodalContext");
+    let time=100;const store=createMultimodalContext({now:()=>time});
+    const owner={...ctx(),sock:{user:{id:"555@s.whatsapp.net"}}};
+    const media=(id,message)=>({...owner,message:{key:{...owner.message.key,id},message}});
+    const delivered=id=>({key:{id,remoteJid:owner.chat,fromMe:true}});
+    const original=media("SOURCE_IMG",{imageMessage:{mimetype:"image/jpeg",url:"https://example.invalid/private",mediaKey:Buffer.alloc(32)}});
+    assert.equal(store.complete(store.begin(original),"image","Analise","Erro A",delivered("OUT_IMG")),true);
+    store.complete(store.begin(media("SOURCE_PDF",{documentMessage:{mimetype:"application/pdf"}})),"document","Resuma","Documento B",delivered("OUT_PDF"));
+    const quote=(id,quotedMessage,extra={})=>media("QUESTION",{extendedTextMessage:{contextInfo:{participant:owner.sender,stanzaId:id,remoteJid:owner.chat,quotedMessage,...extra}}});
+    const task=store.begin(quote("SOURCE_IMG",{}));
+    assert.equal(task.referencedSource,true);assert.equal(task.referenced.answer,"Erro A");
+    assert.equal(isFollowup(task,"Como resolvo?"),true);
+    await answerFollowup(task,"Como resolvo?",{ask:async messages=>{
+        assert.match(messages[0].content,/sem o conteúdo/);
+        assert.match(messages[1].content,/Erro A/);
+        assert.doesNotMatch(messages[1].content,/Documento B|SOURCE_IMG|example.invalid/);
+        return {text:"Resposta."};
+    }});
+    const unknown=store.begin(quote("UNKNOWN",{}));
+    assert.equal(unknown.referenced,null);
+    assert.equal(missingMediaReference(unknown,"Analise esse print"),true);
+    assert.equal(isFollowup(unknown,"E sobre essa imagem?"),false);
+    for(const other of [quote("SOURCE_IMG",{viewOnceMessageV2:{message:{imageMessage:{}}}}),quote("SOURCE_IMG",{}, {expiration:60}),quote("SOURCE_IMG",{}, {participant:"444@s.whatsapp.net"}),{...quote("SOURCE_IMG",{}),sessionId:"different"}]){
+        assert.equal(store.begin(other).referenced,null);
+    }
+    assert.doesNotMatch(JSON.stringify(task.history),/example.invalid|mediaKey/);
+    time+=TTL;assert.equal(store.begin(quote("SOURCE_IMG",{})).referenced,null);
+});
+test("ordinary source binding requires a successful scoped outgoing key and never indexes private wrappers",()=>{
+    const store=createMultimodalContext(),owner=ctx();
+    const make=(id,message)=>({...owner,message:{key:{...owner.message.key,id},message}});
+    const sent=id=>({key:{id,fromMe:true,remoteJid:owner.chat}});
+    store.complete(store.begin(make("PRIVATE",{viewOnceMessage:{message:{imageMessage:{}}}})),"image","a","b",sent("ONE"));
+    store.complete(store.begin(make("UNSENT",{imageMessage:{}})),"image","a","b");
+    store.complete(store.begin(make("EXPIRING",{imageMessage:{contextInfo:{expiration:60}}})),"image","a","b",sent("TWO"));
+    assert.ok(store.begin(owner).history.every(t=>!t.sourceId));
+});
