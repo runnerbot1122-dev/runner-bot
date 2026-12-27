@@ -3,6 +3,8 @@
 // registry remains the sole execution boundary; model output is only a proposal.
 const {allowedOwnerChat}=require("./aiOwnerChatAccess");
 const MAX_STEPS=6, MAX_OUTPUT=4000;
+const {createTaskLedger,isTaskStatus,taskSummary}=require("./aiTaskLedger");
+const taskLedger=createTaskLedger();
 const exact=(o,keys)=>o&&Object.getPrototypeOf(o)===Object.prototype&&Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k));
 const plain=o=>o&&Object.getPrototypeOf(o)===Object.prototype;
 function directOwner(ctx){
@@ -44,10 +46,11 @@ async function planWithTextProvider({messages,declarations,provider},{ask=(p,m,f
  const parsed=parsePlan(result?.text);
  return parsed?{...parsed,provider:result.provider}:null;
 }
-function createPortableAgent({registry,plan=planWithTextProvider}){
+function createPortableAgent({registry,plan=planWithTextProvider,ledger=createTaskLedger()}){
  const busy=new Set();
  return async ({ctx,messages,provider,declarations,fallback})=>{
   if(!directOwner(ctx))return fallback();
+  if(isTaskStatus(ctx.text))return {text:taskSummary(ledger.latest(ctx)),provider:"local",diagnostic:true};
   const scope=JSON.stringify([ctx.sessionId||"",ctx.chat,ctx.sender]);
   if(busy.has(scope)||busy.size>=4)return {text:"Já estou processando uma solicitação. Tenta novamente quando terminar.",provider:"local"};
   busy.add(scope);
@@ -68,16 +71,24 @@ function createPortableAgent({registry,plan=planWithTextProvider}){
      seen.add(key);registry.validateRequest(ctx,s);
     }
    }catch{return {text:"Não consegui montar um plano válido com os comandos disponíveis. Nenhuma operação foi executada.",provider:"local"};}
+   let task;
+   try{
+    const started=ledger.begin(ctx,steps);
+    if(started.duplicate)return {text:taskSummary(started.task),provider:"local",diagnostic:true};
+    task=started.task;
+   }catch{return {text:"Não consegui iniciar outra tarefa neste momento.",provider:"local"};}
    const receipts=[];
-   for(const step of steps){
+   for(const [index,step] of steps.entries()){
     let result;
     try{
      if(!directOwner(ctx))throw Error("forbidden");
      registry.validateRequest(ctx,step);
      result=await registry.execute(ctx,step);
     }catch{result={status:"unconfirmed"};}
-    receipts.push({name:step.name,status:result?.status||"unconfirmed"});
-    if(result?.status!=="completed"){
+    const status=["completed","handled_error"].includes(result?.status)?result.status:"unconfirmed";
+    ledger.step(ctx,task,index,status);
+    receipts.push({name:step.name,status});
+    if(status!=="completed"){
      const done=receipts.filter(r=>r.status==="completed").length;
      return {text:"Concluí "+done+"/"+steps.length+" operações. Não consegui confirmar a próxima etapa; não vou repeti-la automaticamente.",provider:"local"};
     }
@@ -87,4 +98,4 @@ function createPortableAgent({registry,plan=planWithTextProvider}){
   }finally{busy.delete(scope);}
  };
 }
-module.exports={directOwner,verifiedStickerRequest,parsePlan,actionRequest,planWithTextProvider,createPortableAgent,MAX_STEPS};
+module.exports={directOwner,verifiedStickerRequest,parsePlan,actionRequest,planWithTextProvider,createPortableAgent,taskLedger,MAX_STEPS};

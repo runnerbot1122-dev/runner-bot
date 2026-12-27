@@ -26,16 +26,16 @@ module.exports = {
                     (active ? "🟢 Modo contínuo ativo com *" + active.provider + "*." : "⚪ Modo contínuo desativado.") +
                     "\nUse " + ctx.prefix + "modoia lista para ver os modos.");
             }
-            if (["on", "ligar", "ativar", "1", "gemini", "groq", "claude"].includes(action)) {
+            if (["on", "ligar", "ativar", "1", "gemini", "groq", "claude", "openrouter", "nvidia"].includes(action)) {
                 const policy = settings.get(ctx).mode;
                 if (policy === "off" || (policy === "owner" && ctx.isOwner !== true)) return send("A conversa automática está restrita pelo dono neste chat. Você ainda pode personalizar a IA e usar os comandos prefixados permitidos.");
-                const provider = ["gemini", "groq", "claude"].includes(action) ? action : "gemini";
+                const provider = ["gemini", "groq", "claude", "openrouter", "nvidia"].includes(action) ? action : "gemini";
                 const selected = store.get(ctx.chat, ctx.sender);
                 setMode(ctx, provider);
                 return send("✅ Modo IA contínuo ativado com *" + provider + "*.\nPersonalidade: *" + selected + "*.\nA conversa sem prefixo respeita o modo chatbot deste chat.\nUse " + ctx.prefix + "modoia off para desativar.");
             }
             return send("🧠 *PERSONALIDADES*\n" + Object.keys(STYLES).map(s => "• " + ctx.prefix + "modoia " + s).join("\n") +
-                "\n\n" + ctx.prefix + "modoia on — ativar conversa contínua\n" + ctx.prefix + "modoia off — desativar\n" + ctx.prefix + "modoia status — consultar configuração");
+                "\n\nProvedores: gemini, openrouter, nvidia, groq, claude\n" + ctx.prefix + "modoia on — ativar conversa contínua\n" + ctx.prefix + "modoia off — desativar\n" + ctx.prefix + "modoia status — consultar configuração");
         } catch {
             return send("❌ Não foi possível acessar ou salvar a configuração da IA.");
         }
