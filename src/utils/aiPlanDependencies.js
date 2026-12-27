@@ -40,4 +40,4 @@ function requestedDependency(text){
  const s=String(text||"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase();
  return /\b(?:resultado|valor|numero|total|face|soma|quantia)\b/.test(s)&&/\b(?:calcul\w*|multiplic\w*|divid\w*|som[ae]\w*|subtrai\w*|adicione|dobr\w*|tripli\w*)\b/.test(s);
 }
-module.exports={dependencySpec,resolveDependency,requestedDependency};
+module.exports={dependencySpec,resolveDependency,requestedDependency,decimal};
