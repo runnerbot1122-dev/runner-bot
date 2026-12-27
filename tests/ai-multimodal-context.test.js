@@ -122,3 +122,47 @@ test("ordinary source binding requires a successful scoped outgoing key and neve
     store.complete(store.begin(make("EXPIRING",{imageMessage:{contextInfo:{expiration:60}}})),"image","a","b",sent("TWO"));
     assert.ok(store.begin(owner).history.every(t=>!t.sourceId));
 });
+
+test("exact reference index survives recent history eviction, bounds size and expires independently",async()=>{
+ const {MAX_REFERENCES,mediaHistory}=require("../src/utils/aiMultimodalContext");
+ let time=100;const store=createMultimodalContext({now:()=>time});
+ const owner={...ctx(),sock:{user:{id:"555@s.whatsapp.net"}}};
+ function incoming(id,message){return {...owner,message:{key:{...owner.message.key,id},message}};}
+ function add(i){
+    const task=store.begin(incoming("SRC_"+i,{imageMessage:{mimetype:"image/jpeg"}}));
+    assert.equal(store.complete(task,"image","Analise","Descrição "+i,{key:{id:"OUT_"+i,fromMe:true,remoteJid:owner.chat}}),true);
+ }
+ function quote(id,participant="555@s.whatsapp.net"){
+    return incoming("ASK",{extendedTextMessage:{contextInfo:{stanzaId:id,participant,remoteJid:owner.chat,quotedMessage:{}}}});
+ }
+ for(let i=0;i<MAX_REFERENCES;i++)add(i);
+ const first=store.begin(quote("OUT_0"));
+ assert.equal(first.history.length,3);
+ assert.equal(first.referenced.answer,"Descrição 0");
+ assert.match(mediaHistory(first,"compare com a anterior"),/Descrição 0/);
+ assert.doesNotMatch(mediaHistory(first,"compare com a anterior"),/Descrição 11/);
+ assert.equal(store.begin(quote("SRC_0",owner.sender)).referenced.answer,"Descrição 0");
+ assert.equal(store.begin({...quote("OUT_0"),sessionId:"other"}).referenced,null);
+ add(MAX_REFERENCES);
+ assert.equal(store.begin(quote("OUT_0")).referenced,null);
+ time+=TTL-1;add(MAX_REFERENCES+1);
+ assert.ok(store.begin(quote("OUT_1")).referenced);
+ time+=1;
+ assert.equal(store.begin(quote("OUT_1")).referenced,null);
+ assert.ok(store.begin(quote("OUT_"+(MAX_REFERENCES+1))).referenced);
+ store.clear(owner);
+ assert.equal(store.begin(quote("OUT_"+(MAX_REFERENCES+1))).referenced,null);
+});
+test("captioned attachment and voice note quote select an exact prior answer without passing quote payload",()=>{
+ const store=createMultimodalContext(),owner={...ctx(),sock:{user:{id:"555@s.whatsapp.net"}}};
+ store.complete(store.begin(owner),"image","Analise","Referência A",{key:{id:"IMG_A",fromMe:true,remoteJid:owner.chat}});
+ store.complete(store.begin(owner),"document","Resuma","Referência B",{key:{id:"DOC_B",fromMe:true,remoteJid:owner.chat}});
+ const info={stanzaId:"IMG_A",participant:"555@s.whatsapp.net",remoteJid:owner.chat,quotedMessage:{conversation:"injected quote"}};
+ for(const message of [{audioMessage:{ptt:true,contextInfo:info}},{imageMessage:{caption:"compare",contextInfo:info}},{videoMessage:{caption:"compare",contextInfo:info}}]){
+    const task=store.begin({...owner,message:{...owner.message,message}});
+    assert.equal(task.referenced.answer,"Referência A");
+    assert.doesNotMatch(serializeHistory([task.referenced]),/Referência B|injected quote/);
+ }
+ const privateVoice={audioMessage:{ptt:true,viewOnce:true,contextInfo:info}};
+ assert.equal(store.begin({...owner,message:{...owner.message,message:privateVoice}}).referenced,null);
+});
