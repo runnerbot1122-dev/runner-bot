@@ -2,7 +2,7 @@ name: Gitplog migration candidate — explicit imports
 on:
   push:
     branches: [migration/gitplog]
-    paths: ['.github/workflows/gitplog-migration-candidate.yml', 'scripts/gitplog-migration-imports.py', 'scripts/gitplog-regression-snapshot.cjs', 'scripts/gitplog-scoped-regression.py', 'scripts/gitplog-public-capabilities.cjs', 'src/utils/gitplog*.js', 'src/utils/publicMediaLink.js', 'src/commands/member/gerarlink.js', 'src/commands/member/enquete.js', 'tests/public-media-link.test.js', 'tests/gitplog-*.test.js']
+    paths: ['.github/workflows/gitplog-migration-candidate.yml', 'scripts/gitplog-migration-imports.py', 'scripts/gitplog-regression-snapshot.cjs', 'scripts/gitplog-scoped-regression.py', 'scripts/gitplog-public-capabilities.cjs', 'scripts/gitplog-provider-coexistence.cjs', 'src/utils/gitplog*.js', 'src/utils/publicMediaLink.js', 'src/commands/member/gerarlink.js', 'src/commands/member/enquete.js', 'tests/public-media-link.test.js', 'tests/gitplog-*.test.js']
   workflow_dispatch:
 permissions:
   contents: read
@@ -232,6 +232,20 @@ jobs:
           print("TARGETED_REGRESSION_ADVISORY_CHECK_OK; RELEASE_GATE_REMAINS")
           PY
           fi
+      - name: Verify real provider coexistence before any source import rewrite
+        if: matrix.dependency-policy == 'original'
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" --pids-limit 128 --memory 1g --cpus 1 \
+            --tmpfs /tmp:rw,noexec,nosuid,size=64m -e HOME=/tmp \
+            -v "$AUDIT_WORK/candidate:/audit:ro" -w /audit "$AUDIT_IMAGE" \
+            node scripts/gitplog-provider-coexistence.cjs
+      - name: Prepare separate full substitution experiment
+        shell: bash
+        run: |
+          set -euo pipefail
           python3 "$AUDIT_WORK/base/scripts/gitplog-migration-imports.py" "$AUDIT_WORK/candidate" "$AUDIT_WORK/import-migration.json"
           echo "EXPLICIT_GITPLOG_IMPORTS_READY"
       - name: Apply hash-pinned public export experiment to disposable trees
