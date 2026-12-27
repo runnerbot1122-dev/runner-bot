@@ -65,8 +65,8 @@ async function geminiPlan(messages,declarations){
     if(!response.ok)throw Object.assign(Error("Gemini unavailable"),{code:response.status===429?"rate_limit":"provider_error"});
     return parseGemini(await response.json());
 }
-function createAgent({registry,plan=geminiPlan,botName=getBotName,naturalDiagnostics,portablePlan}){
-    const portable=portablePlan&&require("./aiPortableAgent").createPortableAgent({registry,plan:portablePlan});
+function createAgent({registry,plan=geminiPlan,botName=getBotName,naturalDiagnostics,portablePlan,portableLedger}){
+    const portable=portablePlan&&require("./aiPortableAgent").createPortableAgent({registry,plan:portablePlan,ledger:portableLedger});
     const orchestrate=createOrchestrator({registry,directCall,botName});
     return async ({ctx,messages,provider,fallback})=>{
         if(ctx.isOwner!==true)return fallback();
@@ -107,7 +107,7 @@ let agent;
 function runAgent(options){
     if(!agent){
         const registry=getRegistry();
-        agent=createAgent({registry,portablePlan:require("./aiPortableAgent").planWithTextProvider,naturalDiagnostics:process.env.BOT_DEV_ORCHESTRATOR==="true"?createNaturalDiagnostics({registry,botName:getBotName,selectTools:process.env.BOT_DEV_ORCHESTRATOR_AI==="true"&&process.env.GEMINI_API_KEY?selectWithGemini:undefined}):undefined});
+        agent=createAgent({registry,portablePlan:require("./aiPortableAgent").planWithTextProvider,portableLedger:require("./aiPortableAgent").taskLedger,naturalDiagnostics:process.env.BOT_DEV_ORCHESTRATOR==="true"?createNaturalDiagnostics({registry,botName:getBotName,selectTools:process.env.BOT_DEV_ORCHESTRATOR_AI==="true"&&process.env.GEMINI_API_KEY?selectWithGemini:undefined}):undefined});
     }
     return agent(options);
 }

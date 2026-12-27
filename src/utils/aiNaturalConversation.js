@@ -29,6 +29,11 @@ async function answer(ctx,provider){
 }
 async function answerWithPresence(ctx,provider){
     try{
+        const intake=require("./aiPortableAgent"),status=require("./aiTaskLedger");
+        if(intake.directOwner(ctx)&&status.isTaskStatus(ctx.text)){
+            await sendText(ctx,{text:status.taskSummary(intake.taskLedger.latest(ctx))});
+            return;
+        }
         ctx=require("./aiAddressedMedia").addressedMediaContext(ctx,getBotName());
         const task=multimodal.begin(ctx);
         const mediaOptions={history:mediaHistory(task,ctx.text)};

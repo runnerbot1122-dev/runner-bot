@@ -1,0 +1,66 @@
+"use strict";
+// Ephemeral execution receipts: only tool identifiers and observed outcomes.
+// Never store model prompts, arguments, command output, or message contents.
+const {scopeFor}=require("./aiMemory");
+const TTL=30*60*1000, MAX_SCOPES=250, MAX_EVENTS=16;
+function createTaskLedger({now=Date.now}={}){
+ const scopes=new Map();
+ function scope(ctx,create=false){
+  const key=scopeFor(ctx).key,t=now();
+  for(const [id,record] of scopes)if(!record.tasks.some(x=>x.state==="running")&&record.expires<=t)scopes.delete(id);
+  let record=scopes.get(key);
+  if(!record&&create){
+   if(scopes.size>=MAX_SCOPES){
+    const idle=[...scopes].find(([,v])=>!v.tasks.some(x=>x.state==="running"));
+    if(!idle)throw Error("task_capacity");
+    scopes.delete(idle[0]);
+   }
+   record={tasks:[],expires:t+TTL};scopes.set(key,record);
+  }
+  if(record)record.tasks=record.tasks.filter(x=>x.state==="running"||x.expires>t);
+  return record;
+ }
+ const publicTask=t=>t?{state:t.state,steps:t.steps.map(s=>({...s}))}:null;
+ function begin(ctx,steps){
+  const id=ctx.message?.key?.id;
+  if(typeof id!=="string"||!id||id.length>128)throw Error("task_identity");
+  const record=scope(ctx,true),prior=record.tasks.find(x=>x.id===id);
+  if(prior)return {duplicate:true,task:publicTask(prior)};
+  if(record.tasks.some(x=>x.state==="running"))throw Error("task_busy");
+  const task={id,state:"running",expires:now()+TTL,steps:steps.map(s=>({name:s.name,status:"pending"}))};
+  record.tasks=[...record.tasks,task].slice(-MAX_EVENTS);
+  record.expires=now()+TTL;
+  return {duplicate:false,task};
+ }
+ function step(ctx,task,index,status){
+  const record=scope(ctx);
+  if(!record?.tasks.includes(task)||task.state!=="running"||task.steps[index]?.status!=="pending"||!["completed","handled_error","unconfirmed"].includes(status))throw Error("invalid_receipt");
+  task.steps[index].status=status;
+  if(status!=="completed")task.state="interrupted";
+  else if(task.steps.every(x=>x.status==="completed"))task.state="completed";
+  task.expires=now()+TTL;record.expires=task.expires;
+  if(task.discard&&task.state!=="running")record.tasks=record.tasks.filter(x=>x!==task);
+ }
+ function lookup(ctx){return publicTask(scope(ctx)?.tasks.find(x=>x.id===ctx.message?.key?.id));}
+ function latest(ctx){return publicTask(scope(ctx)?.tasks.filter(x=>!x.discard).at(-1));}
+ function clear(ctx){
+  const key=scopeFor(ctx).key,record=scopes.get(key);
+  if(!record)return;
+  record.tasks=record.tasks.filter(x=>x.state==="running");
+  for(const task of record.tasks)task.discard=true;
+  if(!record.tasks.length)scopes.delete(key);
+ }
+ return {begin,step,lookup,latest,clear};
+}
+function isTaskStatus(text){
+ const s=String(text||"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().trim().replace(/[?.!]+$/,"");
+ return /^(?:status (?:da tarefa|da ultima tarefa|do agent)|como (?:esta|ta|ficou) (?:a tarefa|a ultima tarefa|o ultimo pedido)|o que (?:voce|vc) (?:executou|fez) (?:agora|na ultima tarefa)|quais etapas (?:foram concluidas|faltam)|qual (?:e )?o resultado da (?:ultima )?tarefa)$/.test(s);
+}
+function taskSummary(task){
+ if(!task)return "Ainda não tenho uma tarefa recente do Agent neste chat.";
+ const done=task.steps.filter(x=>x.status==="completed").length;
+ const title=task.state==="completed"?"Tarefa concluída":task.state==="running"?"Tarefa em andamento":"Tarefa interrompida";
+ const labels={completed:"concluída",handled_error:"falhou",unconfirmed:"não confirmada",pending:"pendente"};
+ return title+": "+done+"/"+task.steps.length+" etapas.\n"+task.steps.map((s,i)=>(i+1)+". "+s.name+" — "+labels[s.status]).join("\n");
+}
+module.exports={createTaskLedger,isTaskStatus,taskSummary,TTL};
