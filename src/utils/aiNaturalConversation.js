@@ -80,7 +80,7 @@ async function answerWithPresence(ctx,provider){
                 await ctx.sock.sendMessage(ctx.chat,{text:result.text},{quoted:ctx.message});
                 multimodal.complete(task,"video",ctx.text,result.text);
             }catch(error){
-                const errors={video_limit:"O vídeo excede o limite de 4 MB ou 60 segundos.",video_format:"Não consegui ler o vídeo. Envie um MP4 comum.",vision_format:"Não consegui acessar o vídeo no WhatsApp.",video_timeout:"O download do vídeo demorou demais.",video_busy:"Já existe uma análise de vídeo em andamento. Tente novamente.",not_configured:"Gemini não está configurado para análise de vídeos."};
+                const errors={video_limit:"O vídeo excede o limite de 4 MB ou 60 segundos.",video_format:"Não consegui ler o vídeo. Envie um MP4 comum.",vision_format:"Não consegui acessar o vídeo no WhatsApp.",video_timeout:"O download do vídeo demorou demais.",video_busy:"Já existe uma análise de vídeo em andamento. Tente novamente.",not_configured:"Gemini não está configurado para análise de vídeos.",invalid_request:"O modelo recusou a análise de vídeo. Se você pediu uma linha do tempo detalhada, tente uma análise geral.",rate_limit:"O limite temporário de solicitações da IA foi atingido.",timeout:"A análise do vídeo demorou demais.",model_not_found:"O modelo configurado não está disponível."};
                 console.warn("[IA:video]",Object.hasOwn(errors,error?.code)?error.code:"provider_error");
                 await ctx.sock.sendMessage(ctx.chat,{text:errors[error?.code]||"Não consegui analisar o vídeo agora."},{quoted:ctx.message});
             }

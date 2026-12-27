@@ -64,3 +64,43 @@ test("Gemini video request sends MP4 inline with no tools, history, redirects or
         assert.equal(result.text,"Resumo.");
     }finally{if(prev===undefined)delete process.env.GEMINI_API_KEY;else process.env.GEMINI_API_KEY=prev;}
 });
+
+test("explicit temporal requests use bounded sampling without changing standard analysis",()=>{
+    const {videoAnalysisPlan,videoDurationSeconds,needsTemporalDetail}=require("../src/utils/aiVideo");
+    assert.equal(videoDurationSeconds(fixture(1250)),1.25);
+    assert.equal(videoDurationSeconds(fixture(1250,1000,1)),1.25);
+    assert.equal(videoAnalysisPlan("Resuma este vídeo",fixture(60000)).mode,"standard");
+    for(const prompt of ["cena por cena","linha do tempo","Em que momento aparece o aviso?","quadro a quadro","segundo a segundo","em qual segundo mudou a tela?"]){
+        assert.equal(needsTemporalDetail(prompt),true,prompt);
+        const c=context();
+        assert.equal(selectVideo({...c,text:prompt}),node);
+        assert.equal(selectVideo({...c,text:prompt,isOwner:false}),null);
+    }
+    for(const ms of [1,1000,29999,30000,30001,45000,60000]){
+        const plan=videoAnalysisPlan("cena por cena",fixture(ms));
+        assert.equal(plan.mode,"temporal");assert.ok(plan.maxSamples<=120);
+        assert.equal(plan.fps,ms<=30000?4:2);
+    }
+    assert.throws(()=>videoAnalysisPlan("cena por cena",fixture(60001)),{code:"video_limit"});
+});
+test("timeline request transmits exact video, bounded fps and approximate-time instruction",async()=>{
+    const prev=process.env.GEMINI_API_KEY;process.env.GEMINI_API_KEY="synthetic";
+    try{
+        const video=fixture(25000);
+        const result=await askGeminiVideo("cena por cena",video,{requestVideo:async config=>{
+            const parts=config.data.contents[0].parts;
+            assert.equal(parts.length,3);
+            assert.match(parts[0].text,/25\.000 segundos/);
+            assert.match(parts[0].text,/intervalos aproximados/);
+            assert.equal(parts[1].text,"cena por cena");
+            const part=parts[2];
+            assert.equal(part.mediaProcessing,"STATIC");
+            assert.deepEqual(part.videoMetadata,{fps:4});
+            assert.ok(Buffer.from(part.inlineData.data,"base64").equals(video));
+            assert.equal(config.data.generationConfig.maxOutputTokens,2200);
+            assert.equal(config.data.tools,undefined);
+            return {candidates:[{content:{parts:[{text:"Descrição temporal sintética."}]}}]};
+        }});
+        assert.equal(result.text,"Descrição temporal sintética.");
+    }finally{if(prev===undefined)delete process.env.GEMINI_API_KEY;else process.env.GEMINI_API_KEY=prev;}
+});
