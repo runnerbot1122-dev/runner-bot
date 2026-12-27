@@ -33,12 +33,12 @@ function approvedMediaLocation(node){
     }
     throw visionError("vision_format");
 }
-async function collectImage(node,{download,timeoutMs=15000}={}){
+async function collectImage(node,{download,ctx,timeoutMs=15000}={}){
     if(!TYPES.has(node?.mimetype))throw visionError("vision_format");
     const declared=node.fileLength==null?null:Number(node.fileLength);
     if(declared!==null&&(!Number.isSafeInteger(declared)||declared<1||declared>MAX_INPUT))throw visionError("vision_limit");
     const abort=new AbortController();
-    const read=download||((n)=>require("@whiskeysockets/baileys").downloadContentFromMessage({mediaKey:n.mediaKey,url:approvedMediaLocation(n)},"image",{options:{signal:abort.signal,timeout:timeoutMs,maxRedirects:0}}));
+    const read=download||((n)=>require("./gitplogMediaRouting").readMedia(ctx,{mediaKey:n.mediaKey,url:approvedMediaLocation(n)},"image",{options:{signal:abort.signal,timeout:timeoutMs,maxRedirects:0}}));
     let stream,timer,expired=false;
     const operation=(async()=>{
         stream=await read(node);
@@ -93,7 +93,7 @@ function createVision({download,prepare=prepareImage,ask=(prompt,image)=>require
         if(active>=2)throw visionError("vision_busy");
         active++;
         try{
-            const bytes=await stage("download",()=>collectImage(node,{download}));
+            const bytes=await stage("download",()=>collectImage(node,{download,ctx}));
             const image=await stage("prepare",async()=>{
                 const output=await prepare(bytes);
                 if(!Buffer.isBuffer(output)||!output.length||output.length>MAX_OUTPUT)throw visionError("vision_limit");

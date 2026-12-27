@@ -156,3 +156,35 @@ test("command image gate and exact message scope are rechecked before resolution
  await assert.rejects(send(),/command_unavailable/);
  assert.equal(g.calls.length,0);
 });
+
+test("multimodal provider route preserves exact SDK and CDN request; candidate default is closed",async()=>{
+ const {createMediaRouter}=require("../src/utils/gitplogMediaRouting");
+ const f=setup();f.registry.bind(f.opts).open();const ctx={...f.ctx,naturalOwnerVerified:true};
+ let officialCalls=0;
+ const options={options:{signal:new AbortController().signal,timeout:1000,maxRedirects:0}};
+ const media={mediaKey:Buffer.alloc(32),url:"https://mmg.whatsapp.net/synthetic"};
+ const official=()=>({downloadContentFromMessage(input,type,o){officialCalls++;assert.deepEqual(input,media);assert.equal(o,options);return type;}});
+ const read=createMediaRouter({getRegistry:()=>f.registry,official,env:{}});
+ assert.equal(await read({sessionId:"main"},media,"audio",options),"audio");
+ await assert.rejects(read(ctx,media,"audio",options),/gitplog_media_unavailable/);
+ await assert.rejects(read({...ctx,sock:{}},media,"audio",options),/gitplog_media_unavailable/);
+ await assert.rejects(read({sessionId:"main"},{...media,url:"https://example.com/a"},"audio",options),/media_location_invalid/);
+ assert.equal(officialCalls,1);
+});
+test("approved synthetic bound media reader uses only candidate SDK, with owner and disconnect checks",async()=>{
+ const {createMediaRouter}=require("../src/utils/gitplogMediaRouting");
+ const factory=()=>{},socket={sendMessage(){throw Error("no sending");}},chat="123@s.whatsapp.net";
+ let reads=0,approved=true;
+ const sdk={default:factory,downloadContentFromMessage(input,type,options){assert.equal(this,sdk);assert.equal(input.url,"https://mmg.whatsapp.net/synthetic");assert.equal(options.options.maxRedirects,0);reads++;return type;}};
+ const registry=createPublicPollRegistry({verifyFactory:f=>f===factory,mediaReadApproved:()=>approved});
+ const ctx={sock:socket,sessionId:"gitplog-candidate",chat,sender:chat,isOwner:true,isGroup:false,naturalOwnerVerified:true,message:{key:{id:"media-fixture",fromMe:false,remoteJid:chat}}};
+ const binding=registry.bind({socket,sdk,factory,sessionId:ctx.sessionId,provider:"gitplog"});binding.open();
+ const read=createMediaRouter({getRegistry:()=>registry,env:{RUNNER_SDK:"gitplog"},official(){throw Error("official fallback");}});
+ const media={mediaKey:Buffer.alloc(32),url:"https://mmg.whatsapp.net/synthetic"},opts={options:{maxRedirects:0,timeout:1000}};
+ for(const type of ["image","audio","document","video"])assert.equal(await read(ctx,media,type,opts),type);
+ await assert.rejects(read({...ctx,naturalOwnerVerified:false},media,"image",opts),/gitplog_media_unavailable/);
+ await assert.rejects(read({...ctx,isOwner:false},media,"image",opts),/gitplog_media_unavailable/);
+ approved=false;await assert.rejects(read(ctx,media,"image",opts),/gitplog_media_unavailable/);
+ approved=true;binding.close();await assert.rejects(read(ctx,media,"image",opts),/gitplog_media_unavailable/);
+ assert.equal(reads,4);
+});

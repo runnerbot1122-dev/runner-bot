@@ -49,12 +49,12 @@ function validateMp4(bytes){
     if(duration>BigInt(scale)*BigInt(MAX_SECONDS))throw fail("video_limit");
     return bytes;
 }
-async function collectVideo(node,{download,timeoutMs=15000}={}){
+async function collectVideo(node,{download,ctx,timeoutMs=15000}={}){
     if(node?.mimetype!=="video/mp4")throw fail("video_format");
     const declared=node.fileLength==null?null:Number(node.fileLength),seconds=node.seconds==null?null:Number(node.seconds);
     if(declared!==null&&(!Number.isSafeInteger(declared)||declared<1||declared>MAX_VIDEO)||seconds!==null&&(!Number.isSafeInteger(seconds)||seconds<0||seconds>MAX_SECONDS))throw fail("video_limit");
     const abort=new AbortController();
-    const read=download||((n)=>require("@whiskeysockets/baileys").downloadContentFromMessage({mediaKey:n.mediaKey,url:approvedMediaLocation(n)},"video",{options:{signal:abort.signal,timeout:timeoutMs,maxRedirects:0}}));
+    const read=download||((n)=>require("./gitplogMediaRouting").readMedia(ctx,{mediaKey:n.mediaKey,url:approvedMediaLocation(n)},"video",{options:{signal:abort.signal,timeout:timeoutMs,maxRedirects:0}}));
     let stream,timer,expired=false;
     const operation=(async()=>{
         stream=await read(node);
@@ -80,7 +80,7 @@ function createVideo({download,ask=(prompt,bytes)=>require("./aiProviders").askG
         if(active>=1)throw fail("video_busy");
         active++;
         try{
-            const result=await ask(ctx.text.trim(),await collectVideo(node,{download}));
+            const result=await ask(ctx.text.trim(),await collectVideo(node,{download,ctx}));
             if(typeof result?.text!=="string"||!result.text.trim())throw fail("video_empty");
             return {text:result.text.trim().slice(0,4000),provider:"gemini"};
         }finally{active--;}

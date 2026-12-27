@@ -8,7 +8,7 @@ const {probeGitplogCapabilities}=require("./gitplogCapabilities");
 const {prepareImagePoll}=require("./gitplogPollImages");
 const {parseAdvancedPollCommand,prepareParsedImagePoll}=require("./gitplogPollInput");
 const {exactGitplogFactory}=require("./gitplogTablePilot");
-function createPublicPollRegistry({authorize=allowedOwnerChat,verifyFactory=exactGitplogFactory,verify=verifyGitplogPoll,imageDeliveryApproved=()=>false,capabilityProbe=probeGitplogCapabilities,commandDeliveryApproved=()=>false}={}){
+function createPublicPollRegistry({authorize=allowedOwnerChat,verifyFactory=exactGitplogFactory,verify=verifyGitplogPoll,imageDeliveryApproved=()=>false,capabilityProbe=probeGitplogCapabilities,commandDeliveryApproved=()=>false,mediaReadApproved=()=>false}={}){
  const bindings=new WeakMap();
  function bind({socket,sdk,factory,sessionId,provider}){
   if(provider!=="gitplog"||sessionId!=="gitplog-candidate"||!socket||typeof socket!=="object"||
@@ -109,7 +109,16 @@ function createPublicPollRegistry({authorize=allowedOwnerChat,verifyFactory=exac
    return state.send.call(state.socket,scope.chat,content);
   };
  }
- return Object.freeze({bind,has,verifyFor,capabilitiesFor,prepare,prepareImage,commandAvailable,prepareCommand});
+ // Only the selected, bound SDK may read an already-authorized ordinary
+ // media node. Candidate media transport remains disabled in the singleton
+ // pending independent runtime/egress review.
+ async function readMediaFor(ctx,input,type,options){
+  const state=bindings.get(ctx?.sock);
+  const fn=state?.sdk?.downloadContentFromMessage;
+  if(!check(ctx,state)||ctx.naturalOwnerVerified!==true||ctx.isCommand||mediaReadApproved(ctx)!==true||typeof fn!=="function")throw Error("gitplog_media_unavailable");
+  return fn.call(state.sdk,input,type,options);
+ }
+ return Object.freeze({bind,has,verifyFor,capabilitiesFor,prepare,prepareImage,commandAvailable,prepareCommand,readMediaFor});
 }
 const registry=createPublicPollRegistry();
 module.exports={createPublicPollRegistry,registry};

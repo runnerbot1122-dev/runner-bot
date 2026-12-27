@@ -87,14 +87,14 @@ async function normalizeAudio(bytes,{timeoutMs=12000}={}){
         child.stdin.end(bytes);
     });
 }
-async function collectAudio(node,{download,timeoutMs=15000}={}){
+async function collectAudio(node,{download,ctx,timeoutMs=15000}={}){
     const mime=String(node?.mimetype||"").trim().toLowerCase();
     if(!/^audio\/(?:ogg|opus|mp4|x-m4a|aac)(?:\s*;\s*codecs\s*=\s*"?[a-z0-9.,_-]+"?)?$/i.test(mime))throw fail("audio_format");
     const declared=node.fileLength==null?null:Number(node.fileLength);
     const seconds=node.seconds==null?null:Number(node.seconds);
     if(declared!==null&&(!Number.isSafeInteger(declared)||declared<1||declared>MAX_AUDIO)||seconds!==null&&(!Number.isSafeInteger(seconds)||seconds<0||seconds>MAX_SECONDS))throw fail("audio_limit");
     const abort=new AbortController();
-    const read=download||((n)=>require("@whiskeysockets/baileys").downloadContentFromMessage({mediaKey:n.mediaKey,url:approvedMediaLocation(n)},"audio",{options:{signal:abort.signal,timeout:timeoutMs,maxRedirects:0}}));
+    const read=download||((n)=>require("./gitplogMediaRouting").readMedia(ctx,{mediaKey:n.mediaKey,url:approvedMediaLocation(n)},"audio",{options:{signal:abort.signal,timeout:timeoutMs,maxRedirects:0}}));
     let stream,timer,expired=false;
     const operation=(async()=>{
         stream=await read(node);
@@ -125,7 +125,7 @@ function createAudio({download,ask=(prompt,bytes)=>require("./aiProviders").askG
         if(active>=2)throw fail("audio_busy");
         active++;
         try{
-            const result=await ask(ctx.text.trim(),await collectAudio(node,{download}));
+            const result=await ask(ctx.text.trim(),await collectAudio(node,{download,ctx}));
             if(typeof result?.text!=="string"||!result.text.trim())throw fail("audio_empty");
             return {text:result.text.trim().slice(0,4000),provider:"gemini"};
         }finally{active--;}
