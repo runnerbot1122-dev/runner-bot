@@ -78,7 +78,7 @@ test("upload failures report safe stage-specific diagnosis, never raw response c
     return {data:"PRIVATE_RESPONSE"};
    }};
    if(id==="form-data")return Form;
-   if(id==="@whiskeysockets/baileys")return {downloadContentFromMessage:async()=> (async function*(){yield bytes;})()};
+   if(id==="@whiskeysockets/baileys"||id==="gitplog")return {downloadContentFromMessage:async()=> (async function*(){yield bytes;})()};
    if(id==="../../utils/replyNYX")return async(ctx,text)=>{replies.push(text);};
    if(id==="../../utils/publicMediaLink")return helper;
    if(id==="../../utils/soundStickerKit")return {};
