@@ -7,10 +7,18 @@ const MAX_VIDEO=4*1024*1024,MAX_SECONDS=60;
 const PROMPT=/(?<![\p{L}\p{N}_])(?:analis[ea]r?|an[aá]lise|resum[aei]r?|descrev[ea]r?|explique|interprete|transcreva|traduza|o que (?:acontece|aconteceu|tem|h[aá]|diz|est[aá] acontecendo))(?![\p{L}\p{N}_])/iu;
 const blocked=m=>!m||m.ephemeralMessage||m.viewOnceMessage||m.viewOnceMessageV2||m.viewOnceMessageV2Extension;
 function fail(code){const e=Error(code);e.code=code;return e;}
+// Explicit temporal requests can request more samples without changing
+// normal video analysis. A bounded movie duration comes from the MP4 header,
+// not from WhatsApp metadata or a model's estimated timestamp.
+function needsTemporalDetail(text){
+    if(typeof text!=="string"||text.length>1200)return false;
+    const s=text.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase();
+    return /\b(?:cena por cena|quadro a quadro|frame a frame|segundo a segundo|linha do tempo|cronologia|timestamps?|em que momento|em qual momento|em qual segundo|em que segundo|quando aparece|quando acontece)\b/u.test(s);
+}
 function selectVideo(ctx){
     if(!allowedOwnerChat(ctx)||ctx.naturalOwnerVerified!==true||ctx.isCommand||ctx.isInternal||ctx.isGroup!==ctx.chat.endsWith("@g.us"))return null;
     if(ctx.isGroup?ctx.message.key.participant!==ctx.sender:ctx.sender!==ctx.chat)return null;
-    if(!explicitMediaPrompt(ctx.text,PROMPT))return null;
+    if(!explicitMediaPrompt(ctx.text,PROMPT)&&!needsTemporalDetail(ctx.text))return null;
     const current=ctx.message.message;
     if(blocked(current))return null;
     if(current.videoMessage)return current.videoMessage.viewOnce===true?null:current.videoMessage;
@@ -32,7 +40,7 @@ function boxes(bytes,start,end){
     }
     return result;
 }
-function validateMp4(bytes){
+function videoDurationSeconds(bytes){
     if(!Buffer.isBuffer(bytes)||bytes.length<32)throw fail("video_format");
     if(bytes.length>MAX_VIDEO)throw fail("video_limit");
     const top=boxes(bytes,0,bytes.length);
@@ -48,7 +56,17 @@ function validateMp4(bytes){
     else throw fail("video_format");
     if(!scale||duration<=0n)throw fail("video_format");
     if(duration>BigInt(scale)*BigInt(MAX_SECONDS))throw fail("video_limit");
+    return Number(duration)/scale;
+}
+function validateMp4(bytes){
+    videoDurationSeconds(bytes);
     return bytes;
+}
+function videoAnalysisPlan(prompt,bytes){
+    const seconds=videoDurationSeconds(bytes);
+    if(!needsTemporalDetail(prompt))return Object.freeze({mode:"standard",seconds});
+    const fps=seconds<=30?4:2;
+    return Object.freeze({mode:"temporal",seconds,fps,maxSamples:Math.ceil(seconds*fps)});
 }
 async function collectVideo(node,{download,timeoutMs=15000}={}){
     if(node?.mimetype!=="video/mp4")throw fail("video_format");
@@ -87,4 +105,4 @@ function createVideo({download,ask=(prompt,bytes,options)=>require("./aiProvider
         }finally{active--;}
     };
 }
-module.exports={selectVideo,validateMp4,collectVideo,createVideo,analyzeVideo:createVideo(),MAX_VIDEO,MAX_SECONDS};
+module.exports={selectVideo,validateMp4,collectVideo,createVideo,analyzeVideo:createVideo(),videoDurationSeconds,needsTemporalDetail,videoAnalysisPlan,MAX_VIDEO,MAX_SECONDS};

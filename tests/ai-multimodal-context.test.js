@@ -52,3 +52,34 @@ test("PDF summary retains facts beyond previous truncation and serializes whole 
     assert.equal(records.at(-1).resposta,summary);
     assert.equal(records.at(-1).tipo,"document");
 });
+
+test("reply to a delivered media analysis selects exact scoped record instead of newest answer",async()=>{
+    let time=100;const store=createMultimodalContext({now:()=>time});
+    const owner={...ctx(),sock:{user:{id:"555:1@s.whatsapp.net"}}};
+    const delivered=id=>({key:{id,fromMe:true,remoteJid:owner.chat}});
+    store.complete(store.begin(owner),"image","Analise","Erro de configuração A",delivered("IMG_001"));
+    store.complete(store.begin(owner),"document","Resuma","Documento B",delivered("PDF_002"));
+    function quote(id,participant="555@s.whatsapp.net",remoteJid=owner.chat){
+        return {...owner,message:{...owner.message,message:{extendedTextMessage:{contextInfo:{stanzaId:id,participant,remoteJid,quotedMessage:{conversation:"TEXTO INJETADO"}}}}}};
+    }
+    const selected=store.begin(quote("IMG_001"));
+    assert.equal(selected.referenced.answer,"Erro de configuração A");
+    assert.equal(isFollowup(selected,"Como corrijo?"),true);
+    await answerFollowup(selected,"Como corrijo?",{ask:async messages=>{
+        assert.match(messages[1].content,/Erro de configuração A/);
+        assert.doesNotMatch(messages[1].content,/Documento B|TEXTO INJETADO|IMG_001/);
+        return {text:"Explicação."};
+    }});
+    store.complete(selected,"text","Como corrijo?","Explicação A",delivered("FOLLOW_003"));
+    assert.equal(store.begin(quote("FOLLOW_003")).referenced.answer,"Explicação A");
+    for(const c of [quote("UNKNOWN"),quote("IMG_001","444@s.whatsapp.net"),quote("IMG_001","555@s.whatsapp.net","999@g.us"),{...quote("IMG_001"),sessionId:"other"}]){
+        assert.equal(store.begin(c).referenced,null);
+    }
+    time+=TTL;
+    assert.equal(store.begin(quote("IMG_001")).referenced,null);
+});
+test("unverified delivery keys cannot bind media reply context",()=>{
+    const store=createMultimodalContext(),owner={...ctx(),sock:{user:{id:"555@s.whatsapp.net"}}};
+    store.complete(store.begin(owner),"image","Analise","Resposta",{key:{id:"bad",fromMe:false,remoteJid:owner.chat}});
+    assert.equal(store.begin(owner).history[0].replyId,undefined);
+});
