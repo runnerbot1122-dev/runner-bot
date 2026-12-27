@@ -65,7 +65,8 @@ async function geminiPlan(messages,declarations){
     if(!response.ok)throw Object.assign(Error("Gemini unavailable"),{code:response.status===429?"rate_limit":"provider_error"});
     return parseGemini(await response.json());
 }
-function createAgent({registry,plan=geminiPlan,botName=getBotName,naturalDiagnostics}){
+function createAgent({registry,plan=geminiPlan,botName=getBotName,naturalDiagnostics,portablePlan}){
+    const portable=portablePlan&&require("./aiPortableAgent").createPortableAgent({registry,plan:portablePlan});
     const orchestrate=createOrchestrator({registry,directCall,botName});
     return async ({ctx,messages,provider,fallback})=>{
         if(ctx.isOwner!==true)return fallback();
@@ -75,6 +76,11 @@ function createAgent({registry,plan=geminiPlan,botName=getBotName,naturalDiagnos
         }
         const declarations=registry.list(ctx);
         if(!declarations.length)return fallback();
+        if(portable){
+            if(!require("./aiPortableAgent").directOwner(ctx))return fallback();
+            const fast=directCall(ctx.text,botName())||resolveVerifiedIntent(ctx,botName());
+            if(!fast)return portable({ctx,messages,provider,declarations,fallback});
+        }
         const sequence=await orchestrate(ctx,declarations);
         if(sequence)return sequence;
         const direct=directCall(ctx.text,botName())||resolveVerifiedIntent(ctx,botName());
@@ -100,7 +106,7 @@ let agent;
 function runAgent(options){
     if(!agent){
         const registry=getRegistry();
-        agent=createAgent({registry,naturalDiagnostics:process.env.BOT_DEV_ORCHESTRATOR==="true"?createNaturalDiagnostics({registry,botName:getBotName,selectTools:process.env.BOT_DEV_ORCHESTRATOR_AI==="true"&&process.env.GEMINI_API_KEY?selectWithGemini:undefined}):undefined});
+        agent=createAgent({registry,portablePlan:require("./aiPortableAgent").planWithTextProvider,naturalDiagnostics:process.env.BOT_DEV_ORCHESTRATOR==="true"?createNaturalDiagnostics({registry,botName:getBotName,selectTools:process.env.BOT_DEV_ORCHESTRATOR_AI==="true"&&process.env.GEMINI_API_KEY?selectWithGemini:undefined}):undefined});
     }
     return agent(options);
 }

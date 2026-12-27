@@ -34,9 +34,9 @@ function fallbackText(plan){
     if(plan.format==="quick"||plan.format==="list")return plan.text+"\n\n"+plan.options.map(o=>o.label+": "+o.answer).join("\n\n");
     return plan.text;
 }
-function createRichResponse({ask=messages=>require("./aiProviders").ask("gemini",messages),deliver=(ctx,plan)=>require("./aiRichMenu").richMenu.presentPlan(ctx,plan)}={}){
+function createRichResponse({ask=(messages,provider)=>require("./aiProviders").askWithFallback(provider||"gemini",messages,["openrouter","nvidia"]),deliver=(ctx,plan)=>require("./aiRichMenu").richMenu.presentPlan(ctx,plan)}={}){
     let active=0;
-    return async ctx=>{
+    return async (ctx,provider)=>{
         if(ctx?.naturalOwnerVerified!==true||!allowedOwnerChat(ctx)||ctx.isCommand||ctx.isInternal||!recognizesRich(ctx.text))return false;
         const m=ctx.message?.message;
         const direct=m?.conversation||m?.extendedTextMessage?.text;
@@ -45,7 +45,7 @@ function createRichResponse({ask=messages=>require("./aiProviders").ask("gemini"
         active++;
         try{
             let plan;
-            try{const result=await ask([{role:"system",content:SYSTEM},{role:"user",content:ctx.text.trim()}]);plan=parsePlan(result?.text);}catch{}
+            try{const result=await ask([{role:"system",content:SYSTEM},{role:"user",content:ctx.text.trim()}],provider);plan=parsePlan(result?.text);}catch{}
             if(!plan){
                 await ctx.sock.sendMessage(ctx.chat,{text:"Não consegui estruturar essa resposta agora. Você pode pedir uma explicação em texto ou tentar novamente."},{quoted:ctx.message});return true;
             }

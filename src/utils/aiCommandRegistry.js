@@ -87,7 +87,15 @@ function createRegistry({loader,runCommand}){
         const command=loader.get(tool.command);
         return command?.category===(tool.category||"member")&&typeof command.execute==="function";
     }
+    function validateRequest(ctx,request){
+        if(ctx?.isOwner!==true)throw fail("forbidden");
+        if(!plain(request)||Object.keys(request).length!==2||!Object.hasOwn(request,"name")||!Object.hasOwn(request,"arguments"))throw fail("invalid_request");
+        const tool=TOOLS.find(t=>t.name===request.name);
+        if(!tool||!available(tool,ctx))throw fail("unknown_tool");
+        return validate(tool,request.arguments);
+    }
     return {
+        validateRequest,
         list(ctx){
             if(ctx?.isOwner!==true)return [];
             return TOOLS.filter(tool=>available(tool,ctx)).map(({name,description,schema})=>({name,description,parameters:structuredClone(schema)}));
