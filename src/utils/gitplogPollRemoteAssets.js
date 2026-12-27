@@ -25,8 +25,8 @@ function normalizeRemoteImageUrl(raw){
  if(isSignedStoragePath(u)){
   const uuid="[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}";
   const expected=new RegExp("^/storage/v1/object/sign/runner-media-private/"+uuid+"/"+uuid+"\\.(?:jpg|png)$");
-  if(!/^[a-z0-9]{20}\\.supabase\\.co$/.test(host)||!expected.test(u.pathname)||
-   !/^\\?token=[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/.test(u.search))throw fail();
+  if(!/^[a-z0-9]{20}\.supabase\.co$/.test(host)||!expected.test(u.pathname)||
+   !/^\?token=[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(u.search))throw fail();
  }
  return u;
 }
