@@ -86,16 +86,16 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
                     if(voice){
                         phase="delivery";
                         try{
-                            await ctx.sock.sendMessage(ctx.chat,{audio:voice,mimetype:"audio/ogg; codecs=opus",ptt:true},{quoted:ctx.message});
-                            contextStore.complete(task,"voice","Mensagem de voz do usuário (sem transcrição armazenada)",text);
+                            const delivered=await ctx.sock.sendMessage(ctx.chat,{audio:voice,mimetype:"audio/ogg; codecs=opus",ptt:true},{quoted:ctx.message});
+                            contextStore.complete(task,"voice","Mensagem de voz do usuário (sem transcrição armazenada)",text,delivered);
                             return;
                         }catch(error){log({...diagnostic(error,"delivery"),phase:"tts_delivery"});}
                     }
                 }
                 if(voiceEnabled&&!require("./aiVoiceTts").speechText(text))log({phase:"tts",code:"tts_text",status:null});
                 phase="delivery";
-                await send(text);
-                contextStore.complete(task,"voice","Mensagem de voz do usuário (sem transcrição armazenada)",text);
+                const delivered=await send(text);
+                contextStore.complete(task,"voice","Mensagem de voz do usuário (sem transcrição armazenada)",text,delivered);
             },{type:voiceEnabled?"recording":"composing",maxMs:120000});
         }catch(error){
             log(phase==="local_transcription"?{...diagnostic(error,"provider"),phase:"local_transcription"}:diagnostic(error,phase));
