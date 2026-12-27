@@ -102,15 +102,22 @@ async function answerWithPresence(ctx,provider){
         const directText=ctx.message?.message?.conversation||ctx.message?.message?.extendedTextMessage?.text;
         if(!task?.referenced&&typeof directText==="string"&&directText.trim()===ctx.text.trim()&&await require("./aiRichMenu").richMenu.open(ctx))return;
         // Contextual media follow-ups are data-only, never routed to developer tools.
+        const quoted=require("./aiLocalVoiceReply").quotedBotText(ctx);
+        if(quoted){
+            const result=await require("./aiLocalVoiceReply").answerQuotedText(ctx,ctx.text,provider);
+            const delivered=await sendText(ctx,personalize(ctx,result.text));
+            multimodal.complete(task,"text",ctx.text,result.text,delivered);
+            return;
+        }
         if(isFollowup(task,ctx.text)){
-            const result=await answerFollowup(task,ctx.text);
+            const result=await answerFollowup(task,ctx.text,{ask:messages=>require("./aiProviders").askWithFallback(provider,messages,["openrouter","nvidia"])});
             const delivered=await sendText(ctx,personalize(ctx,result.text));
             multimodal.complete(task,"text",ctx.text,result.text,delivered);
             return;
         }
         if(await naturalDeveloper(ctx))return;
         // Informational choices use a single isolated model call, never the developer agent.
-        if(await require("./aiRichResponse").richResponse(ctx))return;
+        if(await require("./aiRichResponse").richResponse(ctx,provider))return;
         const result=await askConversation({...ctx,provider,text:String(ctx.text).trim().slice(0,4000),fallback:["openrouter","nvidia"],agentContext:ctx});
         if(result.toolDelivered)return;
         // Only the already generated ordinary text enters progressive delivery. Tools and rich payloads remain untouched.
@@ -120,7 +127,7 @@ async function answerWithPresence(ctx,provider){
             if(!delivery.ok)return;
         }else if(result.diagnostic)await ctx.sock.sendMessage(ctx.chat,payload,{quoted:ctx.message});
         else await sendText(ctx,payload);
-        if(result.contextSafe===true&&result.provider==="gemini"&&!result.diagnostic&&!result.toolDelivered)multimodal.complete(task,"text",ctx.text,result.text);
+        if(result.contextSafe===true&&!result.diagnostic&&!result.toolDelivered)multimodal.complete(task,"text",ctx.text,result.text);
     }catch(error){
         if(error?.code==="ai_reply_submission_uncertain"){console.warn("[IA:reply] submission_uncertain");return;}
         console.error("[IA:chatbot]",error.code||"internal_error");
