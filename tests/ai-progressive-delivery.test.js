@@ -32,3 +32,13 @@ test("uncertain edit failures do not resend or edit foreign keys",async()=>{
  const bad=ctx(async()=>{n++;return {key:{...key,remoteJid:"999@g.us"}};});
  assert.equal((await run(bad,long)).code,"edit_key_unverified");assert.equal(n,3);
 });
+
+test("occasional verified sender mention is atomic and preserves channel context",async()=>{
+ const sent=[],run=createDelivery({channel:()=>branding,wait:async()=>assert.fail("mention must be atomic"),log:()=>{}});
+ const c=ctx(async(...a)=>{sent.push(a);return {key};});
+ c.sender="333333333@s.whatsapp.net";c.message.key.participant=c.sender;
+ await run(c,"@333333333, "+long,{mentions:[c.sender]});
+ assert.equal(sent.length,1);assert.deepEqual(sent[0][1].mentions,[c.sender]);assert.deepEqual(sent[0][1].contextInfo,branding);
+ await run(c,"@444444444, "+long,{mentions:["444444444@s.whatsapp.net"]});
+ assert.equal(sent[1][1].mentions,undefined);
+});

@@ -17,21 +17,25 @@ function ordinaryDocument(content){
     const doc=content.documentMessage||inner?.documentMessage;
     return doc?.viewOnce===true?null:doc||null;
 }
-function documentCaption(content){
+function documentCaption(content,{botName=()=>require("./botNameStore").getBotName()}={}){
     const doc=ordinaryDocument(content);
     if(doc?.mimetype!=="application/pdf"||typeof doc.caption!=="string")return "";
     const caption=doc.caption.trim();
-    return explicitMediaPrompt(caption,PROMPT)?caption:"";
+    if(doc.contextInfo?.expiration||doc.contextInfo?.ephemeralSettingTimestamp||caption.length>1200)return "";
+    if(explicitMediaPrompt(caption,PROMPT))return caption;
+    const name=typeof botName==="function"?botName():botName;
+    return require("./aiAddressedMedia").isNameOnly(caption,name)?caption:"";
 }
-function selectDocument(ctx){
+function selectDocument(ctx,options){
     if(!allowedOwnerChat(ctx)||ctx.naturalOwnerVerified!==true||ctx.isCommand||ctx.isInternal||ctx.isGroup!==ctx.chat.endsWith("@g.us"))return null;
     if(ctx.isGroup?ctx.message.key.participant!==ctx.sender:ctx.sender!==ctx.chat)return null;
-    if(!explicitMediaPrompt(ctx.text,PROMPT))return null;
+    if(typeof ctx.text!=="string"||!ctx.text.trim()||ctx.text.length>1200)return null;
     const current=ctx.message.message;
     if(blocked(current))return null;
     // Direct ordinary PDF captions and explicit same-sender replies are supported.
     const direct=ordinaryDocument(current);
-    if(direct)return documentCaption(current)===ctx.text.trim()?direct:null;
+    if(direct)return documentCaption(current,options)===ctx.text.trim()?direct:null;
+    if(!explicitMediaPrompt(ctx.text,PROMPT))return null;
     const info=current.extendedTextMessage?.contextInfo;
     if(!info?.stanzaId||!normalizeJid(info.participant)||normalizeJid(info.participant)!==normalizeJid(ctx.sender)||info.remoteJid&&info.remoteJid!==ctx.chat)return null;
     return ordinaryDocument(info.quotedMessage);
@@ -67,10 +71,10 @@ async function collectDocument(node,{download,timeoutMs=30000}={}){
     try{return await Promise.race([operation,new Promise((_,reject)=>{timer=setTimeout(()=>{expired=true;abort.abort();stream?.destroy?.();reject(fail("document_timeout"));},timeoutMs);})]);}
     finally{clearTimeout(timer);abort.abort();stream?.destroy?.();}
 }
-function createDocument({download,ask=(prompt,bytes,options)=>require("./aiProviders").askGeminiDocument(prompt,bytes,options)}={}){
+function createDocument({download,ask=(prompt,bytes,options)=>require("./aiProviders").askGeminiDocument(prompt,bytes,options),botName=()=>require("./botNameStore").getBotName()}={}){
     let active=0,largeActive=false;
     return async (ctx,{history=""}={})=>{
-        const node=selectDocument(ctx);
+        const node=selectDocument(ctx,{botName});
         if(!node)return null;
         // Unknown size reserves the large slot before download. Do not run two
         // large uploads simultaneously, even if fileLength is missing or false.
@@ -85,7 +89,8 @@ function createDocument({download,ask=(prompt,bytes,options)=>require("./aiProvi
                 if(active!==1||largeActive)throw fail("document_busy");
                 largeActive=true;upgraded=true;
             }
-            const result=await ask(ctx.text.trim(),bytes,{history});
+            const prompt=explicitMediaPrompt(ctx.text,PROMPT)?ctx.text.trim():"Resuma este PDF.";
+            const result=await ask(prompt,bytes,{history});
             if(typeof result?.text!=="string"||!result.text.trim())throw fail("document_empty");
             return {text:result.text.trim().slice(0,4000),provider:"gemini"};
         }finally{active--;if(large||upgraded)largeActive=false;}

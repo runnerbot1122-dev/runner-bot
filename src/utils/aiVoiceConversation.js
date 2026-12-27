@@ -94,7 +94,7 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
                 }
                 if(voiceEnabled&&!require("./aiVoiceTts").speechText(text))log({phase:"tts",code:"tts_text",status:null});
                 phase="delivery";
-                const delivered=await send(text);
+                const delivered=await ctx.sock.sendMessage(ctx.chat,require("./aiReplyPersonalization").personalize(ctx,text),{quoted:ctx.message});
                 contextStore.complete(task,"voice","Mensagem de voz do usuário (sem transcrição armazenada)",text,delivered);
             },{type:voiceEnabled?"recording":"composing",maxMs:120000});
         }catch(error){
