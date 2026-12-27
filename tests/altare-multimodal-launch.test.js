@@ -57,3 +57,24 @@ test("effective AI status shows real default chain and local speech mode without
  assert.ok(!JSON.stringify(status).includes(secret));
  assert.deepEqual(summarizeAiRuntime({}).naturalDefaultChain,[]);
 });
+
+test("Gemini remains configured alongside verified local Whisper and other text providers",()=>{
+ const env={GEMINI_API_KEY:"fake-gemini-key",GEMINI_MODEL:"configured-model",OPENROUTER_API_KEY:"fake-openrouter-key",NVIDIA_API_KEY:"fake-nvidia-key"};
+ applyLocalVoicePolicy(env,false);applyLocalVoicePolicy(env,true);
+ assert.equal(env.GEMINI_API_KEY,"fake-gemini-key");
+ assert.equal(env.GEMINI_MODEL,"configured-model");
+ const status=summarizeAiRuntime(env);
+ assert.deepEqual(status.naturalDefaultChain,["gemini","openrouter","nvidia"]);
+ assert.equal(status.localVoiceReply,true);
+ assert.ok(!JSON.stringify(status).includes("fake-"));
+ const source=require("node:fs").readFileSync(require.resolve("../scripts/altare-multimodal-launch"),"utf8");
+ assert.doesNotMatch(source,/delete\s+env\.GEMINI_API_KEY/);
+});
+test("all supported snapshots include exact changes and run new Agent tests during upgrade",()=>{
+ for(const [base,diff] of Object.entries(expectedChanges)){
+  const {calls,run}=fixture({current:base,diff});updateCandidate(run);
+  assert.ok(calls.some(a=>a.includes("tests/ai-task-ledger.test.js")));
+  assert.ok(calls.some(a=>a.includes("tests/ai-portable-agent.test.js")));
+  assert.ok(calls.some(a=>a[0]==="git"&&a[1]==="checkout"&&a[3]===targetCommit));
+ }
+});
