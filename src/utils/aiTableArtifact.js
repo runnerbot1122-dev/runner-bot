@@ -47,4 +47,20 @@ function serializeTable(value,format){
  if(text.length>MAX_OUTPUT||Buffer.byteLength(text,"utf8")>MAX_OUTPUT*4)throw invalid();
  return text;
 }
-module.exports={parseTable,normalizeTable,serializeTable,MAX_ROWS,MAX_COLS};
+// Keep a small immutable representation of the validated original values,
+// not a CSV reconstruction (which would lose types and escape information).
+function rememberTable(result,text){
+ if(!result||!["csv","json"].includes(result.format))return null;
+ const value=normalizeTable(result.table);
+ if(serializeTable(value,result.format)!==text)throw invalid();
+ const source=JSON.stringify(value);
+ if(source.length>MAX_OUTPUT)throw invalid();
+ return {tableFormat:result.format,tableSource:source};
+}
+function recoverTable(reference){
+ if(!reference||!["csv","json"].includes(reference.tableFormat))return null;
+ const value=parseTable(reference.tableSource);
+ if(serializeTable(value,reference.tableFormat)!==reference.answer)throw invalid();
+ return value;
+}
+module.exports={parseTable,normalizeTable,serializeTable,rememberTable,recoverTable,MAX_ROWS,MAX_COLS};
