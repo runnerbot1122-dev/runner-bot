@@ -24,3 +24,7 @@ Never commit real values. Do not use a secret/service-role key. A successful log
 ## Acceptance
 
 Before production rollout, test a small generated image, verify a signed GET without credentials returns the same bytes, verify unsigned and unauthorized access are denied, remove the synthetic object via the Storage API, and confirm it is no longer available. Then run complete official SDK regression, review the exact main diff and the immutable launcher separately. Real Altare connectivity remains unverified; do not approve Gitplog migration or infer WhatsApp rendering from Storage tests.
+
+## Live acceptance — 2026-12-26
+
+The owner ran the Python synthetic probe in iSH and reported AUTH_OK, UPLOAD_OK, UNSIGNED_ACCESS_DENIED, SIGNED_URL_OK, SIGNED_DOWNLOAD_BYTES_OK, CLEANUP_OK, and RUNNER_STORAGE_PROBE_OK. A subsequent project query independently confirmed zero remaining objects in runner-media-private. The scoped INSERT, SELECT and DELETE policies are active for the dedicated authenticated user; no UPDATE or anonymous policy. Altare connectivity and the Node command itself remain unverified live. Keep the account's password out of chat and Git. Do not activate the provider until the full regression and the host launcher configuration have been verified.
