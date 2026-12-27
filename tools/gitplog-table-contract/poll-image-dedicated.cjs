@@ -153,6 +153,13 @@ async function trial(name,input,shape){
  assert.deepEqual(prepared.poll.values.map(v=>v.name),["Alpha","Beta"]);
  assert.equal(prepared.poll.hideVoter,true);assert.equal(prepared.poll.canAddOption,false);
  return prepared.poll;
+ }],["command_signed_storage_pipeline",async()=>{
+ const url="https://abcdefghijklmnopqrst.supabase.co/storage/v1/object/sign/runner-media-private/11111111-1111-1111-1111-111111111111/22222222-2222-2222-2222-222222222222.png?token=synthetic.payload.signature";
+ const parsed=parseAdvancedPollCommand("Synthetic image poll | Alpha :: "+url+" | Beta --select 1 --end 1h --hide-voter --no-add-option");
+ const prepared=await prepareParsedImagePoll(parsed,{current:()=>true,resolveRemote:async actual=>{assert.equal(actual,url);return red;}});
+ assert.ok(Buffer.isBuffer(prepared.poll.values[0].image));assert.deepEqual(prepared.poll.values[0].image,red);
+ assert.equal(prepared.poll.values[1],"Beta");
+ return prepared.poll;
  }]];
   const outcomes=[];
   for(const [name,make] of cases){
