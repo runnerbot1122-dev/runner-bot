@@ -26,7 +26,7 @@ async function bounded(response,limit=32768){
  return Buffer.concat(parts,n);
 }
 async function run({origin,key,uid,email,password,request=fetch,report=console.log}){
- if(!/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(origin)||!/^sb_publishable_[A-Za-z0-9_-]{10,200}$/.test(key)||!validUUID(uid)||typeof email!=="string"||!email.includes("@")||typeof password!=="string"||password.length<16)throw Error("CONFIG_INVALID");
+ if(!/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(origin)||!/^sb_publishable_[A-Za-z0-9_-]{10,200}$/.test(key)||!validUUID(uid)||typeof email!=="string"||!email.includes("@")||typeof password!=="string"||!password.length||password.length>256)throw Error("CONFIG_INVALID");
  const base=origin+"/storage/v1",bucket="runner-media-private",path=uid+"/"+randomUUID()+".png",obj=bucket+"/"+path;
  const bytes=png();let headers,uploaded=false,stage="AUTH";
  const call=(url,method,headers,body)=>request(url,{method,headers,body,redirect:"error",signal:AbortSignal.timeout(20000)});
