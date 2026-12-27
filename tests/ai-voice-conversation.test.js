@@ -226,3 +226,19 @@ test("explicit transcription-only mode remains unchanged",async()=>{
  const run=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),localEnabled:()=>true,localReplyEnabled:()=>false,download:async()=>Readable.from([fixture()]),transcribe:async()=>"texto pedido",answerLocal:()=>assert.fail("no provider"),contextStore:{begin:()=>assert.fail("no history")}});
  assert.equal(await run(c),true);assert.equal(sent.length,1);assert.match(sent[0][1].text,/Transcrição local:\ntexto pedido/);
 });
+
+test("local voice code response is delivered once as complete text document and indexed as code",async()=>{
+ const c=context(),sent=[],commits=[],text="x".repeat(8000);
+ c.sock.sendMessage=async(...args)=>{sent.push(args);return {key:{remoteJid:chat,fromMe:true,id:"code-reply"}};};
+ const run=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),localEnabled:()=>true,localReplyEnabled:()=>true,download:async()=>Readable.from([fixture()]),transcribe:async()=>"crie um site",answerLocal:async()=>({kind:"code",text}),contextStore:{begin:()=>({history:[]}),complete:(...args)=>commits.push(args)}});
+ assert.equal(await run(c),true);assert.equal(sent.length,1);assert.equal(sent[0][1].document.toString("utf8"),text);assert.equal(commits[0][1],"code");assert.equal(commits[0][3],text);assert.ok(!JSON.stringify(commits).includes("crie um site"));
+});
+test("local voice tag mode accepts only exact scoped reply when interpretation is enabled",async()=>{
+ const {createMultimodalContext}=require("../src/utils/aiMultimodalContext");
+ const c=context(),store=createMultimodalContext(),sent=[];let downloads=0;
+ store.complete(store.begin(c),"code","site","HTML",{key:{id:"code1",fromMe:true,remoteJid:chat}});
+ const q=context({audioMessage:{...node,contextInfo:{stanzaId:"code1",participant:"555@s.whatsapp.net",remoteJid:chat,quotedMessage:{documentMessage:{fileName:"codigo.txt"}}}}});
+ q.sock.sendMessage=async(...args)=>sent.push(args);
+ const run=createVoiceConversation({getSettings:()=>({mode:"tag",explicit:true}),mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),localEnabled:()=>true,localReplyEnabled:()=>true,download:async()=>{downloads++;return Readable.from([fixture()]);},transcribe:async()=>"avalie o site",answerLocal:async(_c,_q,task)=>{assert.equal(task.referenced.answer,"HTML");return {text:"Avaliação"};},contextStore:store});
+ assert.equal(await run(c),false);assert.equal(await run({...q,sessionId:"other"}),false);assert.equal(downloads,0);assert.equal(await run(q),true);assert.equal(downloads,1);assert.equal(sent.length,1);
+});

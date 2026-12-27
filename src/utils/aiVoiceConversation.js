@@ -35,7 +35,7 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
         // In tag mode, resolve the reference before any download. The context
         // store verifies the exact bot reply key, sender, chat and expiry.
         let addressedTask=null;
-        if(config?.mode==="tag"&&!localEnabled(ctx)&&!ctx.isCommand&&!ctx.isInternal){
+        if(config?.mode==="tag"&&(!localEnabled(ctx)||localReplyEnabled(ctx))&&!ctx.isCommand&&!ctx.isInternal){
             addressedTask=contextStore.begin(ctx);
         }
         const node=selectVoice(ctx,config,activeMode,{referenced:Boolean(addressedTask?.referenced?.replyId)});
@@ -73,9 +73,10 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
                         return;
                     }
                     phase="delivery";
-                    const text=result.text.trim().slice(0,4000);
-                    const delivered=await sendText(ctx,require("./aiReplyPersonalization").personalize(ctx,text));
-                    contextStore.complete(task,"voice","Mensagem de voz do usuário (sem transcrição armazenada)",text,delivered);
+                    const kind=result.kind==="code"?"code":"voice";
+                    const text=kind==="code"?result.text:result.text.trim().slice(0,4000);
+                    const delivered=kind==="code"?await require("./aiCodeAnswer").deliverCode(ctx,text,{sendText}):await sendText(ctx,require("./aiReplyPersonalization").personalize(ctx,text));
+                    contextStore.complete(task,kind,"Mensagem de voz do usuário (sem transcrição armazenada)",text,delivered);
                     return;
                 }
                 phase="provider";
