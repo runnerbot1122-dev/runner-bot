@@ -1,0 +1,120 @@
+name: Altare private Storage launcher rehearsal
+on:
+  push:
+    branches: [release/altare-private-storage-launcher]
+    paths: ['.github/workflows/altare-private-storage-launcher-rehearsal.yml', 'scripts/altare-local-transcription-launch.js']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  launcher:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify staged launcher against exact main and direct Git diffs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/launcher-evidence"
+          python3 - "$RUNNER_TEMP/launcher-evidence" <<'PY'
+          import hashlib,json,pathlib,re,subprocess,sys
+          output=pathlib.Path(sys.argv[1])
+          target="258c7a4869bd94b116c6285b50690b8a17c8863a"
+          launcher_path="scripts/altare-local-transcription-launch.js"
+          def git(*args):
+              return subprocess.check_output(["git",*args],timeout=90)
+          assert subprocess.run(["git","merge-base","--is-ancestor",target,"origin/main"]).returncode==0
+          source=pathlib.Path(launcher_path).read_text()
+          assert re.search(r"const targetCommit='([a-f0-9]{40})';",source).group(1)==target
+          def parse_map(s):
+              start=s.index("const expectedChanges=")+len("const expectedChanges=")
+              end=s.index("\n};",start)+2
+              return json.loads(s[start:end])
+          mapping=parse_map(source)
+          previous=git("show",target+":"+launcher_path).decode()
+          bases=set(parse_map(previous))|{"ef675a448b650d6bcd28011c4d14ef53a377daf8","e4c78580ec70bb13e17ff3160443d796bee2ee01"}
+          assert set(mapping)==bases and len(bases)==27
+          rows=[]
+          forbidden=re.compile(r"(^|/)(sessions?|creds\.json|\.env[^/]*|\.altare-storage\.env|auth|secrets|credentials|storage)(/|$)",re.I)
+          for base in mapping:
+              assert re.fullmatch(r"[a-f0-9]{40}",base)
+              if subprocess.run(["git","cat-file","-e",base+"^{commit}"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode:
+                  subprocess.run(["git","fetch","--no-tags","origin",base],check=True,timeout=60)
+              names=sorted(x.decode("utf-8") for x in git("diff","--name-only","-z",base,target).split(b"\0") if x)
+              assert names and len(names)==len(set(names)) and len(names)<=200
+              assert all(re.fullmatch(r"[A-Za-z0-9_./-]+",p) and not forbidden.search(p) for p in names)
+              assert not {"package.json","package-lock.json"}.intersection(names)
+              if mapping[base]!=names:
+                  print("DIFF_MISMATCH",base,"extra",sorted(set(mapping[base])-set(names)),"missing",sorted(set(names)-set(mapping[base])))
+                  raise AssertionError("EXACT_DIFF_MISMATCH")
+              rows.append({"base":base,"changed_files":len(names)})
+          assert "Object.assign(env,{RUNNER_MEDIA_LINK_PROVIDER:'supabase'},mediaStorage.env)" in source
+          assert "loadAltareStorageConfig(__dirname)" in source
+          assert "ALTARE_PRIVATE_STORAGE_" in source
+          (output/"altare-local-transcription-launch.js").write_bytes(pathlib.Path(launcher_path).read_bytes())
+          report={"target":target,"supported_bases":rows,"generated_sha256":hashlib.sha256(source.encode()).hexdigest(),"git_blob":git("hash-object",launcher_path).decode().strip(),"real_session_used":False,"deployment_performed":False}
+          (output/"launcher-report.json").write_text(json.dumps(report,indent=2)+"\n")
+          print("ALTARE_LAUNCHER_EXACT_DIFF_OK",json.dumps(report))
+          PY
+      - name: Exercise update guard and rollback using only mocked Git operations
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/launcher-evidence"
+          node --check "$evidence/altare-local-transcription-launch.js"
+          node - "$evidence/altare-local-transcription-launch.js" <<'JS'
+          const fs=require("node:fs"),vm=require("node:vm"),assert=require("node:assert/strict");
+          const source=fs.readFileSync(process.argv[2],"utf8");
+          const target=source.match(/const targetCommit='([a-f0-9]{40})';/)[1];
+          const a=source.indexOf("const expectedChanges=")+"const expectedChanges=".length;
+          const b=source.indexOf("\n};",a)+2;
+          const map=JSON.parse(source.slice(a,b));
+          const start=source.indexOf("function updateCandidate(){");
+          const end=source.indexOf("\nfunction localPreflight()",start);
+          assert.ok(start>=0&&end>start);
+          const fn=source.slice(start,end);
+          const base="ef675a448b650d6bcd28011c4d14ef53a377daf8";
+          assert.equal(Object.keys(map).length,27);
+          function scenario(opts={}){
+            const calls=[];
+            const current=opts.current||base;
+            const context={targetCommit:target,expectedChanges:map,playPaths:[],process:{execPath:"node"},console:{log(){}},Error,updateCommand(cmd,args,capture){
+              calls.push([cmd,...args]);
+              if(cmd==="git"){
+                if(args[0]==="rev-parse")return args[1]==="HEAD"?current:opts.badFetch?"bad":target;
+                if(args[0]==="diff")return opts.badDiff?"unexpected.js":map[current].slice().sort().join("\n");
+                if(args[0]==="status")return opts.dirty?" M changed.js":"";
+                return;
+              }
+              if(opts.failTest&&args[0]==="--test")throw Error("mock test failure");
+            }};
+            let error;
+            try{vm.runInNewContext(fn+"\nupdateCandidate()",context,{timeout:1000});}catch(e){error=e.message;}
+            return {calls,error};
+          }
+          const normal=scenario();
+          assert.equal(normal.error,undefined);
+          assert.ok(normal.calls.some(x=>x[0]==="git"&&x[1]==="checkout"&&x[3]===target));
+          assert.ok(normal.calls.some(x=>x.includes("tests/public-media-link.test.js")));
+          assert.ok(normal.calls.some(x=>x.includes("tests/ai-rich-observer.test.js")));
+          assert.ok(normal.calls.some(x=>x.includes("tests/signed-media-command.test.js")));
+          assert.ok(normal.calls.some(x=>x.includes("tests/gerarlink-storage-probe.test.js")));
+          const same=scenario({current:target});assert.equal(same.error,undefined);assert.equal(same.calls.length,1);
+          for(const [opts,expected] of [[{current:"a".repeat(40)},"CANDIDATE_MISMATCH"],[{badFetch:true},"FETCH_MISMATCH"],[{badDiff:true},"UNEXPECTED_CHANGED_FILES"],[{dirty:true},"LOCAL_CHANGES_PRESENT"]]){
+            const r=scenario(opts);assert.equal(r.error,expected);assert.ok(!r.calls.some(x=>x[0]==="git"&&x[1]==="checkout"));
+          }
+          const failed=scenario({failTest:true});assert.equal(failed.error,"UPDATE_TEST_FAILED_ROLLED_BACK");
+          assert.deepEqual(failed.calls.filter(x=>x[0]==="git"&&x[1]==="checkout").map(x=>x[3]),[target,base]);
+          console.log("ALTARE_LAUNCHER_GUARDS_AND_ROLLBACK_MOCK_OK");
+          JS
+      - name: Retain generated launcher and review evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: altare-private-storage-launcher-rehearsal
+          path: ${{ runner.temp }}/launcher-evidence/
+          if-no-files-found: error
+          retention-days: 7
