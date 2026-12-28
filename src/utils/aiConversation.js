@@ -49,16 +49,20 @@ async function processContinuousMessage(ctx) {
     const active=getMode(ctx);
     if(!active||!String(text||"").trim())return false;
     return withTyping(ctx,async()=>{
+    const recovery=require("./aiResponseRecovery");
+    let messageText;
     try{
         const result=await askConversation({...ctx,provider:active.provider,text:String(text).trim(),fallback:["openrouter","nvidia"]});
-        await replyNYX({sock,chat,message,sender},result.text,"bot");
+        messageText=result.text;
     }catch(error){
-        console.error("[IA:modoia]",error.code||"internal_error");
-        const messageText=error.code==="busy"?"⏳ Já estou respondendo sua mensagem anterior.":
-            error.code==="rate_limit"?"❌ Limite temporário da IA atingido.":
-            error.code==="not_configured"?"❌ Nenhuma chave de IA configurada.":
-            "❌ A IA não conseguiu responder agora.";
-        await replyNYX({sock,chat,message,sender},messageText,"bot");
+        console.error("[IA:modoia]",JSON.stringify({codes:recovery.failureCodes(error)}));
+        messageText=recovery.recoveryText(error,{question:text});
+    }
+    // Generation and delivery have separate failure boundaries. A delivery
+    // failure can be ambiguous; do not send an additional message or re-route.
+    if(messageText){
+        try{await replyNYX({sock,chat,message,sender},messageText,"bot");}
+        catch(error){console.error("[IA:modoia:delivery]",JSON.stringify({code:recovery.safeCode(error)}));}
     }
     return true;
     });
