@@ -9,6 +9,7 @@ const {getMode}=require("./aiConversation");
 const {collectAudio}=require("./aiAudio");
 const {diagnostic}=require("./aiVision");
 const {withTyping}=require("./aiTypingPresence");
+const recovery=require("./aiResponseRecovery");
 const {context:multimodal,serializeHistory}=require("./aiMultimodalContext");
 const PROMPT="Responda em português à pergunta ou mensagem falada pelo usuário como em uma conversa normal. Não apenas transcreva. Se não entender a fala, peça esclarecimento. Não execute comandos, ferramentas ou ações externas e não afirme ter realizado ações. Não identifique pessoas pela voz.";
 function directVoice(message){
@@ -47,6 +48,13 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
         if(active>=2){await send("Já existem conversas por voz em andamento. Tente novamente.");return true;}
         active++;
         let phase="download";
+        // An uncertain recovery send must not trigger another reply or router.
+        const sendRecovery=async text=>{
+            if(!text)return;
+            phase="delivery";
+            try{await sendText(ctx,{text});}
+            catch(error){log(diagnostic(error,"delivery"));}
+        };
         try{
             const local=localEnabled(ctx);
             const voiceEnabled=!local&&ttsEnabled(ctx);
@@ -69,8 +77,8 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
                     if(typeof result?.text!=="string"||!result.text.trim())throw Object.assign(Error("empty_response"),{code:"empty_response"});
                 }catch(error){
                     log({...diagnostic(error,"provider"),phase:"local_voice_reply"});
-                    phase="delivery";
-                    await send("Entendi seu áudio, mas a IA não conseguiu gerar uma resposta agora. Tenta novamente daqui a pouco.");
+                    const text=recovery.recoveryText(error,{style:recovery.recoveryStyle(ctx)});
+                    if(text)await sendRecovery("Consegui transcrever seu áudio, mas a IA não conseguiu gerar uma resposta. "+text);
                     return;
                 }
                 phase="delivery";
@@ -153,7 +161,10 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
         }catch(error){
             log(phase==="local_transcription"?{...diagnostic(error,"provider"),phase:"local_transcription"}:diagnostic(error,phase));
             const errors={audio_limit:"O áudio excede 1 MB ou 60 segundos.",audio_format:"Não consegui ler este formato de áudio.",audio_container:"Não reconheci o formato do arquivo de voz.",audio_decode:"Não consegui decodificar este áudio.",audio_timeout:"O download do áudio demorou demais.",model_not_found:"O modelo Gemini configurado não está disponível.",rate_limit:"O limite temporário da IA foi atingido.",upstream_error:"O Gemini está temporariamente indisponível, mesmo após novas tentativas. Tente novamente mais tarde.",not_configured:"Gemini não está configurado."};
-            if(phase!=="delivery")await send(Object.hasOwn(errors,error?.code)?errors[error.code]:phase==="local_transcription"?"Não consegui transcrever o áudio localmente agora.":"Não consegui responder ao áudio agora.");
+            if(phase!=="delivery"&&error?.code!=="ai_reply_submission_uncertain"){
+                const text=Object.hasOwn(errors,error?.code)?errors[error.code]:phase==="local_transcription"?"Não consegui transcrever o áudio localmente. Você pode enviar a pergunta por escrito.":recovery.mediaRecoveryText(error,"audio",{style:recovery.recoveryStyle(ctx)});
+                await sendRecovery(text);
+            }
         }finally{active--;}
         return true;
     };
