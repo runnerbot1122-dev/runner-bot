@@ -77,11 +77,19 @@ jobs:
           failures=sorted(set(re.findall(r"^not ok \d+ - ([^\r\n]+)",s,re.M)))
           from collections import Counter
           by_file=Counter()
+          details=[]
           for block in re.split(r"^not ok \d+ - ",s,flags=re.M)[1:]:
               loc=re.search(r"location: ['\"]?(?:file://)?/audit/(tests/[^:'\"\n]+)",block)
-              if loc:by_file[loc.group(1)]+=1
+              if loc:
+                  by_file[loc.group(1)]+=1
+                  # Only synthetic test name, safe error code and source locations.
+                  code=re.search(r"^\s+code: [\x27\x22]?([A-Za-z0-9_]{1,80})[\x27\x22]?\s*$",block,re.M)
+                  frames=re.findall(r"(?:file://)?/audit/((?:src|tests|scripts)/[A-Za-z0-9_./-]+\.\w+):([0-9]+):([0-9]+)",block)
+                  msg=re.search(r"^\s+error: [\x27\x22]?([a-z][a-z0-9_]{1,80})[\x27\x22]?\s*$",block,re.M)
+                  details.append({"test":block.splitlines()[0][:200],"file":loc.group(1),"code":code.group(1) if code else None,"reason":msg.group(1) if msg else None,"frames":frames[:6]})
+          print("SINGLE_GITPLOG_FAILURE_DETAILS",json.dumps(details))
           print("SINGLE_GITPLOG_FAILURE_FILES",json.dumps(dict(by_file.most_common())))
-          report={"failure_files":dict(by_file),"provider":"gitplog","probe_exit":int(sys.argv[2]),"suite_exit":int(sys.argv[3]),"summary":summary,"failures":failures,"live_tested":False}
+          report={"failure_details":details,"failure_files":dict(by_file),"provider":"gitplog","probe_exit":int(sys.argv[2]),"suite_exit":int(sys.argv[3]),"summary":summary,"failures":failures,"live_tested":False}
           print("SINGLE_GITPLOG_REGRESSION",json.dumps(report))
           (work/"report"/"regression.json").write_text(json.dumps(report,indent=2))
           if report["probe_exit"] or report["suite_exit"] or not summary.get("tests"):raise SystemExit("SINGLE_SDK_COMPATIBILITY_NOT_COMPLETE")

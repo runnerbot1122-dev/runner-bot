@@ -1,6 +1,6 @@
 "use strict";
 // Candidate codec for offline tests or explicitly isolated manual acceptance. No bot startup integration.
-const {Reader}=require("protobufjs/minimal");
+const {Reader,util}=require("protobufjs/minimal");
 const {inspectNestedExtensions,inspectOfflineExtensions,normalizeOfflineBase}=require("./aiPollWireAdapter");
 const {validateAdvancedPoll}=require("./aiAdvancedPolls");
 const {sdkVersion}=require("./aiPollSdkVersion");
@@ -16,6 +16,13 @@ function extract(value){
             let n;
             if(typeof v==="number")n=v;
             else if(typeof v==="string"&&/^[1-9]\d{0,15}$/.test(v))n=Number(v);
+            else if(typeof util.Long?.isLong==="function"&&util.Long.isLong(v)){
+                // Native protobuf implementations may represent int64 as Long.
+                const digits=v.toString();
+                if(!/^[1-9]\d{0,15}$/.test(digits))throw Error("invalid_extension");
+                n=Number(digits);
+                if(String(n)!==digits)throw Error("invalid_extension");
+            }
             else throw Error("invalid_extension");
             if(!Number.isSafeInteger(n)||n<=0)throw Error("invalid_extension");
             out[key]=n;

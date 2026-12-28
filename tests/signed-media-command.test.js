@@ -9,7 +9,7 @@ function fixture({fail=false}={}){
  vm.runInNewContext(source,{module,Buffer,Error,process:{env:{RUNNER_MEDIA_LINK_PROVIDER:"supabase"}},console:{warn:(...v)=>logs.push(v.join(" "))},require(id){
   if(id==="axios")return {post:async()=>{calls.push("unexpected-catbox");throw Error("unexpected");}};
   if(id==="form-data")return class {};
-  if(id==="@whiskeysockets/baileys")return {downloadContentFromMessage:async()=>{calls.push("download");return (async function*(){yield bytes;})();}};
+  if(id===require("../src/utils/aiPollSdkVersion").selectedPackage())return {downloadContentFromMessage:async()=>{calls.push("download");return (async function*(){yield bytes;})();}};
   if(id==="../../utils/replyNYX")return async(_,text)=>replies.push(text);
   if(id==="../../utils/publicMediaLink")return helper;
   if(id==="../../utils/soundStickerKit")return {};
