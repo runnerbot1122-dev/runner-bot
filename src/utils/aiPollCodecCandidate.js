@@ -1,7 +1,7 @@
 "use strict";
 // Candidate codec for offline tests or explicitly isolated manual acceptance. No bot startup integration.
 const {Reader}=require("protobufjs/minimal");
-const {inspectNestedExtensions,inspectOfflineExtensions}=require("./aiPollWireAdapter");
+const {inspectNestedExtensions,inspectOfflineExtensions,normalizeOfflineBase}=require("./aiPollWireAdapter");
 const {validateAdvancedPoll}=require("./aiAdvancedPolls");
 const {sdkVersion}=require("./aiPollSdkVersion");
 const active=new WeakSet();
@@ -28,7 +28,7 @@ function extract(value){
 }
 function installCandidateCodec(baileys,{offline=false,isolatedAcceptance=false}={}){
     if(offline===isolatedAcceptance||offline!==true&&isolatedAcceptance!==true)throw Error("offline_only");
-    const native=verifyLibrary(baileys)==="7.2.1";
+    const native=["7.2.1","1.1.1"].includes(verifyLibrary(baileys));
     const codec=baileys?.proto?.Message?.PollCreationMessage;
     if(!codec||active.has(codec))throw Error("codec_unavailable");
     const originals={};
@@ -40,7 +40,7 @@ function installCandidateCodec(baileys,{offline=false,isolatedAcceptance=false}=
         encode(message,writer){
             const ext=extract(message);
             const out=originals.encode.call(codec,message,writer);
-            // On v7 the official encoder already writes extensions. Never duplicate tags.
+            // The reviewed native encoders already write extensions. Never duplicate tags.
             if(native)return out;
             if(Object.hasOwn(ext,"endTime"))out.uint32(72).int64(ext.endTime);
             if(Object.hasOwn(ext,"hideParticipantName"))out.uint32(80).bool(ext.hideParticipantName);
@@ -106,7 +106,8 @@ async function prepareOfflineCandidatePoll(args,{baileys,now=Date.now}={}){
     const p=validateAdvancedPoll(args,{now});
     const key=p.selectableCount===1?"pollCreationMessageV3":"pollCreationMessage";
     const tag=key==="pollCreationMessageV3"?64:49;
-    const base=await baileys.generateWAMessageContent({poll:{name:p.name,values:p.values,selectableCount:p.selectableCount}},{});
+    const raw=await baileys.generateWAMessageContent({poll:{name:p.name,values:p.values,selectableCount:p.selectableCount}},{});
+    const base=normalizeOfflineBase(baileys,raw);
     if(!active.has(message.PollCreationMessage))throw Error("candidate_not_installed");
     const keys=Object.keys(base).filter(k=>/^pollCreationMessage(?:V\d+)?$/.test(k)&&base[k]);
     if(keys.length!==1||keys[0]!==key)throw Error("unverified_envelope");

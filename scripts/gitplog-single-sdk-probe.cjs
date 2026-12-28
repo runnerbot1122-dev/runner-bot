@@ -77,6 +77,21 @@ async function main(){
   const got=poll.decode(poll.encode(poll.fromObject(original)).finish());
   console.log("GITPLOG_NATIVE_POLL_FIELDS",JSON.stringify({endTime:String(got.endTime??""),hideParticipantName:Object.hasOwn(got,"hideParticipantName")?got.hideParticipantName:null,allowAddOption:Object.hasOwn(got,"allowAddOption")?got.allowAddOption:null}));
   assert.ok(status.every(x=>x.status==="encoded"),"one or more rich variants not verified");
+  // Exercise the actual public poll generator independently of the older
+  // offline experiments. Preserve the entire serialized message and secret.
+  const {verifyGitplogPoll}=require("../src/utils/gitplogPollVerifier");
+  const now=()=>Date.parse("2026-12-07T21:00:00.000Z");
+  const expiry=new Date(now()+3600000).toISOString();
+  let pollCases=0;
+  const failed=[];
+  for(const selectableCount of [0,1,2])for(const hideVoter of [undefined,false,true])for(const canAddOption of [undefined,false,true])for(const endDate of [undefined,expiry]){
+   const input={name:"Synthetic choice",values:["A","B"],selectableCount,...(hideVoter===undefined?{}:{hideVoter}),...(canAddOption===undefined?{}:{canAddOption}),...(endDate===undefined?{}:{endDate})};
+   const result=await verifyGitplogPoll(input,{baileys:sdk,now});
+   pollCases++;
+   if(!result.supported)failed.push({selectableCount,hideVoter,canAddOption,expiry:!!endDate,unsupported:result.unsupported});
+  }
+  console.log("GITPLOG_NATIVE_POLL_MATRIX",JSON.stringify({cases:pollCases,passed:pollCases-failed.length,failed}));
+  assert.equal(failed.length,0,"native public poll generation must preserve fields and secret");
  }finally{try{socket?.end?.();}finally{await fs.rm(dir,{recursive:true,force:true});}}
 }
 main().then(()=>process.exit(0),e=>{console.error("SINGLE_GITPLOG_PROBE_FAILED",e?.code||e?.message||"REVIEW_REQUIRED");

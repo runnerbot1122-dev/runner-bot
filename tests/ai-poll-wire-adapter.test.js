@@ -34,6 +34,6 @@ test("unknown expiry units and malformed input fail closed",async()=>{
 test("version-specific codec round trip verifies legacy loss or native preservation without a live transport claim",async()=>{
     const r=await encodeOfflinePoll({...basic,hideVoter:true,canAddOption:false},{baileys,now});
     const reencoded=baileys.proto.Message.encode(baileys.proto.Message.decode(r.bytes)).finish();
-    assert.deepEqual(inspectOfflineExtensions(reencoded,r.envelopeTag),sdkVersion(baileys)==="7.2.1"?{hideParticipantName:true,allowAddOption:false}:{});
+    assert.deepEqual(inspectOfflineExtensions(reencoded,r.envelopeTag),["7.2.1","1.1.1"].includes(sdkVersion(baileys))?{hideParticipantName:true,allowAddOption:false}:{});
     assert.equal(r.delivery,"disabled");
 });
