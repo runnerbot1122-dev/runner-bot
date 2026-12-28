@@ -66,8 +66,11 @@ async function planWithTextProvider({messages,declarations,provider,repair},{ask
 }
 function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledger=createTaskLedger()}){
  const busy=new Set();
- return async ({ctx,messages,provider,declarations,fallback,explicitRequest})=>{
-  const authorized=()=>directOwner(ctx)||(explicitRequest?.name==="make_sticker"&&verifiedStickerRequest(ctx));
+ return async ({ctx,messages,provider,declarations,fallback,explicitRequest,voiceTranscript,spokenBotName})=>{
+  const spoken=require("./aiSpokenCommand");
+  const voicePlan=typeof voiceTranscript==="string"?spoken.resolveSpoken(ctx,voiceTranscript,spokenBotName):null;
+  const authorized=()=>voicePlan?spoken.verifiedVoice(ctx):directOwner(ctx)||(explicitRequest?.name==="make_sticker"&&verifiedStickerRequest(ctx));
+  if(typeof voiceTranscript==="string"&&!voicePlan)return fallback();
   if(!authorized())return fallback();
   if(isTaskStatus(ctx.text))return {text:taskSummary(ledger.latest(ctx)),provider:"local",diagnostic:true};
   const previous=ledger.lookup(ctx);
@@ -82,13 +85,14 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledg
     catch{return {text:"Não foi possível realizar essa conta com o último resultado. Confira a expressão.",provider:"local",diagnostic:true};}
     if(!explicitRequest)return {text:"A última tarefa deste chat não tem um resultado numérico final confirmado. Faça uma nova conta ou lance um dado primeiro.",provider:"local",diagnostic:true};
    }
+   const explicitPlan=voicePlan||(explicitRequest?[explicitRequest]:null);
    let proposed;
-   try{proposed=explicitRequest?{steps:[explicitRequest]}:await plan({messages,declarations,provider});}catch{return fallback();}
+   try{proposed=explicitPlan?{steps:explicitPlan}:await plan({messages,declarations,provider});}catch{return fallback();}
    if(!proposed)return fallback();
    if(typeof proposed.answer==="string"&&!proposed.steps)return {text:proposed.answer,provider:proposed.provider||provider,contextSafe:true};
    let steps=proposed.steps;
    // Re-validate the whole proposal before the first dispatch, including schemas.
-   if((!explicitRequest&&!actionRequest(ctx.text))||!Array.isArray(steps)||steps.length<1||steps.length>MAX_STEPS)return fallback();
+   if((!explicitPlan&&!actionRequest(ctx.text))||!Array.isArray(steps)||steps.length<1||steps.length>MAX_STEPS)return fallback();
    function preflight(candidate){
     const seen=new Set();
     for(const [index,s] of candidate.entries()){
@@ -97,7 +101,7 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledg
      if(seen.has(key))return "duplicate";
      seen.add(key);
      let spec;
-     try{spec=dependencySpec(s,candidate,index);if(spec&&(explicitRequest||!requestedDependency(ctx.text)))return "invalid_dependency";}catch{return "invalid_dependency";}
+     try{spec=dependencySpec(s,candidate,index);if(spec&&(explicitPlan||!requestedDependency(ctx.text)))return "invalid_dependency";}catch{return "invalid_dependency";}
      try{registry.validateRequest(ctx,spec?{name:"calculate",arguments:{expression:"1"}}:s);}catch(error){
       if(error?.code==="invalid_arguments"){
        const schema=declarations.find(d=>d.name===s.name)?.parameters?.properties||{};
@@ -110,7 +114,7 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledg
     return null;
    }
    let invalid=preflight(steps);
-   if(invalid==="invalid_arguments"&&!explicitRequest&&typeof repairPlan==="function"){
+   if(invalid==="invalid_arguments"&&!explicitPlan&&typeof repairPlan==="function"){
     const names=steps.map(s=>s.name);
     try{
      const revised=await repairPlan({messages,declarations,provider,repair:{names}});
@@ -119,7 +123,7 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledg
      }
     }catch{}
    }
-   if(invalid)return {text:explicitRequest?"Esse comando não está disponível por conversa.":"Não consegui montar um plano válido com os comandos disponíveis. Nenhuma operação foi executada.",provider:"local"};
+   if(invalid)return {text:explicitPlan?"Não consegui validar todos os comandos solicitados. Nenhuma operação foi executada.":"Não consegui montar um plano válido com os comandos disponíveis. Nenhuma operação foi executada.",provider:"local"};
    let task;
    try{
     const started=ledger.begin(ctx,steps);

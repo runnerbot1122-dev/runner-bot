@@ -1,6 +1,7 @@
 "use strict";
 // Direct voice conversation is opt-in and restricted to the verified owner.
-// Audio remains data-only: no tool execution or transcription persistence.
+// Local interpretation may route explicit ordinary voice notes to reviewed local utilities.
+// No transcription persistence or model-selected actions.
 // Configured local recognition may use the selected text provider.
 const {allowedOwnerChat}=require("./aiOwnerChatAccess");
 const {normalizeJid,settings,allow}=require("./aiChatbot");
@@ -28,7 +29,7 @@ function selectVoice(ctx,config,active,{referenced=false}={}){
     if(!["owner","all"].includes(config?.mode)||!(config.explicit===true||active))return null;
     return node;
 }
-function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMode,limiter=allow,download,ask=(prompt,bytes,options)=>require("./aiProviders").askGeminiAudio(prompt,bytes,options),contextStore=multimodal,presence=withTyping,ttsEnabled=()=>process.env.BOT_VOICE_TTS!=="false",synthesize=text=>require("./aiVoiceTts").synthesizeVoice(text),log=info=>console.warn("[IA:voice]",JSON.stringify(info)),localEnabled=()=>process.env.BOT_LOCAL_TRANSCRIPTION==="true",localReplyEnabled=()=>process.env.BOT_LOCAL_VOICE_REPLY==="true",answerLocal=require("./aiLocalVoiceReply").answerLocalVoice,transcribe=bytes=>require("./aiLocalWhisper").transcribe(bytes),localFallbackEnabled=()=>typeof process.env.RUNNER_LOCAL_WHISPER_DIR==="string"&&require("node:path").isAbsolute(process.env.RUNNER_LOCAL_WHISPER_DIR),sendText=require("./aiTextReplyDelivery").sendText}={}){
+function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMode,limiter=allow,download,ask=(prompt,bytes,options)=>require("./aiProviders").askGeminiAudio(prompt,bytes,options),contextStore=multimodal,presence=withTyping,ttsEnabled=()=>process.env.BOT_VOICE_TTS!=="false",synthesize=text=>require("./aiVoiceTts").synthesizeVoice(text),log=info=>console.warn("[IA:voice]",JSON.stringify(info)),localEnabled=()=>process.env.BOT_LOCAL_TRANSCRIPTION==="true",localReplyEnabled=()=>process.env.BOT_LOCAL_VOICE_REPLY==="true",answerLocal=require("./aiLocalVoiceReply").answerLocalVoice,runSpoken=(ctx,text,provider)=>require("./aiFunctionCalling").runSpokenAgent(ctx,text,provider),transcribe=bytes=>require("./aiLocalWhisper").transcribe(bytes),localFallbackEnabled=()=>typeof process.env.RUNNER_LOCAL_WHISPER_DIR==="string"&&require("node:path").isAbsolute(process.env.RUNNER_LOCAL_WHISPER_DIR),sendText=require("./aiTextReplyDelivery").sendText}={}){
     let active=0;
     return async ctx=>{
         if(!allowedOwnerChat(ctx)||ctx.naturalOwnerVerified!==true||!directVoice(ctx.message))return false;
@@ -54,6 +55,15 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
             const deliverInterpreted=async transcript=>{
                 phase="provider";
                 let result;
+                // Local deterministic command interpretation shares the same ledger as text.
+                // An uncertain dispatch must never fall through to another responder.
+                phase="delivery";
+                const operation=await runSpoken(ctx,transcript,activeMode?.provider||"gemini");
+                if(operation){
+                    if(!operation.toolDelivered)await sendText(ctx,{text:operation.text});
+                    return;
+                }
+                phase="provider";
                 try{
                     result=await answerLocal(ctx,transcript,task,activeMode?.provider||"gemini");
                     if(typeof result?.text!=="string"||!result.text.trim())throw Object.assign(Error("empty_response"),{code:"empty_response"});
