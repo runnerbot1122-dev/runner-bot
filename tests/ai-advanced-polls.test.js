@@ -4,7 +4,7 @@ const assert=require("node:assert/strict");
 const {validateAdvancedPoll,sendContent,verifyAdvancedPoll}=require("../src/utils/aiAdvancedPolls");
 const {createBridge,validate}=require("../src/utils/aiWhatsAppBridge");
 const {createConsoleRouter}=require("../src/utils/aiConsoleRouter");
-const baileys=require("@whiskeysockets/baileys");
+const baileys=require("gitplog");
 const sender="12345678901@s.whatsapp.net",now=()=>Date.parse("2026-12-07T21:00:00.000Z");
 const basic={name:"Preferência",values:["Estável","Beta"],selectableCount:2};
 const full={...basic,endDate:"2026-12-08T05:00:00.000Z",hideVoter:true,canAddOption:false};

@@ -1,4 +1,4 @@
-const { delay } = require("@whiskeysockets/baileys");
+const { delay } = require("gitplog");
 const logger = require("./logger");
 
 async function deletePaymentMessage({ socket, remoteJid, messageKey, settleMs = 400 }) {

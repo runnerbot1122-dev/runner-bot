@@ -33,7 +33,7 @@ test("uncertain text submission is attempted once and never retried by delivery 
  assert.equal(sends,1);
 });
 test("installed Baileys preserves channel and mention in the actual offline protobuf message",async()=>{
- const sdk=require("@whiskeysockets/baileys");
+ const sdk=require("gitplog");
  const c=context(async(jid,payload,options)=>{
   const wire=await sdk.generateWAMessage(jid,payload,{userJid:"555555555@s.whatsapp.net",quoted:options.quoted});
   const encoded=sdk.proto.Message.encode(wire.message).finish();

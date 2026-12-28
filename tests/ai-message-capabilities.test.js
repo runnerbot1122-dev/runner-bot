@@ -3,7 +3,7 @@ const test=require("node:test");
 const assert=require("node:assert/strict");
 const {probeCapabilities,createCapabilityReader,formatCapabilities}=require("../src/utils/aiMessageCapabilities");
 const {createConsoleRouter}=require("../src/utils/aiConsoleRouter");
-const baileys=require("@whiskeysockets/baileys");
+const baileys=require("gitplog");
 const sender="12345678901@s.whatsapp.net";
 let seq=0;
 const ctx=(text="",patch={})=>({chat:sender,sender,isOwner:true,isGroup:false,sessionId:"capability-test",prefix:"7",sock:{user:{id:"999@s.whatsapp.net"}},message:{key:{id:String(++seq),remoteJid:sender,fromMe:false}},text,...patch});

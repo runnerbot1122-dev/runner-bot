@@ -1,7 +1,7 @@
 "use strict";
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const sdk=require("@whiskeysockets/baileys");
+const sdk=require("gitplog");
 const {prepareNativeTable,submitNativeTable}=require("../src/utils/aiNativeTableTransport");
 const chat="10000000000@s.whatsapp.net",userJid="10000000001@s.whatsapp.net";
 const input={title:"Informações do bot",headers:["Configuração","Valor"],rows:[["Estado","Online"],["Usuários",0],["Chatbot",false],["Literal","A | B, C; D"]]};

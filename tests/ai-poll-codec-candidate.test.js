@@ -1,7 +1,7 @@
 "use strict";
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const baileys=require("@whiskeysockets/baileys");
+const baileys=require("gitplog");
 const {installCandidateCodec,prepareOfflineCandidatePoll}=require("../src/utils/aiPollCodecCandidate");
 const {encodeOfflinePoll}=require("../src/utils/aiPollWireAdapter");
 const now=()=>Date.parse("2026-12-07T21:00:00.000Z");
@@ -73,4 +73,21 @@ test("builder maps 54 advanced combinations to the audited normal/V3 millisecond
     }finally{restore();}
     assert.equal(count,54);
     console.log("Audited millisecond builder combinations:",count);
+});
+
+test("native synthetic basic poll retains absence without treating optional nullish fields as real expiry",async()=>{
+    const {sdkVersion}=require("../src/utils/aiPollSdkVersion");
+    const {normalizeOfflineBase}=require("../src/utils/aiPollWireAdapter");
+    const restore=installCandidateCodec(baileys,{offline:true});
+    try{
+        const raw=await baileys.generateWAMessageContent({poll:{name:"Fixture",values:["A","B"],selectableCount:1}},{});
+        const key=Object.keys(raw).find(k=>/^pollCreationMessage(?:V\d+)?$/.test(k));
+        const input=sdkVersion(baileys)==="1.1.1"?{...raw,[key]:{...raw[key],endTime:undefined,hideParticipantName:false,allowAddOption:false}}:raw;
+        const base=normalizeOfflineBase(baileys,input);
+        assert.equal(Object.hasOwn(base[key],"endTime"),false);
+        assert.equal(Object.hasOwn(base[key],"hideParticipantName"),false);
+        assert.equal(Object.hasOwn(base[key],"allowAddOption"),false);
+        assert.deepEqual(Buffer.from(base.messageContextInfo.messageSecret),Buffer.from(raw.messageContextInfo.messageSecret));
+        await assert.rejects(prepareOfflineCandidatePoll({...p,endDate:null},{baileys,now}),/invalid_poll_expiry/);
+    }finally{restore();}
 });

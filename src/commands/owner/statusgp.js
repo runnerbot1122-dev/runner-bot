@@ -1,5 +1,5 @@
 const ownerOnly = require("../../utils/ownerOnly");
-const { downloadMediaMessage } = require("@whiskeysockets/baileys");
+const { downloadMediaMessage } = require("gitplog");
 
 module.exports = {
     name: ["statusgp", "statusgrupo"],

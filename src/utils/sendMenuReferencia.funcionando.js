@@ -6,7 +6,7 @@ const {
     proto,
     generateWAMessageFromContent,
     prepareWAMessageMedia
-} = require("@whiskeysockets/baileys");
+} = require("gitplog");
 
 const mediaCache = new Map();
 const mediaCacheGeneration = new Map();

@@ -18,7 +18,7 @@ function fixture(status="completed"){
     return {calls,registry:createRegistry({loader,runCommand:async c=>{calls.push(c);return {status};}})};
 }
 test("ordinary current and quoted media are recognized including real protobuf instances",()=>{
-    const {proto}=require("@whiskeysockets/baileys");
+    const {proto}=require("gitplog");
     for(const c of [
         attachment({imageMessage:media}),
         quote({imageMessage:media}),

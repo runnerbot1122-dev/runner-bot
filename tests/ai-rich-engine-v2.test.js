@@ -1,6 +1,6 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict");
-const sdk=require("@whiskeysockets/baileys");
+const sdk=require("gitplog");
 const {fixture,buildModel,prepare,matrix}=require("../src/utils/aiRichEngineV2");
 const channel={forwardedNewsletterMessageInfo:{newsletterJid:"123@newsletter",serverMessageId:42,newsletterName:"Runner"}};
 const variants=["classic","unified","hybrid"];

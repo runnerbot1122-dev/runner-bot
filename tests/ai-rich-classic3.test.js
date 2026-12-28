@@ -1,6 +1,6 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict");
-const sdk=require("@whiskeysockets/baileys");
+const sdk=require("gitplog");
 const {prepare,fixture}=require("../src/utils/aiRichEngineV2");
 const {inspectQuoted,formatShape}=require("../src/utils/aiRichShape");
 for(const chat of ["123@s.whatsapp.net","456@lid","123-456@g.us"]){

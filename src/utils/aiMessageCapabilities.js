@@ -17,7 +17,7 @@ function assertPoll(p,count){
 }
 const supported=(value)=>value?"encoded":"not_verified";
 async function probeCapabilities({baileys,now=Date.now}={}){
-    const lib=baileys||require("@whiskeysockets/baileys");
+    const lib=baileys||require("gitplog");
     const result={basicPoll:"not_verified",multiPoll:"not_verified",pollExpiry:"not_verified",pollVoterPrivacy:"not_verified",pollAddOption:"not_verified",nativeTable:"not_verified",quickReplySchema:"not_verified",listSchema:"not_verified",delivery:"not_tested"};
     async function poll(extra,count=1){
         if(typeof lib.generateWAMessageContent!=="function")throw Error("missing_generator");

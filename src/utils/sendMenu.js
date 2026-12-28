@@ -6,7 +6,7 @@ const {
     proto,
     generateWAMessageFromContent,
     prepareWAMessageMedia
-} = require("@whiskeysockets/baileys");
+} = require("gitplog");
 
 const ANIMACOES_POR_IMAGEM = Object.freeze({
     "admin.jpg": "menuadm.mp4",

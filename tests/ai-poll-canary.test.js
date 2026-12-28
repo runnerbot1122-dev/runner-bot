@@ -1,7 +1,7 @@
 "use strict";
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const baileys=require("@whiskeysockets/baileys");
+const baileys=require("gitplog");
 const {readConfig,createCanary,configureConnection,getCanary}=require("../src/utils/aiPollCanary");
 const {installCandidateCodec}=require("../src/utils/aiPollCodecCandidate");
 const {inspectOfflineExtensions}=require("../src/utils/aiPollWireAdapter");

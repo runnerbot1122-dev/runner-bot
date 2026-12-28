@@ -171,6 +171,7 @@ function registrarErroListener(contexto, erro) {
 async function iniciarConexao(id, cicloVida = {}){
     const {runtime:sdkRuntime,sdk,factory:makeWASocket}=sdkLoader.load({sessionId:id,purpose:"live"});
     const {useMultiFileAuthState,DisconnectReason,fetchLatestWaWebVersion,downloadMediaMessage,normalizeMessageContent}=sdk;
+    try{require("../utils/gitplogLocalAuth").assertRegisteredAuth(sdkRuntime.authPath);}catch{throw erroConfiguracaoPareamento("GITPLOG_LOCAL_AUTH_INVALID");}
     if(pollCanarySession!==null&&pollCanarySession!==id){
         throw erroConfiguracaoPareamento("Modo experimental de enquete exige processo de sessão única; reinicie sem o modo para abrir outras sessões");
     }
@@ -210,6 +211,7 @@ async function iniciarConexao(id, cicloVida = {}){
         }
     }
     const {state,saveCreds}=managed||await useMultiFileAuthState(sdkRuntime.authPath);
+    if(state?.creds?.registered!==true)throw erroConfiguracaoPareamento("GITPLOG_LOCAL_AUTH_INVALID");
     try {
 
     const groupMetadataCache = new Map();
@@ -228,7 +230,7 @@ async function iniciarConexao(id, cicloVida = {}){
         }
     }
 
-    const sock = makeWASocket({
+    const sock = await makeWASocket({
         auth: state,
         logger: Pino({ level: "silent" }),
         browser: ["Ubuntu", "Chrome", "20.0.04"],
@@ -257,6 +259,7 @@ async function iniciarConexao(id, cicloVida = {}){
         return sock;
     }
 
+    const gitplogMenuBinding=require("../utils/gitplogMenuCard").menuBindings.bind({socket:sock,factory:makeWASocket});
     const gitplogPilotBinding=require("../utils/gitplogTablePilot").pilot.bind({socket:sock,factory:makeWASocket,sessionId:id,managed});
     const gitplogPollBinding=sdkRuntime.provider==="gitplog"?require("../utils/gitplogPublicPoll").registry.bind({socket:sock,sdk,factory:makeWASocket,sessionId:id,provider:sdkRuntime.provider}):null;
     const pollCanaryBinding=pollCanary?.bind(sock);
@@ -509,6 +512,7 @@ async function iniciarConexao(id, cicloVida = {}){
                 aceito = cicloVida.aoAbrir(sock, geracao) !== false;
             }
             if(aceito){
+                gitplogMenuBinding?.open();
                 gitplogPilotBinding?.open();
                 gitplogPollBinding?.open();
                 pollCanaryBinding?.open();
@@ -519,6 +523,7 @@ async function iniciarConexao(id, cicloVida = {}){
         }
 
         if(connection === "close"){
+            gitplogMenuBinding?.close();
             gitplogPilotBinding?.close();
             gitplogPollBinding?.close();
             pollCanaryBinding?.close();
@@ -549,7 +554,8 @@ async function iniciarConexao(id, cicloVida = {}){
         }
     });
 
-    await solicitarPareamento(id, sock, state, cicloVida, geracao);
+    // This migration uses an existing registered local account only. Never request a new pairing code.
+    if(state?.creds?.registered!==true){try{sock.end?.();}catch{}throw erroConfiguracaoPareamento("GITPLOG_LOCAL_AUTH_INVALID");}
     return sock;
     }catch(error){
         if(managed)managed.abort();

@@ -3,7 +3,7 @@ const { promisify } = require("util");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { downloadMediaMessage } = require("@whiskeysockets/baileys");
+const { downloadMediaMessage } = require("gitplog");
 const replyNYX = require("../../utils/replyNYX");
 
 const execFileAsync = promisify(execFile);

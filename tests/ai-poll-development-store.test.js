@@ -1,7 +1,7 @@
 "use strict";
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const baileys=require("@whiskeysockets/baileys");
+const baileys=require("gitplog");
 const {installCandidateCodec,prepareOfflineCandidatePoll}=require("../src/utils/aiPollCodecCandidate");
 const {createDevelopmentPollStore}=require("../src/utils/aiPollDevelopmentStore");
 const sessionId="poll-test",chat="22222222222@s.whatsapp.net";

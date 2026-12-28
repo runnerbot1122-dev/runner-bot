@@ -1,7 +1,7 @@
 "use strict";
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const sdk=require("@whiskeysockets/baileys");
+const sdk=require("gitplog");
 const {buildNativeTableCandidate}=require("../src/utils/aiRichTable");
 const input={title:"Informações",headers:["Configuração","Valor"],rows:[["Online","Sim"],["Total",0]]};
 const modern=Boolean(sdk.proto.Message.decode(sdk.proto.Message.encode(sdk.proto.Message.fromObject({botForwardedMessage:{message:{conversation:"fixture"}}})).finish()).botForwardedMessage);

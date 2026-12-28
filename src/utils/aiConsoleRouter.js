@@ -465,7 +465,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                     }
                     if(ctx.text==="\\ ai context"){
                         const p=projectContext();
-                        return reply("Project Context v"+p.schemaVersion+"\n"+p.moduleSystem+" | Baileys "+p.dependencies.baileys.lockedVersion+" (lockfile)\n"+p.commandContract.export+"\nContexto: "+Object.keys(p.commandContract.context).join(", ")+"\n"+p.commandContract.usage+"\nContrato revisado; não é inventário completo do projeto.");
+                        return reply("Project Context v"+p.schemaVersion+"\n"+p.moduleSystem+" | "+p.dependencies.whatsappSdk.package+" "+p.dependencies.whatsappSdk.lockedVersion+" (lockfile)\n"+p.commandContract.export+"\nContexto: "+Object.keys(p.commandContract.context).join(", ")+"\n"+p.commandContract.usage+"\nContrato revisado; não é inventário completo do projeto.");
                     }
                     const build=/^\\[ \t]+ai[ \t]+build[ \t]+([^ \t\r\n]+)\r?\n([\s\S]+)$/.exec(ctx.text);
                     if(build){

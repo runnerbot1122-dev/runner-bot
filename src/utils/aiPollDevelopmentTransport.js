@@ -2,6 +2,7 @@
 // Development acceptance adapter. Not installed by the bot startup or live router.
 // Only a trusted caller may provide the isolated socket and approved test chat.
 const {allowed}=require("./aiDeveloperInspector");
+const {generateVerifiedPoll}=require("./aiPollVerifiedMessage");
 const {prepareOfflineCandidatePoll}=require("./aiPollCodecCandidate");
 const {validateAdvancedPoll}=require("./aiAdvancedPolls");
 function createDevelopmentPollTransport({offline=false,baileys,socket,chat,store,sessionId,now=Date.now}={}){
@@ -21,7 +22,7 @@ function createDevelopmentPollTransport({offline=false,baileys,socket,chat,store
         const p=validateAdvancedPoll(args,{now});
         const r=await prepareOfflineCandidatePoll(p,{baileys,now});
         auth(ctx);
-        const m=baileys.generateWAMessageFromContent(chat,r.message,{userJid:socket.user.id});
+        const m=generateVerifiedPoll(baileys,chat,r,socket.user.id);
         if(m?.key?.remoteJid!==chat||m.key.fromMe!==true||typeof m.key.id!=="string"||!m.key.id)throw Error("invalid_message");
         const codec=baileys.proto.Message;
         const verify=()=>{

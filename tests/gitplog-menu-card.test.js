@@ -2,7 +2,7 @@
 const test=require("node:test"),assert=require("node:assert/strict");
 const {BUTTONS,buildContent,createGitplogMenuAdapter}=require("../packages/runner-baileys/gitplog-menu");
 const {sendMenuCard,localThumbnail}=require("../src/utils/gitplogMenuCard");
-const {proto}=require("@whiskeysockets/baileys");
+const {proto}=require("gitplog");
 const sharp=require("sharp");
 const jpeg=()=>sharp({create:{width:40,height:30,channels:3,background:"#112233"}}).jpeg().toBuffer();
 const input=async()=>({title:"Bot Alpha • Online",subtitle:"Categorias",text:"Menu",thumbnail:await jpeg()});
@@ -43,4 +43,22 @@ test("existing main menu remains default and its card variant routes to register
  const menu=fs.readFileSync(path.join(root,"src/commands/menu/menu.js"),"utf8");
  assert.match(menu,/sendMenuPrincipal/);assert.match(menu,/sendMenuCard/);
  for(const {id} of BUTTONS){assert.ok(source.includes('"'+id+'"'));assert.ok(fs.existsSync(path.join(root,"src/commands/menu",id+".js")));}
+});
+
+test("native menu binding verifies factory and connected lifecycle",async()=>{
+ const {createMenuBindings}=require("../src/utils/gitplogMenuCard");
+ const sdk=require("gitplog"),factory=sdk.default||sdk.makeWASocket;
+ const bindings=createMenuBindings(),calls=[];
+ const socket={sendLocationButtonCard:async(...args)=>{calls.push(args);return {key:{id:"native"}};}};
+ assert.equal(bindings.bind({socket,factory:()=>{}}),null);
+ const binding=bindings.bind({socket,factory});assert.ok(binding);
+ const ctx={chat:"123@g.us",sock:socket};
+ await assert.rejects(sendMenuCard(ctx,{bindings,thumbnail:jpeg}),/unavailable/);
+ binding.open();
+ const result=await sendMenuCard(ctx,{bindings,thumbnail:jpeg,botName:()=>"Bot Alpha"});
+ assert.equal(result.key.id,"native");assert.equal(calls.length,1);
+ assert.deepEqual(calls[0][1].buttons,BUTTONS);
+ binding.close();binding.open();
+ await assert.rejects(sendMenuCard(ctx,{bindings,thumbnail:jpeg}),/unavailable/);
+ assert.equal(calls.length,1);
 });

@@ -3,7 +3,7 @@ const test=require("node:test");
 const assert=require("node:assert/strict");
 const {createRichMenu,recognizes,parseAction,MENU,TTL}=require("../src/utils/aiRichMenu");
 const {menuContent,verifyMenuWire}=require("../src/utils/aiDraftMenu");
-const {proto}=require("@whiskeysockets/baileys");
+const {proto}=require("gitplog");
 function ctx(chat="123-456@g.us",sender="333@s.whatsapp.net",sessionId="a"){
     const sent=[];
     return {chat,sender,sessionId,isOwner:true,isGroup:true,naturalOwnerVerified:true,text:"menu da ia",message:{key:{id:"fixture",fromMe:false,remoteJid:chat,participant:sender}},sock:{user:{id:"555@s.whatsapp.net"},sendMessage:async(...args)=>sent.push(args)},sent};

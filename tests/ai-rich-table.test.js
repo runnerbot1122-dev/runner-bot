@@ -1,7 +1,7 @@
 "use strict";
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {proto,generateWAMessageFromContent}=require("@whiskeysockets/baileys");
+const {proto,generateWAMessageFromContent}=require("gitplog");
 const {validateTable,buildTable,verifyTable,textFallback,sendRichTable}=require("../src/utils/aiRichTable");
 const table={title:"Informações do bot",headers:["Configuração","Valor"],rows:[["Nome","Bot de teste"],["Usuários",0],["Chatbot",true]]};
 const chat="333@s.whatsapp.net";

@@ -6,7 +6,7 @@ const path = require("path");
 const axios = require("axios");
 const FormData = require("form-data");
 const replyNYX = require("../../utils/replyNYX");
-const { downloadMediaMessage } = require("@whiskeysockets/baileys");
+const { downloadMediaMessage } = require("gitplog");
 
 const execFileAsync = promisify(execFile);
 

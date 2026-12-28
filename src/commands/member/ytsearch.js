@@ -1,7 +1,7 @@
 const { execFile } = require("child_process");
 const { promisify } = require("util");
 const replyNYX = require("../../utils/replyNYX");
-const { proto, generateWAMessageFromContent } = require("@whiskeysockets/baileys");
+const { proto, generateWAMessageFromContent } = require("gitplog");
 
 const execFileAsync = promisify(execFile);
 

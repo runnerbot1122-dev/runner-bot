@@ -1,4 +1,4 @@
-const { jidNormalizedUser } = require("@whiskeysockets/baileys");
+const { jidNormalizedUser } = require("gitplog");
 const messageStore = require("../database/messageStore");
 const logger = require("./logger");
 const { desserializarClip, enviarFigurinha } = require("./soundStickerKit");

@@ -1,7 +1,7 @@
 "use strict";
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const baileys=require("@whiskeysockets/baileys");
+const baileys=require("gitplog");
 const {sdkVersion}=require("../src/utils/aiPollSdkVersion");
 const {encodeOfflinePoll,inspectOfflineExtensions}=require("../src/utils/aiPollWireAdapter");
 const now=()=>Date.parse("2026-12-07T21:00:00.000Z");
@@ -66,7 +66,7 @@ test("actual transport serializer verifies legacy loss or native preservation by
     const padding=padded[padded.length-1];
     assert.ok(padding>=1&&padding<=16&&padded.subarray(-padding).every(x=>x===padding));
     const serialized=padded.subarray(0,-padding);
-    assert.deepEqual(inspectOfflineExtensions(serialized,r.envelopeTag),sdkVersion(baileys)==="7.2.1"?{hideParticipantName:true,allowAddOption:false}:{});
+    assert.deepEqual(inspectOfflineExtensions(serialized,r.envelopeTag),["7.2.1","1.1.1"].includes(sdkVersion(baileys))?{hideParticipantName:true,allowAddOption:false}:{});
     assert.deepEqual(baileys.proto.Message.decode(serialized)[r.envelope].options.map(o=>o.optionName),basic.values);
     console.log("Version-specific serializer contract verified; delivery remains disabled.");
 });

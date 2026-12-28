@@ -1,7 +1,7 @@
 "use strict";
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {proto}=require("@whiskeysockets/baileys");
+const {proto}=require("gitplog");
 const {validateCarousel,renderArt,buildCarousel,verifyCarousel,sendRichCarousel}=require("../src/utils/aiRichCarousel");
 const {CAROUSEL,createRichMenu,recognizesCarousel,parseAction}=require("../src/utils/aiRichMenu");
 const token="c".repeat(32);

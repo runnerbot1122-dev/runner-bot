@@ -47,7 +47,7 @@ function verifyMenuWire(content,codec){
     return decoded;
 }
 async function sendDraftMenu(ctx,input,{baileys,previewToken,richToken,prepareListMedia}={}){
-    const lib=baileys||require("@whiskeysockets/baileys");
+    const lib=baileys||require("gitplog");
     if(typeof ctx?.chat!=="string"||typeof ctx?.sock?.relayMessage!=="function"||typeof ctx.sock.user?.id!=="string"||typeof lib.generateWAMessageFromContent!=="function")throw Error("menu_runtime_unavailable");
     const menu=validateMenu(input);
     const reference=menu.rows?require("./sendMenuReferencia.funcionando"):null;

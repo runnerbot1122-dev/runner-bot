@@ -5,7 +5,7 @@ const os = require("os");
 const path = require("path");
 const replyNYX = require("../../utils/replyNYX");
 const sendNYXMedia = require("../../utils/sendNYXMedia");
-const { downloadMediaMessage } = require("@whiskeysockets/baileys");
+const { downloadMediaMessage } = require("gitplog");
 
 const execFileAsync = promisify(execFile);
 

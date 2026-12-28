@@ -10,8 +10,10 @@ const {parseAdvancedPollCommand,prepareParsedImagePoll}=require("./gitplogPollIn
 const {exactGitplogFactory}=require("./gitplogTablePilot");
 function createPublicPollRegistry({authorize=allowedOwnerChat,verifyFactory=exactGitplogFactory,verify=verifyGitplogPoll,imageDeliveryApproved=()=>false,capabilityProbe=probeGitplogCapabilities,commandDeliveryApproved=()=>false}={}){
  const bindings=new WeakMap();
- function bind({socket,sdk,factory,sessionId,provider}){
-  if(provider!=="gitplog"||sessionId!=="gitplog-candidate"||!socket||typeof socket!=="object"||
+ function bind({socket,sdk,factory,sessionId,provider,env=process.env}){
+  let approved=sessionId==="gitplog-candidate";
+  if(!approved&&sessionId==="local-session-nova"){try{approved=require("./gitplogBootMode").assertLiveSdkMode(env)==="gitplog";}catch{}}
+  if(provider!=="gitplog"||!approved||!socket||typeof socket!=="object"||
     !sdk||!(factory===sdk.default||factory===sdk.makeWASocket)||!verifyFactory(factory)||
     typeof socket.sendMessage!=="function"||bindings.has(socket))return null;
   const state={socket,sdk,sessionId,send:socket.sendMessage,open:false,closed:false};

@@ -3,14 +3,21 @@
 // Keep the contract in sync with loader.js, handler.js and commandRunner.js.
 const manifest=require("../../package.json");
 const lock=require("../../package-lock.json");
+function reviewedSdk(manifest,lock){
+    const names=["@whiskeysockets/baileys","gitplog"];
+    const declared=names.filter(name=>Object.hasOwn(manifest.dependencies||{},name));
+    const installed=Object.entries(lock.packages||{}).filter(([key,value])=>/(?:^|\/)node_modules\/(?:@whiskeysockets\/baileys|baileys|plogme|gitplog)$/.test(key)||["@whiskeysockets/baileys","baileys","plogme","gitplog"].includes(value.name));
+    if(manifest.type!=="commonjs"||lock.lockfileVersion!==3||declared.length!==1||installed.length!==1)throw Error("project_context_mismatch");
+    const name=declared[0],root=lock.packages[""]?.dependencies?.[name],entry=lock.packages["node_modules/"+name];
+    if(root!==manifest.dependencies[name]||installed[0][0]!=="node_modules/"+name||typeof entry?.version!=="string"||!/^\d+\.\d+\.\d+$/.test(entry.version))throw Error("project_context_mismatch");
+    return {package:name,lockedVersion:entry.version};
+}
 function projectContext(){
-    if(manifest.type!=="commonjs"||lock.lockfileVersion!==3||lock.packages?.[""]?.dependencies?.["@whiskeysockets/baileys"]!==manifest.dependencies?.["@whiskeysockets/baileys"])throw Error("project_context_mismatch");
-    const baileys=lock.packages?.["node_modules/@whiskeysockets/baileys"]?.version;
-    if(typeof baileys!=="string"||! /^\d+\.\d+\.\d+$/.test(baileys))throw Error("project_context_mismatch");
+    const sdk=reviewedSdk(manifest,lock);
     return {
         schemaVersion:1,
         moduleSystem:"CommonJS",
-        dependencies:{baileys:{package:"@whiskeysockets/baileys",lockedVersion:baileys}},
+        dependencies:{whatsappSdk:sdk},
         commandContract:{
             directories:["src/commands/member","src/commands/menu"],
             export:"module.exports = { name, description, execute: async (ctx) => { ... } }",
@@ -38,4 +45,4 @@ function projectContext(){
         evidence:["package.json","package-lock.json","src/core/loader.js","src/core/handler.js","src/core/commandRunner.js","src/commands/member/dado.js","src/commands/member/ping.js","src/commands/menu/menuia.js"]
     };
 }
-module.exports={projectContext};
+module.exports={projectContext,reviewedSdk};

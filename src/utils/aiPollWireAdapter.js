@@ -44,13 +44,42 @@ function fields(input){
 }
 function lengthField(tag,data){return Buffer.concat([varint(tag*8+2),varint(data.length),data]);}
 function scalar(tag,value){return Buffer.concat([varint(tag*8),varint(value)]);}
+// Gitplog's native basic poll generator explicitly writes false defaults.
+ // The historical offline experiment distinguishes absence from explicit false.
+ // Normalize only those defaults on the synthetic base, never a received poll.
+ function normalizeOfflineBase(lib,raw){
+    const version=require("./aiPollSdkVersion").sdkVersion(lib),codec=lib.proto.Message;
+    // Remove nullish optional fields before calling a historical strict codec wrapper.
+    // This does not remove explicit false, zero, or a real expiry.
+    let input=raw;
+    if(version==="1.1.1"){
+        const rawKeys=Object.keys(raw).filter(k=>Object.hasOwn(ENVELOPES,k)&&raw[k]);
+        if(rawKeys.length!==1)throw Error("unverified_envelope");
+        const key=rawKeys[0],poll={...raw[key]};
+        for(const name of ["endTime","hideParticipantName","allowAddOption"])if(Object.hasOwn(poll,name)&&poll[name]==null)delete poll[name];
+        input={...raw,[key]:poll};
+    }
+    const base=codec.decode(codec.encode(codec.fromObject(input)).finish());
+    const keys=Object.keys(base).filter(k=>/^pollCreationMessage(?:V\d+)?$/.test(k)&&base[k]);
+    if(keys.length!==1||!Object.hasOwn(ENVELOPES,keys[0]))throw Error("unverified_envelope");
+    if(version==="1.1.1"){
+        const poll=base[keys[0]];
+        for(const name of ["hideParticipantName","allowAddOption"]){
+            if(Object.hasOwn(poll,name)){
+                if(poll[name]!==false)throw Error("unexpected_poll_default");
+                delete poll[name];
+            }
+        }
+    }
+    return base;
+ }
 async function encodeOfflinePoll(args,{baileys,now=Date.now,timestampUnit}={}){
     const p=validateAdvancedPoll(args,{now});
     if(Object.hasOwn(p,"endDate")&&!["seconds","milliseconds"].includes(timestampUnit))throw Error("timestamp_unit_required");
-    const lib=baileys||require("@whiskeysockets/baileys");
+    const lib=baileys||require("gitplog");
     const codec=lib.proto.Message;
     const raw=await lib.generateWAMessageContent({poll:{name:p.name,values:p.values,selectableCount:p.selectableCount}},{});
-    const original=Buffer.from(codec.encode(codec.fromObject(raw)).finish());
+    const original=Buffer.from(codec.encode(normalizeOfflineBase(lib,raw)).finish());
     const decoded=codec.decode(original);
     const keys=Object.keys(decoded).filter(k=>/^pollCreationMessage(?:V\d+)?$/.test(k)&&decoded[k]);
     if(keys.length!==1||!Object.hasOwn(ENVELOPES,keys[0]))throw Error("unverified_envelope");
@@ -66,8 +95,8 @@ async function encodeOfflinePoll(args,{baileys,now=Date.now,timestampUnit}={}){
     if(Object.hasOwn(p,"canAddOption"))ext.allowAddOption=p.canAddOption;
     const version=require("./aiPollSdkVersion").sdkVersion(lib);
     let bytes;
-    if(version==="7.2.1"){
-        // Modern official codec recognizes these fields; do not append them manually.
+    if(["7.2.1","1.1.1"].includes(version)){
+        // Both reviewed native codecs recognize these fields; do not append them manually.
         bytes=Buffer.from(codec.encode(codec.fromObject({...decoded,[key]:{...poll,...ext}})).finish());
         const observed=inspectOfflineExtensions(bytes,tag);
         const expected={...ext,...(Object.hasOwn(ext,"endTime")?{endTime:String(ext.endTime)}:{})};
@@ -104,4 +133,4 @@ function inspectNestedExtensions(bytes){
     }
     return out;
 }
-module.exports={encodeOfflinePoll,inspectOfflineExtensions,inspectNestedExtensions};
+module.exports={encodeOfflinePoll,inspectOfflineExtensions,inspectNestedExtensions,normalizeOfflineBase};

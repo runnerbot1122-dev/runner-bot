@@ -65,7 +65,7 @@ test("group tables require explicit public-content designation before even fallb
     await assert.rejects(sendTable({...g,isOwner:false},t,{enabled:false,groupSafe:true}),/private_table_only/);
     assert.equal(await sendTable(g,t,{enabled:false,groupSafe:true}),"plain");
     assert.equal(replies.length,1);
-    assert.equal(await sendTable(g,t,{enabled:true,groupSafe:true,baileys:require("@whiskeysockets/baileys")}),"native_submitted");
+    assert.equal(await sendTable(g,t,{enabled:true,groupSafe:true,baileys:require("gitplog")}),"native_submitted");
     assert.equal(relays[0][0],chat);
 });
 

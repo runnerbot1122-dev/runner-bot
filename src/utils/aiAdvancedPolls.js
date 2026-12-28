@@ -31,7 +31,7 @@ function sendContent(p,{now=Date.now}={}){
 }
 async function verifyAdvancedPoll(p,{baileys,now=Date.now}={}){
     const content=sendContent(p,{now});
-    const lib=baileys||require("@whiskeysockets/baileys");
+    const lib=baileys||require("gitplog");
     const codec=lib?.proto?.Message;
     if(typeof lib.generateWAMessageContent!=="function"||typeof codec?.fromObject!=="function"||typeof codec.encode!=="function"||typeof codec.decode!=="function")throw Error("poll_codec_unavailable");
     const raw=await lib.generateWAMessageContent(content,{});

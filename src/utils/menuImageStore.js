@@ -2,7 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const { randomUUID } = require("crypto");
 const { Jimp } = require("jimp");
-const { downloadMediaMessage } = require("@whiskeysockets/baileys");
+const { downloadMediaMessage } = require("gitplog");
 
 const MAX_INPUT_BYTES = 8_000_000;
 const MAX_IMAGE_DIMENSION = 4096;

@@ -1,7 +1,7 @@
 const {
     proto,
     generateWAMessageFromContent
-} = require("@whiskeysockets/baileys");
+} = require("gitplog");
 
 
 function criarBizNode() {
