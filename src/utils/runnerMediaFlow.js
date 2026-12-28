@@ -1,57 +1,13 @@
 "use strict";
 
 const { randomUUID } = require("node:crypto");
-const { createClient } = require("./runnerMediaClient");
-const { buscarEBaixarAudio } = require("./youtubeAudio");
+const { buscarYoutube, baixarAudio } = require("./runnerApi");
 
 const TYPES = { audio: "mp3", document: "mp3", video: "mp4" };
 const TOKEN = /^[a-f0-9]{32}$/;
 
-async function baixarAudioExterno(link) {
-    const faixa = await buscarEBaixarAudio(link);
-    if (!faixa || !Buffer.isBuffer(faixa.audioBuffer) || faixa.audioBuffer.length === 0) {
-        throw Object.assign(new Error("O serviço não retornou um MP3 válido"), {
-            code: "PLAY_MP3_INVALID"
-        });
-    }
-
-    return {
-        buffer: faixa.audioBuffer,
-        format: "mp3",
-        mimetype: "audio/mpeg",
-        fileName: faixa.fileName,
-        title: faixa.title,
-        artist: faixa.artist,
-        thumbnailUrl: faixa.thumbnailUrl
-    };
-}
-
-function authorizedExternal(link) {
-    const match = typeof link === "string" && /^https:\/\/www\.youtube\.com\/watch\?v=([A-Za-z0-9_-]{11})$/.exec(link);
-    return Boolean(match && String(process.env.RUNNER_MEDIA_AUTHORIZED_VIDEO_IDS || "").split(/[\s,]+/).includes(match[1]));
-}
-
-async function searchDirectYoutube(query) {
-    const result = await require("yt-search")(query);
-    const first = result?.videos?.[0];
-    if (!first || !/^[A-Za-z0-9_-]{11}$/.test(first.videoId)) return null;
-    return {
-        title: String(first.title || "YouTube").slice(0, 250),
-        artist: String(first.author?.name || "").slice(0, 150),
-        link: "https://www.youtube.com/watch?v=" + first.videoId,
-        duration_ms: Number.isFinite(first.seconds) ? first.seconds * 1000 : null
-    };
-}
-
 function createFlow({
-    clientFactory = createClient,
-    directYtdlpEnabled = process.env.RUNNER_MEDIA_DIRECT_YTDLP === "true",
-    searchDirect = searchDirectYoutube,
     logger = console,
-    onDemandEnabled = process.env.RUNNER_MEDIA_ON_DEMAND === "true",
-    externalAudioEnabled = process.env.RUNNER_MEDIA_EXTERNAL_AUDIO_ENABLED === "true",
-    authorizeExternal = authorizedExternal,
-    downloadExternal = baixarAudioExterno,
     now = Date.now,
     ttlMs = 300000,
     maxMenus = 500,
@@ -87,32 +43,17 @@ function createFlow({
     }
 
     function message(error) {
-        if (error?.code === "ENOENT") {
-            return "❌ O yt-dlp não está instalado ou configurado neste servidor.";
-        }
         if (error?.code === "PLAY_BUSY") {
             return "⏳ A busca de músicas está ocupada. Tente novamente em alguns segundos.";
         }
         if (error?.code === "PLAY_QUERY_TOO_LONG") {
             return "❌ A pesquisa é muito longa. Envie até 200 caracteres.";
         }
-        if (error?.code === "YT_DLP_INVALID_RUNTIME") {
-            return "❌ A configuração do runtime JavaScript do yt-dlp está inválida.";
-        }
         if (error?.code === "PLAY_MP3_TOO_LARGE") {
             return "❌ O áudio excede o tamanho máximo permitido para envio.";
         }
         if (error?.code === "PLAY_MP3_INVALID" || error?.code === "PLAY_MP3_MISSING") {
             return "❌ Não consegui validar o áudio baixado.";
-        }
-        if (error?.code === "PENDING") {
-            return "⏳ O processamento ainda não terminou. Não reenviamos o job automaticamente.";
-        }
-        if (error?.code === "CONFIG" || error?.status === 401) {
-            return "❌ Serviço de mídia ainda não configurado.";
-        }
-        if (error?.status === 403 || error?.status === 404) {
-            return "❌ Mídia indisponível ou sem autorização atual.";
         }
         if (error?.status === 429) {
             return "⏳ Limite de processamento atingido. Tente novamente mais tarde.";
@@ -130,100 +71,26 @@ function createFlow({
         }
 
         try {
-            let results = [];
-            if (directYtdlpEnabled) {
-                if (!externalAudioEnabled) {
-                    diagnostic("direct_config", {code:"EXTERNAL_AUDIO_DISABLED"});
-                    return reply(ctx, "❌ Download local por yt-dlp desativado na configuração.");
-                }
-                const first = await searchDirect(query);
-                if (!first || !/^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/.test(first.link)) {
-                    diagnostic("direct_search", {code:"NO_RESULT"});
-                    return reply(ctx, "Nenhum resultado encontrado no YouTube.");
-                }
-                if (!await authorizeExternal(first.link)) {
-                    diagnostic("direct_authorization", {code:"UNAPPROVED_VIDEO"});
-                    const caption = "🎵 Resultado de pesquisa no YouTube:\n" + first.title + "\n" + first.link + "\n\nEnvio disponível para conteúdo com autorização de download.";
-                    if (typeof renderPreview === "function") {
-                        try { if (await renderPreview(ctx, first, caption)) return; } catch {}
-                    }
-                    return reply(ctx, caption);
-                }
-                results = [{...first, externalLink:first.link, formats:["mp3"]}];
-            } else {
-            const client = clientFactory();
-            let external = [], acquisitionUnavailable = false;
-            async function discover() {
-                try {
-                    return typeof client.youtubeMetadata === "function" ? await client.youtubeMetadata(query) : [];
-                } catch { return []; }
+            await reply(ctx, "🔎 Buscando sua música aguarde...");
+
+            const resultados = await buscarYoutube(query);
+            if (!resultados.length) {
+                return reply(ctx, "Nenhum resultado encontrado, me desculpe 😕.");
             }
 
-            // On-demand mode resolves only the first catalog result; do not substitute unrelated cached media.
-            if (onDemandEnabled) {
-                await reply(ctx, "🔎 Buscando a faixa no serviço de mídia...");
-                external = await discover();
-            }
-            if (!external.length) {
-                results = await client.search(query);
-                if (!results.length && onDemandEnabled && typeof client.resolveQuery === "function") {
-                    try { results = await client.resolveQuery(query); }
-                    catch (error) {
-                        if (error.status !== 503) throw error;
-                        acquisitionUnavailable = true;
-                    }
-                }
-                if (!results.length && !onDemandEnabled) external = await discover();
-            }
+            const first = resultados[0];
+            const track = {
+                id: first.videoId || first.link,
+                title: first.title,
+                artist: first.artist,
+                link: first.link,
+                videoLink: first.link,
+                externalLink: first.link,
+                duration_ms: first.duration_ms || null,
+                thumbnailUrl: first.thumbnailUrl || null,
+                formats: ["mp3"]
+            };
 
-            if (!results.length && external.length) {
-                const first = external[0];
-                let unavailable = onDemandEnabled ? "Áudio indisponível para envio." : "O arquivo não está disponível para envio pelo bot.";
-                if (typeof client.resolveExternal === "function") {
-                    try {
-                        results = (await client.resolveExternal(first.link)).map(track => ({ ...track, videoLink: first.link }));
-                    } catch (error) {
-                        if (error.code === "UNMAPPED_VIDEO") {
-                            if (!onDemandEnabled && externalAudioEnabled) {
-                                if (await authorizeExternal(first.link)) {
-                                    results = [{ title: first.title, artist: first.artist, externalLink: first.link, formats: ["mp3"] }];
-                                } else {
-                                    unavailable = "O resultado não possui autorização para envio.";
-                                }
-                            } else if (!onDemandEnabled) {
-                                unavailable = "O download de áudio externo está desativado neste bot.";
-                            }
-                        } else if (error.status === 503 && onDemandEnabled) {
-                            unavailable = "O serviço de mídia está temporariamente indisponível.";
-                        } else if (error.status !== 404) {
-                            throw error;
-                        }
-                    }
-                }
-                if (!results.length) {
-                    const caption = "🎵 Resultado de pesquisa no YouTube:\n" + first.title +
-                        (first.artist ? " — " + first.artist : "") + "\n" + first.link + "\n\n" + unavailable;
-                    if (typeof renderPreview === "function") {
-                        try { if (await renderPreview(ctx, first, caption)) return; } catch {}
-                    }
-                    return reply(ctx, caption);
-                }
-            }
-            if (!results.length) {
-                let suggestions = [];
-                try { suggestions = await client.metadata(query); } catch {}
-                const lines = (onDemandEnabled ? suggestions.slice(0, 1) : suggestions).map(track =>
-                    "• " + track.title + (track.artist ? " — " + track.artist : "")
-                );
-                return reply(ctx,
-                    (acquisitionUnavailable ? "O serviço de mídia está temporariamente indisponível." :
-                    "Nenhum arquivo autorizado disponível na biblioteca. A pesquisa de metadados não fornece áudio.") +
-                    (lines.length ? "\n\nResultados de catálogo:\n" + lines.join("\n") : "")
-                );
-            }
-
-            }
-            const track = results[0];
             sweep();
             while (menus.size >= maxMenus) {
                 menus.delete(menus.keys().next().value);
@@ -242,7 +109,7 @@ function createFlow({
             });
 
             try {
-                await render(ctx, track, types, token, results.length);
+                await render(ctx, track, types, token, resultados.length);
             } catch (error) {
                 menus.delete(token);
                 throw error;
@@ -273,24 +140,19 @@ function createFlow({
             return reply(ctx, "⏳ Já existe um processamento ativo. Tente novamente em instantes.");
         }
 
-        // Consome o token antes de qualquer await para impedir downloads duplicados.
         menus.delete(token);
         active++;
         try {
-            if (menu.track.externalLink && (!externalAudioEnabled || (!directYtdlpEnabled && onDemandEnabled) || !(await authorizeExternal(menu.track.externalLink)))) {
-                return await reply(ctx, "❌ Mídia indisponível ou sem autorização atual.");
-            }
             await reply(ctx, "⏳ Preparando a mídia...");
-            const arquivo = menu.track.externalLink
-                ? await downloadExternal(menu.track.externalLink)
-                : await clientFactory().convert(menu.track.id, TYPES[type]);
+
+            const arquivo = await baixarAudio(menu.track.externalLink || menu.track.link);
             const titulo = String(arquivo.title || menu.track.title || "runner-media");
             const nomeSeguro = titulo
                 .replace(/[\\/:*?"<>|\r\n\x00-\x1f]/g, "_")
                 .slice(0, 100) || "runner-media";
-            const format = arquivo.format || TYPES[type];
+            const format = arquivo.format || TYPES[type] || "mp3";
             const fileName = arquivo.fileName || nomeSeguro + "." + format;
-            const payload = { mimetype: arquivo.mimetype, fileName };
+            const payload = { mimetype: arquivo.mimetype || "audio/mpeg", fileName };
 
             if (type === "document") {
                 payload.document = arquivo.buffer;
@@ -298,20 +160,21 @@ function createFlow({
             } else if (type === "audio") {
                 payload.audio = arquivo.buffer;
                 payload.ptt = false;
+                payload.mimetype = "audio/mpeg";
             } else {
                 payload.video = arquivo.buffer;
                 payload.caption = "🎬 " + titulo;
             }
 
-            // A capa vem do mesmo resultado do yt-dlp que forneceu o MP3 baixado.
-            if (arquivo.thumbnailUrl) {
+            const thumb = arquivo.thumbnailUrl || menu.track.thumbnailUrl;
+            if (thumb) {
                 const artista = arquivo.artist || menu.track.artist || "Artista não informado";
                 try {
                     await send(
                         ctx.sock,
                         ctx.chat,
                         {
-                            image: { url: arquivo.thumbnailUrl },
+                            image: { url: thumb },
                             caption: "🎵 " + titulo + " — " + artista + "\n🎼 YouTube"
                         },
                         ctx.message
@@ -333,12 +196,5 @@ function createFlow({
     return { search, choose };
 }
 
-// O comando play usa a pesquisa do YouTube e o downloader local youtubeAudio.
-// A biblioteca do Runner Media Engine continua disponível para fluxos que
-// criarem explicitamente uma instância própria de createFlow().
-const flow = createFlow({
-    directYtdlpEnabled: true,
-    externalAudioEnabled: true,
-    authorizeExternal: () => true
-});
+const flow = createFlow();
 module.exports = { createFlow, flow };
