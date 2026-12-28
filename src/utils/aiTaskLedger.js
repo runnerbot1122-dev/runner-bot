@@ -1,6 +1,7 @@
 "use strict";
 // Ephemeral execution receipts: tool identifiers, observed outcomes and reviewed scalar values.
-// Never store model prompts, arguments, command output, or message contents.
+// Never store model prompts, command output or message contents. A separate,
+// short-lived checkpoint may retain only reviewed local arithmetic/empty arguments.
 const {scopeFor}=require("./aiMemory");
 const {validateResult,resultLabel}=require("./aiToolResult");
 const TTL=30*60*1000, MAX_SCOPES=250, MAX_EVENTS=16;
@@ -44,6 +45,38 @@ function createTaskLedger({now=Date.now}={}){
   task.expires=now()+TTL;record.expires=task.expires;
   if(task.discard&&task.state!=="running")record.tasks=record.tasks.filter(x=>x!==task);
  }
+ function checkpoint(ctx,task,steps){
+  const record=scope(ctx),policy=require("./aiTaskRecovery");
+  if(!record?.tasks.includes(task)||task.discard||task.state!=="interrupted"||!policy.recoverablePlan(steps)||steps.length!==task.steps.length||steps.some((s,i)=>s.name!==task.steps[i].name))return false;
+  const index=task.steps.findIndex(s=>s.status!=="completed");
+  if(index<0||task.steps[index]?.status!=="blocked"||task.steps.slice(index+1).some(s=>s.status!=="pending"))return false;
+  task.recovery={steps:structuredClone(steps),expires:now()+policy.TTL};
+  return true;
+ }
+ function recoveryTask(ctx){
+  const task=scope(ctx)?.tasks.filter(x=>!x.discard).at(-1);
+  if(!task||task.state!=="interrupted"||!task.recovery)return null;
+  if(task.recovery.expires<=now()){delete task.recovery;return null;}
+  const index=task.steps.findIndex(s=>s.status!=="completed");
+  if(index<0||task.steps[index]?.status!=="blocked")return null;
+  return {task,index};
+ }
+ function recovery(ctx){
+  const r=recoveryTask(ctx);
+  if(!r)return null;
+  return {sourceId:r.task.id,index:r.index,steps:structuredClone(r.task.recovery.steps),receipts:publicTask(r.task).steps.slice(0,r.index)};
+ }
+ function resume(ctx,sourceId){
+  const r=recoveryTask(ctx);
+  if(!r||r.task.id!==sourceId)throw Error("recovery_unavailable");
+  const prior=r.task,steps=prior.recovery.steps;
+  const started=begin(ctx,steps);
+  if(started.duplicate)return started;
+  // Copy only observed completed receipts. The interrupted source is immutable.
+  started.task.steps.splice(0,r.index,...publicTask(prior).steps.slice(0,r.index));
+  delete prior.recovery;
+  return started;
+ }
  function lookup(ctx){return publicTask(scope(ctx)?.tasks.find(x=>x.id===ctx.message?.key?.id));}
  function latest(ctx){return publicTask(scope(ctx)?.tasks.filter(x=>!x.discard).at(-1));}
  function clear(ctx){
@@ -53,7 +86,7 @@ function createTaskLedger({now=Date.now}={}){
   for(const task of record.tasks)task.discard=true;
   if(!record.tasks.length)scopes.delete(key);
  }
- return {begin,step,lookup,latest,clear};
+ return {begin,step,lookup,latest,clear,checkpoint,recovery,resume};
 }
 function isTaskStatus(text){
  const s=String(text||"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().trim().replace(/[?.!]+$/,"");

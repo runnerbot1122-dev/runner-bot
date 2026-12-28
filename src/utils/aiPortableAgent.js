@@ -82,6 +82,11 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledg
    const preview=require("./aiPlanPreview");
    const intent=directOwner(ctx)?preview.previewIntent(ctx.text):null;
    let savedPlan=null;
+   let resumePlan=null;
+   if(directOwner(ctx)&&require("./aiTaskRecovery").recognizesResume(ctx.text)){
+    resumePlan=ledger.recovery(ctx);
+    if(!resumePlan)return {text:"Não há uma tarefa interrompida que possa ser retomada com segurança neste chat.",provider:"local",diagnostic:true};
+   }
    if(intent){
     const reply=text=>({text,provider:"local",diagnostic:true});
     if(intent.kind==="prepare")return await preview.preparePreview(ctx,intent.goal,{registry,declarations,plan,provider,store:previews});
@@ -97,7 +102,7 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledg
     catch{return {text:"Não foi possível realizar essa conta com o último resultado. Confira a expressão.",provider:"local",diagnostic:true};}
     if(!explicitRequest)return {text:"A última tarefa deste chat não tem um resultado numérico final confirmado. Faça uma nova conta ou lance um dado primeiro.",provider:"local",diagnostic:true};
    }
-   const explicitPlan=savedPlan?.steps||voicePlan||(explicitRequest?[explicitRequest]:null);
+   const explicitPlan=resumePlan?.steps||savedPlan?.steps||voicePlan||(explicitRequest?[explicitRequest]:null);
    let proposed;
    try{proposed=explicitPlan?{steps:explicitPlan}:await plan({messages,declarations,provider});}catch{return fallback();}
    if(!proposed)return fallback();
@@ -108,13 +113,30 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledg
    function preflight(candidate){
     const seen=new Set();
     for(const [index,s] of candidate.entries()){
-     if(!exact(s,["name","arguments"])||!plain(s.arguments)||!declarations.some(d=>d.name===s.name))return "unknown_tool";
+     if(!exact(s,["name","arguments"])||!plain(s.arguments))return "unknown_tool";
+     if(!resumePlan||index>=resumePlan.index){if(!declarations.some(d=>d.name===s.name))return "unknown_tool";}
      const key=JSON.stringify([s.name,Object.keys(s.arguments).sort().map(k=>[k,s.arguments[k]])]);
      if(seen.has(key))return "duplicate";
      seen.add(key);
-     let spec;
-     try{spec=dependencySpec(s,candidate,index);if(spec&&(savedPlan?!savedPlan.dependencies:explicitPlan||!requestedDependency(ctx.text)))return "invalid_dependency";}catch{return "invalid_dependency";}
-     try{registry.validateRequest(ctx,spec?{name:"calculate",arguments:{expression:"1"}}:s);}catch(error){
+     if(resumePlan&&index<resumePlan.index)continue;
+     let spec,resolved=s;
+     try{
+      spec=dependencySpec(s,candidate,index);
+      if(spec){
+       if(resumePlan){
+        if(spec.refs.every(i=>i<resumePlan.index))resolved=resolveDependency(spec,resumePlan.receipts,candidate);
+        else{
+         // Even mixed dependencies cannot refer to a missing prior result.
+         if(spec.refs.some(i=>i<resumePlan.index&&!resumePlan.receipts[i]?.result))return "invalid_dependency";
+         resolved={name:"calculate",arguments:{expression:"1"}};
+        }
+       }else{
+        if(savedPlan?!savedPlan.dependencies:explicitPlan||!requestedDependency(ctx.text))return "invalid_dependency";
+        resolved={name:"calculate",arguments:{expression:"1"}};
+       }
+      }
+     }catch{return "invalid_dependency";}
+     try{registry.validateRequest(ctx,resolved);}catch(error){
       if(error?.code==="invalid_arguments"){
        const schema=declarations.find(d=>d.name===s.name)?.parameters?.properties||{};
        // Do not repair identity injection or arbitrary parameters.
@@ -138,12 +160,13 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledg
    if(invalid)return {text:explicitPlan?"Não consegui validar todos os comandos solicitados. Nenhuma operação foi executada.":"Não consegui montar um plano válido com os comandos disponíveis. Nenhuma operação foi executada.",provider:"local"};
    let task;
    try{
-    const started=ledger.begin(ctx,steps);
+    const started=resumePlan?ledger.resume(ctx,resumePlan.sourceId):ledger.begin(ctx,steps);
     if(started.duplicate)return {text:taskSummary(started.task),provider:"local",diagnostic:true};
     task=started.task;
    }catch{return {text:"Não consegui iniciar outra tarefa neste momento.",provider:"local"};}
-   const receipts=[];
+   const receipts=resumePlan?resumePlan.receipts.slice():[];
    for(const [index,step] of steps.entries()){
+    if(resumePlan&&index<resumePlan.index)continue;
     let result,resolved=step;
     try{
      const spec=dependencySpec(step,steps,index);
@@ -153,6 +176,7 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledg
      try{if(!authorized())throw Error("forbidden");registry.validateRequest(ctx,resolved);}
      catch{result={status:"blocked"};}
     }
+    const blockedBeforeDispatch=result?.status==="blocked";
     if(!result){
      try{result=await registry.execute(ctx,resolved);}
      catch{result={status:"unconfirmed"};}
@@ -162,12 +186,13 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledg
     ledger.step(ctx,task,index,status,observed);
     receipts.push({name:step.name,status,...(observed?{result:observed}:{})});
     if(status!=="completed"){
+     const canResume=blockedBeforeDispatch&&status==="blocked"&&ledger.checkpoint(ctx,task,steps);
      if(steps.length===1&&status==="handled_error")return {text:"O comando informou uma falha.",provider:"local",toolDelivered:true};
      const done=receipts.filter(r=>r.status==="completed").length;
-     return {text:"Concluí "+done+"/"+steps.length+" operações. "+(status==="blocked"?"A próxima etapa não foi executada: faltou um resultado válido ou a validação falhou.":status==="handled_error"?"A próxima etapa informou uma falha.":"Não consegui confirmar a próxima etapa; não vou repeti-la automaticamente.")+(receipts.some(r=>r.result)?"\n"+taskSummary({state:"interrupted",steps:steps.map((s,i)=>receipts[i]||{name:s.name,status:"pending"})}):""),provider:"local",...(receipts.some(r=>r.result)?{diagnostic:true}:{})};
+     return {text:"Concluí "+done+"/"+steps.length+" operações. "+(status==="blocked"?"A próxima etapa não foi executada: faltou um resultado válido ou a validação falhou.":status==="handled_error"?"A próxima etapa informou uma falha.":"Não consegui confirmar a próxima etapa; não vou repeti-la automaticamente.")+(receipts.some(r=>r.result)?"\n"+taskSummary({state:"interrupted",steps:steps.map((s,i)=>receipts[i]||{name:s.name,status:"pending"})}):"")+(canResume?"\nVocê pode dizer \"retome a tarefa\" em até 5 minutos, após resolver o impedimento. As etapas concluídas não serão repetidas.":""),provider:"local",...(receipts.some(r=>r.result)?{diagnostic:true}:{})};
     }
    }
-   if(steps.length===1)return {text:"Comando executado: "+steps[0].name,provider:"local",toolDelivered:true};
+   if(steps.length===1&&!resumePlan)return {text:"Comando executado: "+steps[0].name,provider:"local",toolDelivered:true};
    const hasValues=receipts.some(r=>r.result);
    return {text:"Concluí "+steps.length+"/"+steps.length+" operações solicitadas. "+(hasValues?"\n"+taskSummary({state:"completed",steps:receipts}):"Os resultados estão nas mensagens acima."),provider:"local",...(hasValues?{diagnostic:true}:{})};
   }finally{busy.delete(scope);}
