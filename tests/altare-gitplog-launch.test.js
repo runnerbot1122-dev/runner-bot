@@ -245,3 +245,33 @@ test("auth inventory distinguishes absent credentials and counts without reveali
   assert.throws(()=>validateAuthInventory(root,{log}),/AUTH_CREDS_MISSING/);
  }finally{fs.rmSync(root,{recursive:true,force:true});}
 });
+
+test("auth copy preserves auxiliary files, punctuation, Unicode and zero-byte entries without altering source",()=>{
+ const {inventory,copyAuth,safeAuthBasename}=require("../scripts/altare-gitplog-launch.cjs");
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),"gitplog-auth-mixed-"));
+ try{
+  const source=path.join(root,"source"),dest=path.join(root,"dest");fs.mkdirSync(source);
+  const files={"creds.json":'{"registered":true}',"session-fixture:2.json":"{}","session-fixture.json.bak":"backup",".fixture.tmp":"","chave com espaço.json":"{}","chave-á.backup":"extra","empty-fixture.json":""};
+  for(const [name,value] of Object.entries(files))fs.writeFileSync(path.join(source,name),value);
+  const before=inventory(source);
+  assert.equal(copyAuth(source,dest),Object.keys(files).length);
+  assert.deepEqual(inventory(source),before);assert.deepEqual(inventory(dest),before);
+  for(const [name,value] of Object.entries(files)){
+   assert.equal(fs.readFileSync(path.join(dest,name),"utf8"),value);
+   assert.equal(fs.statSync(path.join(dest,name)).mode&0o777,0o600);
+  }
+  for(const name of ["","..",".","../creds.json","a/b","a\\b","bad\nname","a\u0000b","a".repeat(256)])assert.equal(safeAuthBasename(name),false);
+  fs.symlinkSync(path.join(source,"creds.json"),path.join(source,"linked.bak"));
+  assert.throws(()=>inventory(source),/AUTH_FILE_INVALID/);
+ }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
+test("invalid auth inventory fails before fetching or installing any dependencies",()=>{
+ const {prepareInstall}=require("../scripts/altare-gitplog-launch.cjs");
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),"gitplog-early-auth-"));
+ try{
+  const auth=path.join(root,"runner-candidate-5702786/src/sessions/local-session-nova");fs.mkdirSync(auth,{recursive:true});
+  fs.writeFileSync(path.join(auth,"creds.json"),'{"registered":true}');
+  fs.mkdirSync(path.join(auth,"unexpected-directory"));
+  assert.throws(()=>prepareInstall({root,ensureStopped(){},execute(){assert.fail("must not run installer");}}),/AUTH_FILE_INVALID/);
+ }finally{fs.rmSync(root,{recursive:true,force:true});}
+});

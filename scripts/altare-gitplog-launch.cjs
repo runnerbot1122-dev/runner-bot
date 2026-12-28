@@ -24,6 +24,9 @@ function validateAuthInventory(dir,{log=console.log}={}){
  if(s.count>AUTH_MAX_FILES)throw Error("AUTH_FILE_COUNT_LIMIT");
  return s;
 }
+function safeAuthBasename(name){
+ return typeof name==="string"&&name.length>0&&Buffer.byteLength(name,"utf8")<=255&&name!=="."&&name!==".."&&!/[/\\\x00-\x1f\x7f\uFFFD]/.test(name)&&path.basename(name)===name;
+}
 function inventory(dir){
  const st=fs.lstatSync(dir);
  if(!st.isDirectory()||st.isSymbolicLink())throw Error("AUTH_DIRECTORY_INVALID");
@@ -32,12 +35,15 @@ function inventory(dir){
  if(entries.length>AUTH_MAX_FILES)throw Error("AUTH_FILE_COUNT_LIMIT");
  let total=0;
  return entries.map(name=>{
-  if(!/^[a-zA-Z0-9_@.+-]+\.json$/.test(name))throw Error("AUTH_FILENAME_INVALID");
+  // Preserve regular auxiliary files and SDK key filenames verbatim, never execute them.
+  if(!safeAuthBasename(name))throw Error("AUTH_FILENAME_INVALID");
   const file=path.join(dir,name),s=fs.lstatSync(file);
-  if(!s.isFile()||s.isSymbolicLink()||s.size<1||s.size>8*1024*1024)throw Error("AUTH_FILE_INVALID");
+  if(!s.isFile()||s.isSymbolicLink()||(name==="creds.json"&&s.size<1)||s.size>8*1024*1024)throw Error("AUTH_FILE_INVALID");
   total+=s.size;if(total>AUTH_MAX_BYTES)throw Error("AUTH_SIZE_LIMIT");
   const fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);
   try{
+   const opened=fs.fstatSync(fd);
+   if(!opened.isFile()||opened.size!==s.size||opened.ino!==s.ino||opened.dev!==s.dev)throw Error("AUTH_SOURCE_CHANGED");
    const b=fs.readFileSync(fd);
    if(b.length!==s.size)throw Error("AUTH_SOURCE_CHANGED");
    return {name,size:s.size,hash:createHash("sha256").update(b).digest("hex")};
@@ -412,6 +418,9 @@ function prepareInstall({root=__dirname,execute=run,ensureStopped=assertStopped,
  }
  const source=authDirectory(oldDir);
  validateAuthInventory(source);
+ console.log("[GITPLOG] AUTH_SOURCE_CHECK START");
+ const sourceInventory=inventory(source);
+ console.log("[GITPLOG] AUTH_SOURCE_CHECK OK files="+sourceInventory.length+" bytes="+sourceInventory.reduce((n,x)=>n+x.size,0));
  const stage=fs.mkdtempSync(path.join(root,".runner-gitplog-install-"));
  let installed=false;
  try{
@@ -425,11 +434,16 @@ function prepareInstall({root=__dirname,execute=run,ensureStopped=assertStopped,
   smokeNativeDependencies(stage,execute);
   execute(stage,process.execPath,["scripts/gitplog-auth-roundtrip.cjs"]);
   ensureStopped(oldDir);
+  if(JSON.stringify(inventory(source))!==JSON.stringify(sourceInventory))throw Error("AUTH_SOURCE_CHANGED");
+  console.log("[GITPLOG] AUTH_COPY_CHECK START");
   verifyAuth(stage,source);
+  console.log("[GITPLOG] AUTH_COPY_CHECK OK");
   const parent=path.join(stage,"src/sessions");fs.mkdirSync(parent,{recursive:true,mode:0o700});assertDirectory(parent);
   const dest=path.join(stage,relativeAuth);
-  copyAuth(source,dest);
+  const copied=copyAuth(source,dest);
+  console.log("[GITPLOG] AUTH_COPY_OK files="+copied);
   verifyAuth(stage,dest);
+  console.log("[GITPLOG] AUTH_DESTINATION_CHECK OK");
   const config=path.join(oldDir,"src/config/config.js"),s=fs.lstatSync(config);
   if(!s.isFile()||s.isSymbolicLink()||s.size>65536)throw Error("LOCAL_CONFIG_INVALID");
   fs.copyFileSync(config,path.join(stage,"src/config/config.js"));
@@ -568,4 +582,4 @@ if(require.main===module){
  catch{console.error("[GITPLOG] MIGRATION_LOCKED");process.exit(1);}
  main(release).catch(e=>{release();const message=String(e.code||e.message||"UNKNOWN");console.error("[GITPLOG] LAUNCH_FAILED "+(/^[A-Z0-9_]{1,80}$/.test(message)?message:"VERIFICATION_FAILED"));process.exitCode=1;});
 }
-module.exports={TARGET,applyGitplogProfile,acquireLock,inventory,copyAuth,applyLocalVoicePolicy,summarizeAiRuntime,prepareInstall,recordActivation,assertMigrationContinuity,checkAuthCopy,run,commandStage,failureReason,nativeFailurePackage,installDependencies,recoverCanvas,assertReviewedLifecycles,smokeNativeDependencies,npmErrorCode,npmTransportEnv,npmDiagnosticLines,createNpmInstallPolicy,authInventorySummary,validateAuthInventory};
+module.exports={TARGET,applyGitplogProfile,acquireLock,inventory,copyAuth,applyLocalVoicePolicy,summarizeAiRuntime,prepareInstall,recordActivation,assertMigrationContinuity,checkAuthCopy,run,commandStage,failureReason,nativeFailurePackage,installDependencies,recoverCanvas,assertReviewedLifecycles,smokeNativeDependencies,npmErrorCode,npmTransportEnv,npmDiagnosticLines,createNpmInstallPolicy,authInventorySummary,validateAuthInventory,safeAuthBasename};
