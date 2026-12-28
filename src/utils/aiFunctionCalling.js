@@ -68,8 +68,14 @@ async function geminiPlan(messages,declarations){
 function createAgent({registry,plan=geminiPlan,botName=getBotName,naturalDiagnostics,portablePlan,portableLedger,portableRepairPlan}){
     const portable=portablePlan&&require("./aiPortableAgent").createPortableAgent({registry,plan:portablePlan,repairPlan:portableRepairPlan,ledger:portableLedger});
     const orchestrate=createOrchestrator({registry,directCall,botName});
-    return async ({ctx,messages,provider,fallback})=>{
+    return async ({ctx,messages,provider,fallback,voiceTranscript})=>{
         if(ctx.isOwner!==true)return fallback();
+        if(typeof voiceTranscript==="string"){
+            if(!portable)return fallback();
+            const name=botName();
+            if(!require("./aiSpokenCommand").resolveSpoken(ctx,voiceTranscript,name))return fallback();
+            return portable({ctx,messages:[],provider,declarations:registry.list(ctx),fallback,voiceTranscript,spokenBotName:name});
+        }
         if(typeof naturalDiagnostics==="function"&&!(portable&&require("./aiResultFollowup").resultFollowup(ctx.text))){
             const diagnostic=await naturalDiagnostics(ctx);
             if(diagnostic)return diagnostic;
@@ -113,4 +119,8 @@ function runAgent(options){
     }
     return agent(options);
 }
-module.exports={directCall,buildGeminiTools,parseGemini,createAgent,runAgent};
+async function runSpokenAgent(ctx,transcript,provider){
+    if(!require("./aiSpokenCommand").resolveSpoken(ctx,transcript,getBotName()))return null;
+    return runAgent({ctx,voiceTranscript:transcript,provider,messages:[],fallback:async()=>({text:"Não consegui executar o pedido falado.",provider:"local",diagnostic:true})});
+}
+module.exports={directCall,buildGeminiTools,parseGemini,createAgent,runAgent,runSpokenAgent};

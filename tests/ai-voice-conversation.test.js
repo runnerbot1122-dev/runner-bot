@@ -265,3 +265,16 @@ test("cloud recovery interpretation sends a structured artifact and does not dup
  const run=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),localEnabled:()=>false,localReplyEnabled:()=>true,localFallbackEnabled:()=>true,ttsEnabled:()=>false,download:async()=>Readable.from([fixture()]),ask:async()=>{throw Object.assign(Error("fixture"),{code:"upstream_error"});},transcribe:async()=>"gere uma tabela CSV",answerLocal:async()=>({kind:"artifact",format:"csv",text,table:data}),contextStore:{begin:()=>({history:[]}),complete:(...args)=>commits.push(args)},log:()=>{}});
  assert.equal(await run(c),true);assert.equal(sends,1);assert.equal(commits.length,0);
 });
+
+test("interpreted voice uses native action result without another model call or transcript history",async()=>{
+ const c=context(),sent=[];let operations=0;
+ c.sock.sendMessage=async(...a)=>sent.push(a);
+ const run=createVoiceConversation({getSettings:()=>enabled,mode:()=>({provider:"openrouter"}),limiter:()=>true,presence:(_c,fn)=>fn(),localEnabled:()=>true,localReplyEnabled:()=>true,download:async()=>Readable.from([fixture()]),transcribe:async()=>"jogue um dado",runSpoken:async(ctx,text,provider)=>{operations++;assert.equal(ctx,c);assert.equal(text,"jogue um dado");assert.equal(provider,"openrouter");return {toolDelivered:true};},answerLocal:()=>assert.fail("native action already handled"),contextStore:{begin:()=>({history:[]}),complete:()=>assert.fail("no transcript history")}});
+ assert.equal(await run(c),true);assert.equal(operations,1);assert.equal(sent.length,0);
+});
+test("uncertain spoken operation is never repeated by the voice responder",async()=>{
+ const c=context(),sent=[];let operations=0;
+ c.sock.sendMessage=async(...a)=>sent.push(a);
+ const run=createVoiceConversation({getSettings:()=>enabled,mode:()=>null,limiter:()=>true,presence:(_c,fn)=>fn(),localEnabled:()=>true,localReplyEnabled:()=>true,download:async()=>Readable.from([fixture()]),transcribe:async()=>"jogue um dado",runSpoken:async()=>{operations++;throw Error("uncertain");},answerLocal:()=>assert.fail("no fallback after dispatch"),contextStore:{begin:()=>({history:[]}),complete:()=>assert.fail("no history")},log:()=>{}});
+ assert.equal(await run(c),true);assert.equal(operations,1);assert.equal(sent.length,0);
+});
