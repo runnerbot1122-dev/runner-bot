@@ -73,7 +73,8 @@ function createAgent({registry,plan=geminiPlan,botName=getBotName,naturalDiagnos
         if(typeof voiceTranscript==="string"){
             if(!portable)return fallback();
             const name=botName();
-            if(!require("./aiSpokenCommand").resolveSpoken(ctx,voiceTranscript,name))return fallback();
+            const spoken=require("./aiSpokenCommand");
+            if(!spoken.resolveSpoken(ctx,voiceTranscript,name)&&!spoken.spokenTaskStatus(ctx,voiceTranscript,name))return fallback();
             return portable({ctx,messages:[],provider,declarations:registry.list(ctx),fallback,voiceTranscript,spokenBotName:name});
         }
         if(portable&&require("./aiPortableAgent").directOwner(ctx)){
@@ -132,7 +133,8 @@ function runAgent(options){
     return agent(options);
 }
 async function runSpokenAgent(ctx,transcript,provider){
-    if(!require("./aiSpokenCommand").resolveSpoken(ctx,transcript,getBotName()))return null;
+    const spoken=require("./aiSpokenCommand"),name=getBotName();
+    if(!spoken.resolveSpoken(ctx,transcript,name)&&!spoken.spokenTaskStatus(ctx,transcript,name))return null;
     return runAgent({ctx,voiceTranscript:transcript,provider,messages:[],fallback:async()=>({text:"Não consegui executar o pedido falado.",provider:"local",diagnostic:true})});
 }
 module.exports={directCall,buildGeminiTools,parseGemini,createAgent,runAgent,runSpokenAgent};
