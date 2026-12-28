@@ -26,7 +26,7 @@ async function withContent(options,consume){
  await fs.writeFile(stickerPath,webp,{mode:0o600,flag:"wx"});
  await fs.writeFile(audioPath,clip.ogg,{mode:0o600,flag:"wx"});
  const waveform=Buffer.isBuffer(clip.waveform)&&clip.waveform.length===64?Buffer.from(clip.waveform):Buffer.alloc(64);
- return await consume({sticker:{url:stickerPath},stickerAudio:{url:audioPath},mimetype:"audio/ogg; codecs=opus",seconds:clip.seconds,ptt:true,waveform},
+ return await consume({sticker:{url:stickerPath},stickerAudio:{url:audioPath,mimetype:"audio/ogg; codecs=opus",seconds:clip.seconds,ptt:true,waveform},
  ...(Array.isArray(mentions)&&mentions.length?{mentions}:{}),...(contextInfo?{contextInfo}:{})});
  }finally{await fs.rm(dir,{recursive:true,force:true}).catch(()=>{});}
 }
