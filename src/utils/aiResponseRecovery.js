@@ -22,7 +22,12 @@ function recoveryText(error,{kind="conversation",question=""}={}){
   const next=/\b(?:html|site|pagina web)\b/.test(s)?"Posso começar pelo HTML e CSS de uma página única, com as seções principais, e acrescentar os recursos extras depois.": "Posso dividir o código em uma primeira versão funcional e os complementos.";
   return reason+". Não tenho um código completo para te entregar ainda. "+next;
  }
- return reason+". Não vou inventar um resultado nem repetir uma ação sem saber se ela já aconteceu. Se for uma tarefa, consulte o status dela; se for uma pergunta, posso retomar pelo ponto principal.";
+ // A narrow hint only changes the wording; never dispatch or authorize an action.
+ const task=/\b(?:execute|executar|rode|rodar|reinicie|reiniciar|atualize|atualizar|comando|deploy)\b/.test(s);
+ if(task)return reason+". Não tenho confirmação de que o pedido foi concluído. Consulte o status da tarefa antes de repetir qualquer operação.";
+ const followup=/^(?:e agora|continue|continua|prossiga|retome|retoma|e depois)\b/.test(s.trim());
+ if(followup)return reason+". Não consegui avançar nesse ponto. Se precisar retomar, me diz qual parte você quer continuar.";
+ return reason+". Fiquei sem uma resposta válida para essa pergunta. Você pode reformular o ponto principal, sem precisar repetir toda a conversa.";
 }
 
 const MEDIA=Object.freeze({
