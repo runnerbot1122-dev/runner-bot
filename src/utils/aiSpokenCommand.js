@@ -65,4 +65,10 @@ function resolveSpoken(ctx,transcript,botName=""){
  if(steps.some(x=>!x)||new Set(steps.map(x=>JSON.stringify(x))).size!==steps.length)return null;
  return steps;
 }
-module.exports={verifiedVoice,spokenMath,resolveSpoken};
+// Read-only task status uses the same verified voice boundary as commands.
+function spokenTaskStatus(ctx,transcript,botName=""){
+ if(!verifiedVoice(ctx))return false;
+ const text=normalize(transcript,botName);
+ return Boolean(text&&require("./aiTaskLedger").isTaskStatus(text));
+}
+module.exports={verifiedVoice,spokenMath,resolveSpoken,spokenTaskStatus};
