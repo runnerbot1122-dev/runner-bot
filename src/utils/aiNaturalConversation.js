@@ -5,7 +5,7 @@ const { getBotName }=require("./botNameStore");
 const {withTyping}=require("./aiTypingPresence");
 const {personalize}=require("./aiReplyPersonalization");
 const {sendText}=require("./aiTextReplyDelivery");
-const {context:multimodal,isFollowup,answerFollowup,mediaHistory,missingMediaReference}=require("./aiMultimodalContext");
+const {context:multimodal,isFollowup,answerFollowup,mediaHistory,missingMediaReference,explicitContext}=require("./aiMultimodalContext");
 const {createNaturalDeveloper}=require("./aiNaturalDeveloper");
 const naturalDeveloper=createNaturalDeveloper({enabled:()=>process.env.BOT_DEV_CONSOLE==="true"&&process.env.BOT_DEV_CODE_AGENT==="true"&&process.env.BOT_DEV_NATURAL_CODE==="true",groupEnabled:()=>process.env.BOT_DEV_GROUP_RUNTIME==="true",botName:getBotName,dispatch:ctx=>require("./aiConsoleRouter").processConsoleMessage(ctx)});
 const cache=new Map();
@@ -176,7 +176,7 @@ async function answerWithPresence(ctx,provider){
         if(isFollowup(contextualTask,ctx.text)){
             const result=await answerFollowup(contextualTask,ctx.text,{ask:messages=>require("./aiProviders").askWithFallback(provider,messages,["openrouter","nvidia"])});
             const delivered=await sendText(ctx,personalize(ctx,result.text));
-            multimodal.complete(task,"text",ctx.text,result.text,delivered,undefined,{contextual:result.provider!=="local"});
+            multimodal.complete(task,"text",ctx.text,result.text,delivered,undefined,{contextual:result.provider!=="local",anchored:explicitContext(contextualTask,ctx.text)});
             return;
         }
         if(await naturalDeveloper(ctx))return;
