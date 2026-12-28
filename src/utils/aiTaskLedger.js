@@ -74,9 +74,11 @@ function createTaskLedger({now=Date.now}={}){
   if(started.duplicate)return started;
   // Copy only observed completed receipts. The interrupted source is immutable.
   started.task.steps.splice(0,r.index,...publicTask(prior).steps.slice(0,r.index));
+  started.task.inheritedPrefix=r.index;
   delete prior.recovery;
   return started;
  }
+ function observations(ctx,allowed){return require("./aiOperationalMemory").collectStats(scope(ctx)?.tasks||[],allowed);}
  function lookup(ctx){return publicTask(scope(ctx)?.tasks.find(x=>x.id===ctx.message?.key?.id));}
  function latest(ctx){return publicTask(scope(ctx)?.tasks.filter(x=>!x.discard).at(-1));}
  function clear(ctx){
@@ -86,7 +88,7 @@ function createTaskLedger({now=Date.now}={}){
   for(const task of record.tasks)task.discard=true;
   if(!record.tasks.length)scopes.delete(key);
  }
- return {begin,step,lookup,latest,clear,checkpoint,recovery,resume};
+ return {begin,step,lookup,latest,clear,checkpoint,recovery,resume,observations};
 }
 function isTaskStatus(text){
  const s=String(text||"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().trim().replace(/[?.!]+$/,"");
