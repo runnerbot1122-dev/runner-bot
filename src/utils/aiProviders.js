@@ -174,10 +174,14 @@ async function ask(provider, messages, options) {
 async function askWithFallback(primary, messages, fallback = [], options) {
     const chain = [primary, ...fallback].filter((name, index, list) => name && list.indexOf(name) === index);
     const errors = [];
-    for (const provider of chain) {
+    const {health}=require("./aiProviderHealth");
+    for (const provider of health.order(chain)) {
         try {
-            return await ask(provider, messages, options);
+            const response=await ask(provider, messages, options);
+            health.success(provider);
+            return response;
         } catch (error) {
+            health.failure(provider,error);
             errors.push(error);
             const safe=require("./aiResponseRecovery").safeCode(error);
             console.warn("[IA:provider] "+JSON.stringify({provider,code:safe,profile:options?.profile||"text"}));
