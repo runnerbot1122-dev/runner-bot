@@ -4,14 +4,10 @@
 const {scopeFor}=require("./aiMemory");
 const {allowedOwnerChat}=require("./aiOwnerChatAccess");
 const {normalizeJid}=require("./aiChatbot");
+const {ordinary,contextNode}=require("./aiOrdinaryContext");
 const validId=id=>typeof id==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(id);
 function quotedBotId(ctx){
-    const m=ctx.message?.message;
-    if(!m||m.ephemeralMessage||m.viewOnceMessage||m.viewOnceMessageV2||m.viewOnceMessageV2Extension)return null;
-    const inner=m.documentWithCaptionMessage?.message;
-    if(inner&&!ordinary(inner))return null;
-    const info=m.extendedTextMessage?.contextInfo||m.audioMessage?.contextInfo||m.imageMessage?.contextInfo||m.videoMessage?.contextInfo||m.documentMessage?.contextInfo||inner?.documentMessage?.contextInfo;
-    if(info?.expiration||info?.ephemeralSettingTimestamp||m.audioMessage?.viewOnce===true||m.imageMessage?.viewOnce===true||m.videoMessage?.viewOnce===true||m.documentMessage?.viewOnce===true||inner?.documentMessage?.viewOnce===true)return null;
+    const info=contextNode(ctx.message?.message);
     const botIds=[ctx.sock?.user?.id,ctx.sock?.user?.lid,ctx.sock?.user?.jid].map(normalizeJid).filter(Boolean);
     if(!validId(info?.stanzaId)||!botIds.includes(normalizeJid(info.participant))||info.remoteJid&&info.remoteJid!==ctx.chat)return null;
     // The payload in the quote is not trusted or used as factual context.
@@ -19,9 +15,6 @@ function quotedBotId(ctx){
 }
 // Link only successfully analyzed ordinary media to its own source ID.
 // Never store the payload, media key, URL or a message-store reference.
-function ordinary(content){
-    return content&&typeof content==="object"&&!content.ephemeralMessage&&!content.viewOnceMessage&&!content.viewOnceMessageV2&&!content.viewOnceMessageV2Extension;
-}
 function ownQuote(ctx){
     const m=ctx.message?.message;
     if(!ordinary(m))return null;
