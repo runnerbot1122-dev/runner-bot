@@ -67,3 +67,18 @@ test("launcher checks actual Gitplog registered synthetic credentials in a dispo
   assert.deepEqual(inventory(root),before);
  }finally{fs.rmSync(root,{recursive:true,force:true});}
 });
+
+test("launcher diagnostics expose only reviewed stage and error class, never raw credentials or command args",()=>{
+ const {run,commandStage}=require("../scripts/altare-gitplog-launch.cjs");
+ const logs=[],log=x=>logs.push(x);
+ const secret="fixture-private-token";
+ assert.equal(commandStage("git",["-c","core.hooksPath=/dev/null","fetch","--depth=1",secret]),"GIT_FETCH");
+ assert.throws(()=>run("/fixture","git",["fetch",secret],{log,invoke:()=>({status:128,stderr:"fatal: Could not resolve host "+secret})}),/PREFLIGHT_GIT_FETCH_DNS/);
+ assert.deepEqual(logs,["[GITPLOG] STEP GIT_FETCH START","[GITPLOG] STEP GIT_FETCH FAILED reason=DNS exit=128"]);
+ assert.ok(!logs.join("\n").includes(secret));
+ assert.throws(()=>run("/fixture","npm",["ci"],{log,invoke:()=>({status:1,stderr:"gyp ERR! "+secret})}),/PREFLIGHT_NPM_CI_NATIVE_DEPENDENCY/);
+ assert.throws(()=>run("/fixture","npm",["ci"],{log,invoke:()=>({status:null,error:{code:"ETIMEDOUT"}})}),/PREFLIGHT_NPM_CI_TIMEOUT/);
+ assert.throws(()=>run("/fixture",process.execPath,["/tmp/check.cjs","/tmp/private"],{log,invoke:()=>({status:1,stderr:"AUTH_COMPATIBILITY_FAILED"})}),/PREFLIGHT_LOCAL_AUTH_COPY_AUTH_COMPATIBILITY/);
+ assert.ok(!logs.join("\n").includes(secret));
+ assert.equal(run("/fixture","git",["rev-parse","HEAD"],{capture:true,log,invoke:()=>({status:0,stdout:"abc\n"})}),"abc");
+});

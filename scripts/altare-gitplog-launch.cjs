@@ -45,12 +45,68 @@ function copyAuth(source,dest){
   return before.length;
  }catch(e){fs.rmSync(dest,{recursive:true,force:true});throw e;}
 }
-function run(dir,cmd,args,{timeout=180000,capture=false}={}){
+// Never print raw subprocess output: git/npm and auth errors can contain secrets.
+function commandStage(cmd,args){
+ if(cmd==="git"){
+  const op=args.find(x=>["init","fetch","checkout","rev-parse","status"].includes(x));
+  return "GIT_"+(op||"unknown").replace(/-/g,"_").toUpperCase();
+ }
+ if(cmd==="npm"&&args[0]==="ci")return "NPM_CI";
+ if(args[0]==="scripts/prepare-gitplog-migration.cjs")return "LOCK_CHECK";
+ if(args[0]==="scripts/gitplog-auth-roundtrip.cjs")return "SYNTHETIC_AUTH";
+ if(args[0]==="--check")return "CONFIG_SYNTAX";
+ if(typeof args[0]==="string"&&path.basename(args[0])==="check.cjs")return "LOCAL_AUTH_COPY";
+ return "SUBPROCESS";
+}
+function failureReason(result){
+ const code=result.error?.code;
+ if(code==="ETIMEDOUT")return "TIMEOUT";
+ if(code==="ENOBUFS")return "OUTPUT_LIMIT";
+ if(code==="ENOENT")return "EXECUTABLE_MISSING";
+ if(code==="EACCES"||code==="EPERM")return "EXEC_PERMISSION";
+ if(result.signal==="SIGKILL")return "SIGKILL";
+ if(result.signal==="SIGTERM")return "SIGTERM";
+ const output=String(result.stderr||"")+"\n"+String(result.stdout||"");
+ const patterns=[
+  [/ENOSPC|no space left on device/i,"DISK_FULL"],
+  [/EDQUOT|disk quota exceeded/i,"DISK_QUOTA"],
+  [/EAI_AGAIN|ENOTFOUND|could not resolve host|temporary failure in name resolution/i,"DNS"],
+  [/ECONNRESET|ECONNREFUSED|ETIMEDOUT|ERR_SOCKET_TIMEOUT|failed to connect|connection timed out|network is unreachable/i,"NETWORK"],
+  [/SSL certificate problem|CERT_HAS_EXPIRED|SELF_SIGNED_CERT|UNABLE_TO_VERIFY_LEAF_SIGNATURE|unable to get local issuer certificate/i,"TLS"],
+  [/authentication failed|could not read Username|permission denied \(publickey\)|repository not found/i,"GIT_ACCESS"],
+  [/dubious ownership/i,"GIT_OWNERSHIP"],
+  [/not our ref|couldn't find remote ref/i,"GIT_REF"],
+  [/ERESOLVE/i,"NPM_DEPENDENCY_RESOLUTION"],
+  [/EINTEGRITY/i,"NPM_INTEGRITY"],
+  [/EBADPLATFORM|unsupported platform|unsupported architecture/i,"NPM_PLATFORM"],
+  [/EBADENGINE/i,"NPM_ENGINE"],
+  [/EUSAGE|npm ci.*(?:in sync|lockfile)/i,"NPM_LOCK_MISMATCH"],
+  [/E404|404 Not Found/i,"NPM_PACKAGE_NOT_FOUND"],
+  [/E403|403 Forbidden/i,"ACCESS_DENIED"],
+  [/node-gyp|gyp ERR!|prebuild-install|ERR_DLOPEN_FAILED|GLIBC_|cannot open shared object file/i,"NATIVE_DEPENDENCY"],
+  [/FATAL ERROR:.*heap out of memory|JavaScript heap out of memory/i,"NODE_MEMORY"],
+  [/MODULE_NOT_FOUND|Cannot find module|ERR_MODULE_NOT_FOUND/i,"MODULE_MISSING"],
+  [/AUTH_COMPATIBILITY_FAILED/i,"AUTH_COMPATIBILITY"],
+  [/GITPLOG_SYNTHETIC_AUTH_FAILED/i,"SYNTHETIC_AUTH_FAILED"],
+  [/GITPLOG_LOCK_ROOT_INVALID|GITPLOG_LOCK_IDENTITY_INVALID|SECOND_WHATSAPP_SDK_PRESENT/i,"LOCK_IDENTITY"],
+  [/EACCES|EPERM|permission denied|read-only file system/i,"FILE_PERMISSION"]
+ ];
+ for(const [pattern,reason] of patterns)if(pattern.test(output))return reason;
+ return "NONZERO_EXIT";
+}
+function run(dir,cmd,args,{timeout=180000,capture=false,invoke=spawnSync,log=console.log}={}){
  const env=Object.fromEntries(["PATH","HOME","USER","LANG","LC_ALL","TMPDIR"].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
  Object.assign(env,{CI:"true",GIT_TERMINAL_PROMPT:"0",GIT_CONFIG_NOSYSTEM:"1",GIT_CONFIG_GLOBAL:"/dev/null"});
- const result=spawnSync(cmd,args,{cwd:dir,env,timeout,encoding:"utf8",stdio:capture?["ignore","pipe","ignore"]:["ignore","ignore","ignore"]});
- if(result.status!==0||result.error)throw Error("PREFLIGHT_COMMAND_FAILED");
- return capture?result.stdout.trim():undefined;
+ const stage=commandStage(cmd,args);
+ log("[GITPLOG] STEP "+stage+" START");
+ const result=invoke(cmd,args,{cwd:dir,env,timeout,encoding:"utf8",maxBuffer:8*1024*1024,stdio:["ignore","pipe","pipe"]});
+ if(result.status!==0||result.error){
+  const reason=failureReason(result);
+  log("[GITPLOG] STEP "+stage+" FAILED reason="+reason+" exit="+(Number.isInteger(result.status)?result.status:"none"));
+  throw Error("PREFLIGHT_"+stage+"_"+reason);
+ }
+ log("[GITPLOG] STEP "+stage+" OK");
+ return capture?String(result.stdout||"").trim():undefined;
 }
 const vaultKeys=['SUPABASE_URL','SUPABASE_SECRET_KEY','SESSION_VAULT_KEY','RUNNER_VAULT_SESSION_ID'];
 const optionalKeys=['PAIRING_PHONE_NUMBER','GEMINI_API_KEY','GEMINI_MODEL','GROQ_API_KEY','GROQ_MODEL','OPENROUTER_API_KEY','OPENROUTER_MODEL','ANTHROPIC_API_KEY','CLAUDE_MODEL','NVIDIA_API_KEY','NVIDIA_MODEL','RUNNER_MEDIA_URL','RUNNER_MEDIA_API_KEY','KNIGHTBOT_API_KEY','API_URL','RUNNER_ALTARE_LIVE','RUNNER_ALTARE_PAIRING','RUNNER_MEDIA_AUTHORIZED_VIDEO_IDS'];
@@ -236,7 +292,7 @@ async function main(release){
  console.log('[LAUNCH] IA configurada: '+['GEMINI_API_KEY','GROQ_API_KEY','OPENROUTER_API_KEY','ANTHROPIC_API_KEY','NVIDIA_API_KEY'].filter(k=>Boolean(live[k])).length+' provedor(es)');
  console.log('[LAUNCH] Media Engine configurado: '+Boolean(live.RUNNER_MEDIA_API_KEY));
  console.log('[LAUNCH] Multimidia independente: true');
- console.log('[LAUNCH] Play local yt-dlp: true');
+ console.log('[LAUNCH] Provedor Play atual preservado.');
  console.log('[LAUNCH] Numero de pareamento configurado: '+Boolean(live.PAIRING_PHONE_NUMBER));
  if(live.RUNNER_ALTARE_LIVE!=='true'){
    console.log('[LAUNCH] ALTARE_CONFIG_OK; WhatsApp DESATIVADO');
@@ -290,4 +346,4 @@ if(require.main===module){
  catch{console.error("[GITPLOG] MIGRATION_LOCKED");process.exit(1);}
  main(release).catch(e=>{release();const message=String(e.code||e.message||"UNKNOWN");console.error("[GITPLOG] LAUNCH_FAILED "+(/^[A-Z0-9_]{1,80}$/.test(message)?message:"VERIFICATION_FAILED"));process.exitCode=1;});
 }
-module.exports={TARGET,applyGitplogProfile,acquireLock,inventory,copyAuth,applyLocalVoicePolicy,summarizeAiRuntime,prepareInstall,recordActivation,assertMigrationContinuity,checkAuthCopy};
+module.exports={TARGET,applyGitplogProfile,acquireLock,inventory,copyAuth,applyLocalVoicePolicy,summarizeAiRuntime,prepareInstall,recordActivation,assertMigrationContinuity,checkAuthCopy,run,commandStage,failureReason};

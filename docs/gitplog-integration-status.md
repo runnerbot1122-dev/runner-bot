@@ -57,3 +57,6 @@ Run 52237565968 reported 943 passes, 25 failures, 23 skips. The failures were ol
 
 ## Release candidate
 Run 52238155004 passed 974 tests, zero failures, 23 skipped on a6350f2, including six current media-flow tests with synthetic data. The current main media provider is retained; runnerApi.js is unchanged. The launcher now pins that approved snapshot and uses a distinct installation directory. Frozen validation is also configured for main and PRs targeting main. Release launcher revision and merge result still require validation; no real VPS deployment or WhatsApp delivery occurred.
+
+## Altare launch diagnostics
+The initial live launcher attempt reported only PREFLIGHT_COMMAND_FAILED. The exact failing subprocess was unknown because output was discarded. The diagnostic revision preserves the same runtime target a6350f2 and adds stage-specific progress and a bounded, allowlisted failure classifier without emitting subprocess arguments, raw output, credentials or private paths. No session repair, provider change, or deployment was performed by this patch.
