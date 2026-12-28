@@ -1,0 +1,53 @@
+name: Verify frozen Gitplog application
+on:
+  push:
+    branches: [migration/gitplog-single-sdk-frozen]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify lock and export disposable checkout
+        run: |
+          set -euo pipefail
+          node scripts/prepare-gitplog-migration.cjs check-lock .
+          work="$RUNNER_TEMP/frozen-gitplog"
+          mkdir -p "$work/app"
+          git archive HEAD | tar -x -C "$work/app"
+          rm -rf "$work/app/src/sessions" "$work/app/sessions" "$work/app/src/database/storage"
+          find "$work/app" -type f \( -name '.env' -o -name '.env.*' -o -name 'creds.json' -o -name '.altare-live.env' -o -name '.altare-preflight.env' \) -delete
+          mkdir -p "$work/app/src/database/storage" "$work/app/src/sessions"
+          for name in groups.json scheduledTasks.json users.json; do printf '{}\n' > "$work/app/src/database/storage/$name"; done
+          git -C "$work/app" init -q -b development
+          git -C "$work/app" config user.name Fixture
+          git -C "$work/app" config user.email fixture@example.invalid
+          git -C "$work/app" -c core.hooksPath=/dev/null add -- package.json package-lock.json src scripts tests packages figurinha-com-som index.js pairing-server.js
+          git -C "$work/app" -c core.hooksPath=/dev/null commit -qm 'Frozen application fixture'
+          printf 'FROM node:24-bookworm\nRUN apt-get update && apt-get install -y --no-install-recommends ffmpeg python3 && rm -rf /var/lib/apt/lists/*\n' > "$work/Dockerfile"
+          docker build -f "$work/Dockerfile" -t frozen-gitplog:local "$work"
+          echo "FROZEN_WORK=$work" >> "$GITHUB_ENV"
+      - name: Install the committed lock
+        run: |
+          set -euo pipefail
+          common=(--rm --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 5g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache -v "$FROZEN_WORK/app:/audit" -w /audit frozen-gitplog:local)
+          docker run "${common[@]}" npm ci --no-audit --no-fund
+          cmp package-lock.json "$FROZEN_WORK/app/package-lock.json"
+          node scripts/prepare-gitplog-migration.cjs check-lock "$FROZEN_WORK/app"
+      - name: Validate frozen code without network
+        run: |
+          set -euo pipefail
+          common=(--rm --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 5g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=true -v "$FROZEN_WORK/app:/audit" -w /audit frozen-gitplog:local)
+          docker run "${common[@]}" node scripts/gitplog-single-sdk-probe.cjs
+          docker run "${common[@]}" node scripts/gitplog-auth-roundtrip.cjs
+          set +e
+          timeout 420s docker run "${common[@]}" sh -c 'node --test --test-reporter=tap tests/*.test.js' > "$FROZEN_WORK/suite.tap" 2>&1
+          status=$?
+          set -e
+          grep -E '^# (tests|pass|fail|skipped) |^not ok ' "$FROZEN_WORK/suite.tap" || true
+          exit "$status"

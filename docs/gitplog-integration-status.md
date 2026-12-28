@@ -33,3 +33,6 @@ Revision 8626004 passed 942 candidate tests, with 13 failures isolated to histor
 
 ## Isolated poll message generation
 Revision 3dc01bd reached 948 passed, 8 failed, 23 skipped. All native public poll cases passed. The remaining message_changed failures occur after generation. The shared verifier now compares canonical bytes, permits only additive messageContextInfo decoration on Gitplog 1.1.1 when the remaining entire payload is identical, and returns the original canonical message for those isolated experiments. Existing fields, including secret, options and advanced settings, cannot change. Added regression for exact bytes and tampering. This hypothesis awaits real SDK validation; no live approval.
+
+## Frozen branch direct validation
+The approved source snapshot was published at db816c6. The native menu adapter now binds to a verified Gitplog socket and its connected lifecycle (f6ab131). The new direct validation workflow installs the committed lock, runs the real SDK probe and full suite without rewriting sources, and checks synthetic authentication key and credential persistence, deletion and reopening. No real credentials, network connection or production startup are approved. Direct CI remains to be verified.
