@@ -78,3 +78,19 @@ test("image card uses actual Gitplog media preparation and codec, not a map thum
  assert.equal(uploads.length,1);assert.equal(calls.length,1);
  binding.close();await assert.rejects(sendImageMenuCard({chat:"123@g.us",sock:socket},{sdk,bindings}),/unavailable/);
 });
+
+test("reference-style quick card uses real uploaded image, header title/subtitle and exactly two fixed callbacks",async()=>{
+ const {sendQuickMenuCard,createMenuBindings}=require("../src/utils/gitplogMenuCard");
+ const sdk=require("gitplog"),calls=[],uploads=[];
+ const socket={user:{id:"123@s.whatsapp.net"},sendLocationButtonCard:async()=>assert.fail("must not send location"),waUploadToServer:async(stream,options)=>{uploads.push(options);for await(const chunk of stream){}return {mediaUrl:"https://example.invalid/image",directPath:"/fixture/image"};},relayMessage:async(...args)=>calls.push(args)};
+ const bindings=createMenuBindings(),binding=bindings.bind({socket,factory:sdk.default||sdk.makeWASocket});assert.ok(binding);binding.open();
+ const ctx={chat:"123@g.us",sock:socket};
+ const result=await sendQuickMenuCard(ctx,{sdk,bindings,botName:()=>"Bot Alpha",artwork:jpeg,thumbnail:jpeg});
+ const card=result.message.interactiveMessage;
+ assert.equal(card.header.title,"Bot Alpha • Online");assert.equal(card.header.subtitle,"Selecione uma categoria");
+ assert.ok(card.header.imageMessage);assert.ok(!card.header.locationMessage);
+ assert.deepEqual(card.nativeFlowMessage.buttons.map(b=>JSON.parse(b.buttonParamsJson)),[{id:"menudono",display_text:"Dev"},{id:"menuprincipal",display_text:"Lista"}]);
+ assert.equal(uploads.length,1);assert.equal(calls.length,1);assert.ok(calls[0][2].additionalNodes.length);
+ socket.relayMessage=async()=>{throw Error("uncertain");};
+ await assert.rejects(sendQuickMenuCard(ctx,{sdk,bindings,artwork:jpeg,thumbnail:jpeg}),{code:"ai_reply_submission_uncertain"});
+});

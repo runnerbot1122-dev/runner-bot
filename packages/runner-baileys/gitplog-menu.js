@@ -44,4 +44,19 @@ function buildImageContent(input,imageMessage,codec){
  if(!decoded?.imageMessage||decoded.locationMessage||decoded.headerType!==content.buttonsMessage.headerType||decoded.contentText!==content.buttonsMessage.contentText||decoded.imageMessage.directPath!==imageMessage.directPath||!Buffer.from(decoded.imageMessage.fileSha256||[]).equals(Buffer.from(imageMessage.fileSha256))||decoded.buttons?.length!==card.buttons.length||decoded.buttons.some((b,i)=>b.buttonId!==card.buttons[i].id||b.buttonText?.displayText!==card.buttons[i].text))throw Error("menu_card_image_codec_mismatch");
  return content;
 }
-module.exports={BUTTONS,validate,buildContent,buildImageContent,createGitplogMenuAdapter};
+
+function buildQuickCard(input,imageMessage,codec){
+ const card=validate(input),M=codec?.Message,I=M?.InteractiveMessage;
+ if(!I?.Header||!I?.NativeFlowMessage||!I?.Body||!imageMessage?.mediaKey||!imageMessage?.fileSha256||!imageMessage?.fileEncSha256||!imageMessage?.directPath||!imageMessage?.url)throw Error("menu_card_image_media_invalid");
+ const buttons=card.buttons.slice(0,2).map(b=>({name:"quick_reply",buttonParamsJson:JSON.stringify({id:b.id,display_text:b.text})}));
+ const content={interactiveMessage:I.create({header:I.Header.create({title:card.title,subtitle:card.subtitle,hasMediaAttachment:true,imageMessage}),body:I.Body.create({text:card.text}),nativeFlowMessage:I.NativeFlowMessage.create({buttons,messageParamsJson:"",messageVersion:1})})};
+ verifyQuickCard(content,codec);
+ return content;
+}
+function verifyQuickCard(content,codec){
+ const M=codec.Message,source=content.interactiveMessage,out=M.decode(M.encode(M.fromObject(content)).finish()).interactiveMessage;
+ const a=source?.header,b=out?.header,buttons=source?.nativeFlowMessage?.buttons,decoded=out?.nativeFlowMessage?.buttons;
+ if(!a?.imageMessage||!b?.imageMessage||b.hasMediaAttachment!==true||a.title!==b.title||a.subtitle!==b.subtitle||a.imageMessage.directPath!==b.imageMessage.directPath||!Buffer.from(a.imageMessage.fileSha256||[]).equals(Buffer.from(b.imageMessage.fileSha256||[]))||source.body?.text!==out.body?.text||buttons?.length!==2||decoded?.length!==2||decoded.some((v,i)=>v.name!=="quick_reply"||v.buttonParamsJson!==buttons[i].buttonParamsJson||JSON.parse(v.buttonParamsJson).id!==BUTTONS[i].id))throw Error("menu_card_quick_codec_mismatch");
+ return out;
+}
+module.exports={BUTTONS,validate,buildContent,buildImageContent,buildQuickCard,verifyQuickCard,createGitplogMenuAdapter};
