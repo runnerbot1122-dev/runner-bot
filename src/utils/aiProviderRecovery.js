@@ -4,6 +4,12 @@
 // Optional rate-limit retry honors a short explicit Retry-After from the server.
 const {setTimeout:delay}=require("node:timers/promises");
 const TRANSIENT=new Set([500,502,503,504]);
+// Only short, unambiguous delta-seconds are accepted. Never derive retries
+// from error bodies, arbitrary dates, or permissive numeric coercion.
+function parseRetryAfter(raw){
+    if(typeof raw!=="string"||!/^(?:[1-9]|10)$/.test(raw.trim()))return null;
+    return Number(raw.trim());
+}
 async function requestWithRecovery(request,config,provider,{budgetMs=45000,now=Date.now,sleep=delay,onRetry=()=>{},allowRateLimitRetry=false}={}){
     const deadline=now()+budgetMs;
     const waits=[750,1500];
@@ -29,4 +35,4 @@ async function requestWithRecovery(request,config,provider,{budgetMs=45000,now=D
         }
     }
 }
-module.exports={requestWithRecovery};
+module.exports={requestWithRecovery,parseRetryAfter};
