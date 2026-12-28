@@ -62,3 +62,19 @@ test("native menu binding verifies factory and connected lifecycle",async()=>{
  await assert.rejects(sendMenuCard(ctx,{bindings,thumbnail:jpeg}),/unavailable/);
  assert.equal(calls.length,1);
 });
+
+test("image card uses actual Gitplog media preparation and codec, not a map thumbnail",async()=>{
+ const {sendImageMenuCard,localMenuArtwork}=require("../src/utils/gitplogMenuCard");
+ const sdk=require("gitplog"),calls=[],uploads=[];
+ const art=await localMenuArtwork();
+ const socket={user:{id:"123@s.whatsapp.net"},sendLocationButtonCard:async()=>assert.fail("location helper not expected"),waUploadToServer:async(stream,options)=>{uploads.push(options);for await(const chunk of stream){}return {mediaUrl:"https://example.invalid/image",directPath:"/fixture/image"};},relayMessage:async(...args)=>calls.push(args)};
+ const {createMenuBindings}=require("../src/utils/gitplogMenuCard");
+ const bindings=createMenuBindings(),binding=bindings.bind({socket,factory:sdk.default||sdk.makeWASocket});assert.ok(binding);binding.open();
+ const result=await sendImageMenuCard({chat:"123@g.us",sock:socket},{sdk,bindings,botName:()=>"Bot Alpha",artwork:async()=>art});
+ const wire=result.message.buttonsMessage;
+ assert.ok(wire.imageMessage);assert.ok(!wire.locationMessage);assert.equal(wire.headerType,proto.Message.ButtonsMessage.HeaderType.IMAGE);
+ assert.match(wire.contentText,/Bot Alpha • Online/);assert.match(wire.contentText,/Selecione uma categoria/);
+ assert.deepEqual(wire.buttons.map(b=>b.buttonId),BUTTONS.map(b=>b.id));
+ assert.equal(uploads.length,1);assert.equal(calls.length,1);
+ binding.close();await assert.rejects(sendImageMenuCard({chat:"123@g.us",sock:socket},{sdk,bindings}),/unavailable/);
+});

@@ -35,4 +35,13 @@ function createGitplogMenuAdapter(socket,{verified=false}={}){
   return helper.call(socket,jid,{...card,latitude:0,longitude:0});
  }});
 }
-module.exports={BUTTONS,validate,buildContent,createGitplogMenuAdapter};
+
+function buildImageContent(input,imageMessage,codec){
+ const card=validate(input),M=codec?.Message,B=M?.ButtonsMessage;
+ if(!M?.encode||!M?.decode||!M?.fromObject||!B||!imageMessage?.mediaKey||!imageMessage?.fileSha256||!imageMessage?.fileEncSha256||!imageMessage?.directPath||!imageMessage?.url)throw Error("menu_card_image_media_invalid");
+ const content={buttonsMessage:{headerType:B.HeaderType?.IMAGE??4,imageMessage,contentText:[card.title,card.subtitle,"",card.text].join("\n"),buttons:card.buttons.map(b=>({buttonId:b.id,buttonText:{displayText:b.text},type:B.Button?.Type?.RESPONSE??1}))}};
+ const decoded=M.decode(M.encode(M.fromObject(content)).finish()).buttonsMessage;
+ if(!decoded?.imageMessage||decoded.locationMessage||decoded.headerType!==content.buttonsMessage.headerType||decoded.contentText!==content.buttonsMessage.contentText||decoded.imageMessage.directPath!==imageMessage.directPath||!Buffer.from(decoded.imageMessage.fileSha256||[]).equals(Buffer.from(imageMessage.fileSha256))||decoded.buttons?.length!==card.buttons.length||decoded.buttons.some((b,i)=>b.buttonId!==card.buttons[i].id||b.buttonText?.displayText!==card.buttons[i].text))throw Error("menu_card_image_codec_mismatch");
+ return content;
+}
+module.exports={BUTTONS,validate,buildContent,buildImageContent,createGitplogMenuAdapter};
