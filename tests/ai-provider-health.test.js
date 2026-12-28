@@ -56,3 +56,46 @@ test("text fallback learns from actual transient failure and restores preferred 
  assert.equal((await ask()).provider,"gemini");
  assert.deepEqual(calls,["gemini","openrouter","openrouter","gemini"]);
 });
+
+function latencyFixture({elapsed=[],succeedAt=-1}={}){
+ let t=0;const calls=[];
+ const health=createProviderHealth({now:()=>t});
+ const source=fs.readFileSync(path.join(__dirname,"../src/utils/aiProviders.js"),"utf8");
+ const modules={
+  axios:async cfg=>{
+   const index=calls.length;calls.push(cfg);
+   if(index===succeedAt)return {data:{choices:[{message:{content:"ok"},finish_reason:"stop"}]}};
+   t+=elapsed[index]??cfg.timeout;
+   throw Object.assign(Error("fixture"),{code:"ECONNABORTED"});
+  },
+  "./aiProviderErrorReason":{providerReason:()=>null},
+  "./aiResponseRecovery":require("../src/utils/aiResponseRecovery"),
+  "./aiProviderHealth":{health}
+ };
+ const module={exports:{}};
+ vm.runInNewContext(source,{module,AbortSignal,performance:{now:()=>t},process:{env:{GEMINI_API_KEY:"fixture",OPENROUTER_API_KEY:"fixture",NVIDIA_API_KEY:"fixture"}},console:{warn:()=>{}},require:name=>{if(!Object.hasOwn(modules,name))throw Error(name);return modules[name];}});
+ return {calls,ask:profile=>module.exports.askWithFallback("gemini",[{role:"user",content:"fixture"}],["openrouter","nvidia"],{profile})};
+}
+test("text fallback shares 45 second deadline and reserves time for final provider",async()=>{
+ const f=latencyFixture();
+ await assert.rejects(f.ask("text"),error=>error.code==="timeout"&&error.attempts.length===3);
+ assert.deepEqual(f.calls.map(c=>c.timeout),[20000,20000,5000]);
+ assert.ok(f.calls.every(c=>c.signal instanceof AbortSignal));
+});
+test("structured and code generation retain larger budgets",async()=>{
+ for(const [profile,expected] of [["structured",[35000,30000,10000]],["code",[45000,45000,15000]]]){
+  const f=latencyFixture();
+  await assert.rejects(f.ask(profile),{code:"timeout"});
+  assert.deepEqual(f.calls.map(c=>c.timeout),expected);
+ }
+});
+test("early failure preserves remaining budget and successful fallback stops the chain",async()=>{
+ const f=latencyFixture({elapsed:[2000],succeedAt:1});
+ assert.equal((await f.ask("text")).text,"ok");
+ assert.deepEqual(f.calls.map(c=>c.timeout),[20000,20000]);
+});
+test("exhausted shared deadline prevents another request",async()=>{
+ const f=latencyFixture({elapsed:[45000]});
+ await assert.rejects(f.ask("text"),{code:"timeout"});
+ assert.equal(f.calls.length,1);
+});
