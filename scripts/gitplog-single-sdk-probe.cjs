@@ -24,10 +24,12 @@ async function main(){
   const audio=spawnSync("ffmpeg",["-hide_banner","-loglevel","error","-f","lavfi","-i","sine=frequency=440:duration=1","-ac","1","-ar","48000","-c:a","libopus","-f","ogg","pipe:1"],{maxBuffer:1024*1024,timeout:15000});
   assert.equal(audio.status,0);
   const webp=await require("sharp")({create:{width:64,height:64,channels:3,background:"#123456"}}).webp().toBuffer();
-  const content=adapter.makeContent({webp,clip:{ogg:audio.stdout,seconds:1,waveform:Buffer.alloc(64)}});
+  const input={webp,clip:{ogg:audio.stdout,seconds:1,waveform:Buffer.alloc(64)}};
+  console.log("GITPLOG_SOUND_INPUT_PREPARED");
   let uploads=0;
-  const options={upload:async()=>({mediaUrl:"https://example.invalid/fixture-"+(++uploads),directPath:"/fixture-"+uploads}),mediaUploadTimeoutMs:5000};
-  const raw=await sdk.generateWAMessageContent(content,options);
+  const options={logger:require("pino")({level:"silent"}),upload:async()=>({mediaUrl:"https://example.invalid/fixture-"+(++uploads),directPath:"/fixture-"+uploads}),mediaUploadTimeoutMs:5000};
+  const raw=await adapter.sendNativeSoundSticker({sendMessage:(_jid,content)=>sdk.generateWAMessageContent(content,options)},"123@g.us",input);
+  console.log("GITPLOG_SOUND_NATIVE_PREPARED",uploads);
   const codec=sdk.proto.Message,decoded=codec.decode(codec.encode(codec.fromObject(raw)).finish());
   const sticker=decoded.audioStickerMessage?.message?.stickerMessage;
   assert.ok(sticker?.audioMessage,"native sticker audio envelope missing");
@@ -42,4 +44,5 @@ async function main(){
   console.log("GITPLOG_SOUND_KIT_BINDING_OK");
  }finally{try{socket?.end?.();}finally{await fs.rm(dir,{recursive:true,force:true});}}
 }
-main().then(()=>process.exit(0),e=>{console.error("SINGLE_GITPLOG_PROBE_FAILED",e?.code||e?.message||"REVIEW_REQUIRED");process.exit(1);});
+main().then(()=>process.exit(0),e=>{console.error("SINGLE_GITPLOG_PROBE_FAILED",e?.code||e?.message||"REVIEW_REQUIRED");
+const cause=e?.cause||e;console.error("GITPLOG_PROBE_STACK",String(cause?.stack||"").split("\n").slice(0,7).join("\n"));process.exit(1);});

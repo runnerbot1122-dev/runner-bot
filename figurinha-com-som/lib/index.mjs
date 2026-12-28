@@ -173,6 +173,7 @@ export async function figurinha(sock, msg, { args = '', packname = '', author = 
         await sendSoundSticker(sock, jid, { webp, clip, quoted: msg, contextInfo: obterContextoCanal() });
         return { ok: true, tipo: 'video-com-som' };
       } catch (e) {
+        if (e?.code === 'GITPLOG_STICKER_SUBMISSION_UNCERTAIN') throw new SoundStickerError(e.message);
         if (encoderSettings.debug) console.log('[FIG-SOM] vídeo sem som utilizável:', e.message);
       }
     }
