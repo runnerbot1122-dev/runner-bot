@@ -42,6 +42,8 @@ const require = createRequire(import.meta.url);
 const BAILEYS_NAMES = ['baileys', '@whiskeysockets/baileys', '@itsukichan/baileys', '@adiwajshing/baileys', '@fizzxydev/baileys-pro'];
 let B = null;          // módulo do Baileys
 let baileysName = null;
+const nativeGitplog = () => baileysName === 'gitplog';
+const nativeStickerAdapter = () => require('../../packages/runner-baileys/gitplog-sound-sticker');
 
 const unwrap = (m) => (m?.proto ? m : m?.default?.proto ? m.default : m);
 
@@ -93,6 +95,8 @@ let codecReady = false;
 export function installStickerAudioProtocol() {
   if (codecReady) return true;
   if (!B) return false;
+  // Gitplog must provide the fields itself. Never patch its codec.
+  if (nativeGitplog()) return (codecReady = nativeStickerAdapter().verifyNativeCodec(B));
   try {
     const M = B.proto.Message;
     const T = M.StickerMessage;
@@ -423,6 +427,7 @@ export const sendSoundSticker = async (sock, jid, { webp, clip, quoted, mentions
   }
   if (!webp?.length) throw new SoundStickerError('Figurinha vazia.');
   if (!clip?.ogg?.length) throw new SoundStickerError('Som vazio.');
+  if (nativeGitplog()) return nativeStickerAdapter().sendNativeSoundSticker(sock, jid, { webp, clip, quoted, mentions, contextInfo });
   const { prepareWAMessageMedia, generateWAMessageFromContent } = B;
   const options = { upload: sock.waUploadToServer, mediaUploadTimeoutMs: 30_000 };
   let size = 512;

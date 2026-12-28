@@ -3,7 +3,7 @@
 // sender attribution, rich edit, third-party fork or automatic retransmission.
 const {randomUUID}=require("node:crypto");
 const {validateTable,buildNativeTableCandidate}=require("./aiRichTable");
-const {sdkVersion}=require("./aiPollSdkVersion");
+const {supportsRichCodec}=require("./aiPollSdkVersion");
 function unifiedModel(input,responseId){
     const table=validateTable(input);
     if(typeof responseId!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(responseId))throw Error("invalid_response_id");
@@ -23,7 +23,7 @@ function buildUnifiedTable(input,codec,{responseId=randomUUID()}={}){
     return result;
 }
 function prepareNativeTable(input,{baileys,variant="classic",chat,userJid}={}){
-    if(sdkVersion(baileys)!=="7.2.1")throw Error("native_table_codec_unavailable");
+    if(!supportsRichCodec(baileys))throw Error("native_table_codec_unavailable");
     if(!["classic","unified"].includes(variant)||typeof chat!=="string"||!(/^[0-9]+@(?:s\.whatsapp\.net|lid)$/.test(chat)||/^[0-9]+(?:-[0-9]+)?@g\.us$/.test(chat))||typeof userJid!=="string"||!/^\d+(?::\d+)?@(?:s\.whatsapp\.net|lid)$/.test(userJid))throw Error("invalid_native_table_context");
     const codec=baileys.proto.Message;
     const body=variant==="classic"?buildNativeTableCandidate(input,codec):buildUnifiedTable(input,codec);

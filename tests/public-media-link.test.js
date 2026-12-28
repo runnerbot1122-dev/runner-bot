@@ -37,6 +37,9 @@ test("gerarlink accepts an ordinary quoted image without additional arguments",a
  const fs=require("node:fs"),vm=require("node:vm"),path=require("node:path");
  const helper=require("../src/utils/publicMediaLink");
  const source=fs.readFileSync(path.join(__dirname,"../src/commands/member/gerarlink.js"),"utf8");
+ const sdkImport=/require\(\s*["\x27](@whiskeysockets\/baileys|gitplog)["\x27]\s*\)/.exec(source);
+ assert.ok(sdkImport,"expected one reviewed SDK import in gerarlink");
+ const sdkPackage=sdkImport[1];
  const bytes=Buffer.from([255,216,255,...Array(16).fill(1),255,217]);
  const calls=[],replies=[];
  class Form {append(){} getHeaders(){return {};} getLengthSync(){return bytes.length+100;}}
@@ -44,7 +47,7 @@ test("gerarlink accepts an ordinary quoted image without additional arguments",a
  vm.runInNewContext(source,{module,Buffer,Error,require:id=>{
   if(id==="axios")return {post:async(url)=>{calls.push(url);return {data:"https://files.catbox.moe/test.jpg"};}};
   if(id==="form-data")return Form;
-  if(id==="@whiskeysockets/baileys"||id==="gitplog")return {downloadContentFromMessage:async()=> (async function*(){yield bytes;})()};
+  if(id===sdkPackage)return {downloadContentFromMessage:async()=> (async function*(){yield bytes;})()};
   if(id==="../../utils/replyNYX")return async(ctx,text)=>{replies.push(text);};
   if(id==="../../utils/publicMediaLink")return helper;
   if(id==="../../utils/soundStickerKit")return {};
@@ -60,6 +63,9 @@ test("upload failures report safe stage-specific diagnosis, never raw response c
  const fs=require("node:fs"),vm=require("node:vm"),path=require("node:path");
  const helper=require("../src/utils/publicMediaLink");
  const source=fs.readFileSync(path.join(__dirname,"../src/commands/member/gerarlink.js"),"utf8");
+ const sdkImport=/require\(\s*["\x27](@whiskeysockets\/baileys|gitplog)["\x27]\s*\)/.exec(source);
+ assert.ok(sdkImport,"expected one reviewed SDK import in gerarlink");
+ const sdkPackage=sdkImport[1];
  const bytes=Buffer.from([255,216,255,...Array(16).fill(1),255,217]);
  for(const [failure,expected] of [
   [{response:{status:403,data:"PRIVATE_RESPONSE"}},"CATBOX_HTTP_403"],
@@ -78,7 +84,7 @@ test("upload failures report safe stage-specific diagnosis, never raw response c
     return {data:"PRIVATE_RESPONSE"};
    }};
    if(id==="form-data")return Form;
-   if(id==="@whiskeysockets/baileys")return {downloadContentFromMessage:async()=> (async function*(){yield bytes;})()};
+   if(id===sdkPackage)return {downloadContentFromMessage:async()=> (async function*(){yield bytes;})()};
    if(id==="../../utils/replyNYX")return async(ctx,text)=>{replies.push(text);};
    if(id==="../../utils/publicMediaLink")return helper;
    if(id==="../../utils/soundStickerKit")return {};

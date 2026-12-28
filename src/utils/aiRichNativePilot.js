@@ -18,7 +18,7 @@ function extract(message){
  return message?.botForwardedMessage?.message?.richResponseMessage;
 }
 function prepareCandidate({baileys=require("@whiskeysockets/baileys"),chat="10000000000@s.whatsapp.net",userJid="10000000001@s.whatsapp.net",channel=null,version=sdkVersion}={}){
- if(version(baileys)!=="7.2.1")throw Error("unsupported_sdk");
+ if(!["7.2.1","1.1.1"].includes(version(baileys)))throw Error("unsupported_sdk");
  if(!/^\d+(?:-\d+)?@g\.us$|^\d+@(s\.whatsapp\.net|lid)$/.test(chat)||!/^\d+(?::\d+)?@(s\.whatsapp\.net|lid)$/.test(userJid))throw Error("invalid_context");
  const codec=baileys.proto.Message;
  const data=Buffer.from(JSON.stringify(candidateModel()),"utf8");

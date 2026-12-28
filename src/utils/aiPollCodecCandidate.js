@@ -1,21 +1,35 @@
 "use strict";
 // Candidate codec for offline tests or explicitly isolated manual acceptance. No bot startup integration.
-const {Reader}=require("protobufjs/minimal");
-const {inspectNestedExtensions,inspectOfflineExtensions}=require("./aiPollWireAdapter");
+const {Reader,util}=require("protobufjs/minimal");
+const {inspectNestedExtensions,inspectOfflineExtensions,normalizeOfflineBase}=require("./aiPollWireAdapter");
 const {validateAdvancedPoll}=require("./aiAdvancedPolls");
 const {sdkVersion}=require("./aiPollSdkVersion");
 const active=new WeakSet();
 const verifyLibrary=sdkVersion;
 const names=["endTime","hideParticipantName","allowAddOption"];
-function extract(value){
+function extract(value,native=false){
     const out={};
     for(const key of names){
         if(!Object.hasOwn(value,key))continue;
         const v=value[key];
+        // Native protobuf constructors may expose absent optional fields as null/undefined.
+        // The public argument validator still rejects null input.
+        if(native&&v==null)continue;
         if(key==="endTime"){
             let n;
             if(typeof v==="number")n=v;
+            else if(native&&typeof v==="bigint"){
+                if(v<=0n||v>BigInt(Number.MAX_SAFE_INTEGER))throw Error("invalid_extension");
+                n=Number(v);
+            }
             else if(typeof v==="string"&&/^[1-9]\d{0,15}$/.test(v))n=Number(v);
+            else if(typeof util.Long?.isLong==="function"&&util.Long.isLong(v)){
+                // Native protobuf implementations may represent int64 as Long.
+                const digits=v.toString();
+                if(!/^[1-9]\d{0,15}$/.test(digits))throw Error("invalid_extension");
+                n=Number(digits);
+                if(String(n)!==digits)throw Error("invalid_extension");
+            }
             else throw Error("invalid_extension");
             if(!Number.isSafeInteger(n)||n<=0)throw Error("invalid_extension");
             out[key]=n;
@@ -28,7 +42,7 @@ function extract(value){
 }
 function installCandidateCodec(baileys,{offline=false,isolatedAcceptance=false}={}){
     if(offline===isolatedAcceptance||offline!==true&&isolatedAcceptance!==true)throw Error("offline_only");
-    const native=verifyLibrary(baileys)==="7.2.1";
+    const native=["7.2.1","1.1.1"].includes(verifyLibrary(baileys));
     const codec=baileys?.proto?.Message?.PollCreationMessage;
     if(!codec||active.has(codec))throw Error("codec_unavailable");
     const originals={};
@@ -38,9 +52,9 @@ function installCandidateCodec(baileys,{offline=false,isolatedAcceptance=false}=
     }
     const wrappers={
         encode(message,writer){
-            const ext=extract(message);
+            const ext=extract(message,native);
             const out=originals.encode.call(codec,message,writer);
-            // On v7 the official encoder already writes extensions. Never duplicate tags.
+            // The reviewed native encoders already write extensions. Never duplicate tags.
             if(native)return out;
             if(Object.hasOwn(ext,"endTime"))out.uint32(72).int64(ext.endTime);
             if(Object.hasOwn(ext,"hideParticipantName"))out.uint32(80).bool(ext.hideParticipantName);
@@ -59,18 +73,19 @@ function installCandidateCodec(baileys,{offline=false,isolatedAcceptance=false}=
             if(existing&&reader.pos!==end)throw Error("invalid_wire");
             if(native){
                 for(const k of names){
-                    if(Object.hasOwn(result,k)!==Object.hasOwn(ext,k))throw Error("extension_not_preserved");
+                    if((Object.hasOwn(result,k)&&result[k]!=null)!==Object.hasOwn(ext,k))throw Error("extension_not_preserved");
                     if(Object.hasOwn(ext,k)&&(k==="endTime"?String(result[k])!==String(ext[k]):result[k]!==ext[k]))throw Error("extension_not_preserved");
                 }
             }
+            if(native)for(const k of names)if(Object.hasOwn(result,k)&&result[k]==null)delete result[k];
             return Object.assign(result,ext);
         },
         fromObject(value){
-            const ext=extract(value);
+            const ext=extract(value,native);
             return Object.assign(originals.fromObject.call(codec,value),ext);
         },
         toObject(value,options){
-            const ext=extract(value);
+            const ext=extract(value,native);
             if(Object.hasOwn(ext,"endTime")&&options?.longs===String)ext.endTime=String(ext.endTime);
             return Object.assign(originals.toObject.call(codec,value,options),ext);
         }
@@ -106,7 +121,8 @@ async function prepareOfflineCandidatePoll(args,{baileys,now=Date.now}={}){
     const p=validateAdvancedPoll(args,{now});
     const key=p.selectableCount===1?"pollCreationMessageV3":"pollCreationMessage";
     const tag=key==="pollCreationMessageV3"?64:49;
-    const base=await baileys.generateWAMessageContent({poll:{name:p.name,values:p.values,selectableCount:p.selectableCount}},{});
+    const raw=await baileys.generateWAMessageContent({poll:{name:p.name,values:p.values,selectableCount:p.selectableCount}},{});
+    const base=normalizeOfflineBase(baileys,raw);
     if(!active.has(message.PollCreationMessage))throw Error("candidate_not_installed");
     const keys=Object.keys(base).filter(k=>/^pollCreationMessage(?:V\d+)?$/.test(k)&&base[k]);
     if(keys.length!==1||keys[0]!==key)throw Error("unverified_envelope");

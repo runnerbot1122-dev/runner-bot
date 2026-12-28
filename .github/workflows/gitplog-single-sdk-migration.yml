@@ -1,0 +1,104 @@
+name: Gitplog single SDK migration candidate
+on:
+  pull_request:
+    paths:
+      - 'scripts/prepare-gitplog-migration.cjs'
+      - 'scripts/gitplog-single-sdk-probe.cjs'
+      - '.github/workflows/gitplog-single-sdk-migration.yml'
+      - 'tests/gitplog-single-sdk-migration.test.js'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  single-sdk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Export disposable source and migrate application imports
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/gitplog-single-sdk"
+          mkdir -p "$work/candidate" "$work/report"
+          git archive HEAD | tar -x -C "$work/candidate"
+          rm -rf "$work/candidate/src/sessions" "$work/candidate/sessions" "$work/candidate/src/database/storage"
+          find "$work/candidate" -type f \( -name '.env' -o -name '.env.*' -o -name 'creds.json' -o -name '.altare-live.env' -o -name '.altare-preflight.env' \) -delete
+          mkdir -p "$work/candidate/src/database/storage" "$work/candidate/src/sessions"
+          for name in groups.json scheduledTasks.json users.json; do
+            printf '{}\n' > "$work/candidate/src/database/storage/$name"
+          done
+          touch "$work/candidate/.gitplog-migration-stage"
+          node "$work/candidate/scripts/prepare-gitplog-migration.cjs" stage "$work/candidate"
+          cp "$work/candidate/gitplog-migration-inventory.json" "$work/report/"
+          cat > "$work/Dockerfile" <<'DOCKER'
+          FROM node:24-bookworm
+          RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg python3 && rm -rf /var/lib/apt/lists/*
+          DOCKER
+          docker build -f "$work/Dockerfile" -t gitplog-single-sdk:local "$work"
+          echo "MIGRATION_WORK=$work" >> "$GITHUB_ENV"
+          echo "MIGRATION_IMAGE=$(docker image inspect --format '{{.Id}}' gitplog-single-sdk:local)" >> "$GITHUB_ENV"
+      - name: Generate and verify single-provider dependency lock and install
+        shell: bash
+        run: |
+          set -euo pipefail
+          common=(--rm --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 5g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache)
+          docker run "${common[@]}" -v "$MIGRATION_WORK/candidate:/audit" -w /audit "$MIGRATION_IMAGE" npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          node "$MIGRATION_WORK/candidate/scripts/prepare-gitplog-migration.cjs" check-lock "$MIGRATION_WORK/candidate"
+          cp "$MIGRATION_WORK/candidate/package.json" "$MIGRATION_WORK/candidate/package-lock.json" "$MIGRATION_WORK/report/"
+          docker run "${common[@]}" -v "$MIGRATION_WORK/candidate:/audit" -w /audit "$MIGRATION_IMAGE" npm ci --no-audit --no-fund
+      - name: Verify actual single SDK and run full regression without network
+        shell: bash
+        run: |
+          set -euo pipefail
+          common=(--rm --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 5g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=true -v "$MIGRATION_WORK/candidate:/audit" -w /audit "$MIGRATION_IMAGE")
+          # A disposable local commit supports existing Git inspection tests.
+          # No remote, credentials, hooks, or real session data are present.
+          git -C "$MIGRATION_WORK/candidate" init -q -b development
+          git -C "$MIGRATION_WORK/candidate" config user.name "Migration Fixture"
+          git -C "$MIGRATION_WORK/candidate" config user.email "fixture@example.invalid"
+          git -C "$MIGRATION_WORK/candidate" -c core.hooksPath=/dev/null add -- package.json package-lock.json src scripts tests packages figurinha-com-som index.js pairing-server.js
+          git -C "$MIGRATION_WORK/candidate" -c core.hooksPath=/dev/null commit -qm "Synthetic migration test snapshot"
+          set +e
+          timeout 60s docker run "${common[@]}" node scripts/gitplog-single-sdk-probe.cjs > "$MIGRATION_WORK/probe.log" 2>&1
+          probe=$?
+          timeout 420s docker run "${common[@]}" sh -c 'node --test --test-reporter=tap tests/*.test.js' > "$MIGRATION_WORK/suite.tap" 2>&1
+          suite=$?
+          set -e
+          echo "SINGLE_SDK_PROBE_EXIT $probe"
+          grep -E 'SINGLE_GITPLOG_(RUNTIME_OK|PROBE_FAILED)|GITPLOG_(SOUND|NATIVE_SOUND|PROBE_STACK|IDENTITY|RICH|NATIVE_POLL)|^[[:space:]]+at ' "$MIGRATION_WORK/probe.log" || true
+          python3 - "$MIGRATION_WORK" "$probe" "$suite" <<'PY'
+          import json,pathlib,re,sys
+          work=pathlib.Path(sys.argv[1])
+          s=(work/"suite.tap").read_text(errors="replace")
+          summary={k:int(v) for k,v in re.findall(r"^# (tests|pass|fail|cancelled|skipped|todo) (\d+)\s*$",s,re.M)}
+          failures=sorted(set(re.findall(r"^not ok \d+ - ([^\r\n]+)",s,re.M)))
+          from collections import Counter
+          by_file=Counter()
+          details=[]
+          for block in re.split(r"^not ok \d+ - ",s,flags=re.M)[1:]:
+              loc=re.search(r"location: ['\"]?(?:file://)?/audit/(tests/[^:'\"\n]+)",block)
+              if loc:
+                  by_file[loc.group(1)]+=1
+                  # Only synthetic test name, safe error code and source locations.
+                  code=re.search(r"^\s+code: [\x27\x22]?([A-Za-z0-9_]{1,80})[\x27\x22]?\s*$",block,re.M)
+                  frames=re.findall(r"(?:file://)?/audit/((?:src|tests|scripts)/[A-Za-z0-9_./-]+\.\w+):([0-9]+):([0-9]+)",block)
+                  msg=re.search(r"^\s+error: [\x27\x22]?([a-z][a-z0-9_]{1,80})[\x27\x22]?\s*$",block,re.M)
+                  details.append({"test":block.splitlines()[0][:200],"file":loc.group(1),"code":code.group(1) if code else None,"reason":msg.group(1) if msg else None,"frames":frames[:6]})
+          print("SINGLE_GITPLOG_FAILURE_DETAILS",json.dumps(details))
+          print("SINGLE_GITPLOG_FAILURE_FILES",json.dumps(dict(by_file.most_common())))
+          report={"failure_details":details,"failure_files":dict(by_file),"provider":"gitplog","probe_exit":int(sys.argv[2]),"suite_exit":int(sys.argv[3]),"summary":summary,"failures":failures,"live_tested":False}
+          print("SINGLE_GITPLOG_REGRESSION",json.dumps(report))
+          (work/"report"/"regression.json").write_text(json.dumps(report,indent=2))
+          if report["probe_exit"] or report["suite_exit"] or not summary.get("tests"):raise SystemExit("SINGLE_SDK_COMPATIBILITY_NOT_COMPLETE")
+          PY
+      - name: Retain migration lock and sanitized compatibility report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitplog-single-sdk-candidate
+          path: ${{ runner.temp }}/gitplog-single-sdk/report/
+          retention-days: 1
+          if-no-files-found: warn
