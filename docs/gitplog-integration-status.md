@@ -48,3 +48,6 @@ Run 52236110689 passed 963 tests, 0 failed, 23 skipped. The standalone launcher 
 
 ## Launcher continuity
 Run 52236625335 passed 965 tests, zero failed, 23 skipped. This revision persists an activation record before attempting a live child start, and refuses to reconstruct a missing migrated checkout from stale original credentials. It validates the final copied session as well as the source copy. New tests cover activation continuity, first installation and restart with mocked process/install operations, and the real Gitplog SDK checking a registered synthetic credential copy. No real connection or VPS operation has occurred; CI for these additions remains pending. The old checkout is a recovery artifact, not an automatic rollback after live credential advancement.
+
+## Reconcile current main before integration
+Run 52237088677 passed 968 tests (0 failed, 23 skipped). Main advanced five commits to e56eb39 during migration. The two changed files, runnerApi.js and runnerMediaFlow.js, are incorporated byte-for-byte from main; neither imports the old SDK. This combined snapshot must pass the direct frozen validation before changing the launcher target or merging. The existing launcher is still pinned to 3514ed5, so it is not yet a release for the current main. No VPS deployment occurred.
