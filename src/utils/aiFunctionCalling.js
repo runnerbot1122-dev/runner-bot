@@ -83,6 +83,11 @@ function createAgent({registry,plan=geminiPlan,botName=getBotName,naturalDiagnos
             if(clarification.eligible(ctx))portableClarifications.finish(ctx);
         }
         if(portable&&(require("./aiOperationalMemory").operationalIntent(ctx.text)||require("./aiPlanPreview").previewIntent(ctx.text)||require("./aiTaskRecovery").recognizesResume(ctx.text)))return portable({ctx,messages,provider,declarations:registry.list(ctx),fallback});
+        if(portable&&require("./aiPortableAgent").directOwner(ctx)&&!require("./aiResultFollowup").resultFollowup(ctx.text)){
+            const sequence=require("./aiNativeCommandSequence").resolveSequence(ctx,registry,botName(),{directCall,resolveIntent:require("./aiSemanticRouter").resolveIntent});
+            if(sequence?.invalid)return {text:"Não consegui validar a sequência inteira. Nenhum comando foi executado. Indique comandos disponíveis, distintos, na ordem desejada.",provider:"local",diagnostic:true};
+            if(sequence?.steps)return portable({ctx,messages,provider,declarations:registry.list(ctx),fallback,explicitSequence:sequence.steps});
+        }
         if(typeof naturalDiagnostics==="function"&&!(portable&&require("./aiResultFollowup").resultFollowup(ctx.text))){
             const diagnostic=await naturalDiagnostics(ctx);
             if(diagnostic)return diagnostic;
