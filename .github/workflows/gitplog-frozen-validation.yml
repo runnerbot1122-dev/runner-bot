@@ -1,7 +1,9 @@
 name: Verify frozen Gitplog application
 on:
   push:
-    branches: [migration/gitplog-single-sdk-frozen]
+    branches: [migration/gitplog-single-sdk-frozen, main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read

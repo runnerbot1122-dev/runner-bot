@@ -54,3 +54,6 @@ Run 52237088677 passed 968 tests (0 failed, 23 skipped). Main advanced five comm
 
 ## Reconcile media test contracts
 Run 52237565968 reported 943 passes, 25 failures, 23 skips. The failures were old media-flow assertions after main changed its production provider and API contract. This revision preserves the current main provider/default behavior and exposes injectable search/download functions only for offline tests. The historical flow is kept strictly under tests/fixtures; its existing test cases remain executable but do not assert active production behavior. Six new tests exercise the active contract using synthetic data. No external media API call or real WhatsApp delivery was performed; current provider reliability and end-to-end media behavior remain unverified. CI pending.
+
+## Release candidate
+Run 52238155004 passed 974 tests, zero failures, 23 skipped on a6350f2, including six current media-flow tests with synthetic data. The current main media provider is retained; runnerApi.js is unchanged. The launcher now pins that approved snapshot and uses a distinct installation directory. Frozen validation is also configured for main and PRs targeting main. Release launcher revision and merge result still require validation; no real VPS deployment or WhatsApp delivery occurred.

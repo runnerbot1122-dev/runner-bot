@@ -2,8 +2,8 @@
 // Standalone Altare migration launcher. Old checkout is never overwritten.
 const fs=require("node:fs"),fsp=require("node:fs/promises"),path=require("node:path"),os=require("node:os");
 const {spawn,spawnSync}=require("node:child_process"),{createHash}=require("node:crypto"),{parseEnv}=require("node:util");
-const TARGET="3514ed5c89c458a250ebac0f55af2d69190dabc6";
-const dir=path.join(__dirname,"runner-gitplog-3514ed5");
+const TARGET="a6350f273cbd46d586ce6b4efde6799a1f4ffdcc";
+const dir=path.join(__dirname,"runner-gitplog-a6350f2");
 const oldDir=path.join(__dirname,"runner-candidate-5702786");
 const relativeAuth="src/sessions/local-session-nova";
 const CHECKER="\"use strict\";\nconst assert=require(\"node:assert/strict\"),sdk=require(\"gitplog\");\nasync function check(dir){\n assert.throws(()=>require.resolve(\"@whiskeysockets/baileys\"),{code:\"MODULE_NOT_FOUND\"});\n const {state,saveCreds}=await sdk.useMultiFileAuthState(dir);\n assert.equal(state.creds.registered,true);\n for(const k of [\"noiseKey\",\"signedIdentityKey\",\"signedPreKey\",\"me\"])assert.ok(state.creds[k]);\n await saveCreds();\n const reopened=await sdk.useMultiFileAuthState(dir);\n assert.deepEqual(reopened.state.creds,state.creds);\n}\nif(require.main===module)check(process.argv[2]).catch(()=>{console.error(\"AUTH_COMPATIBILITY_FAILED\");process.exitCode=1;});\nmodule.exports={check};\n";
@@ -126,7 +126,7 @@ function assertMigrationContinuity(root,installed){
  if(migrationRecord(root)&&!installed)throw Error("MIGRATED_SESSION_MISSING");
 }
 function prepareInstall({root=__dirname,execute=run,ensureStopped=assertStopped,verifyAuth=checkAuthCopy}={}){
- const dir=path.join(root,"runner-gitplog-3514ed5"),oldDir=path.join(root,"runner-candidate-5702786");
+ const dir=path.join(root,"runner-gitplog-a6350f2"),oldDir=path.join(root,"runner-candidate-5702786");
  assertMigrationContinuity(root,fs.existsSync(dir));
  if(Number(process.versions.node.split(".")[0])<24)throw Error("NODE_24_REQUIRED");
  ensureStopped(oldDir);ensureStopped(dir);
