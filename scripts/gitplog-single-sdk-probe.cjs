@@ -28,16 +28,28 @@ async function main(){
   console.log("GITPLOG_SOUND_INPUT_PREPARED");
   let uploads=0;
   const options={logger:require("pino")({level:"silent"}),upload:async()=>({mediaUrl:"https://example.invalid/fixture-"+(++uploads),directPath:"/fixture-"+uploads}),mediaUploadTimeoutMs:5000};
-  const raw=await adapter.sendNativeSoundSticker({sendMessage:(_jid,content)=>sdk.generateWAMessageContent(content,options)},"123@g.us",input);
+  const built=await adapter.sendNativeSoundSticker({sendMessage:(jid,content)=>sdk.generateWAMessage(jid,content,{...options,userJid:"555@s.whatsapp.net"})},"123@g.us",input);
+  assert.equal(built.key.remoteJid,"123@g.us");
+  const raw=built.message;
+  function shape(message){
+   const wrapped=message?.audioStickerMessage?.message?.stickerMessage,direct=message?.stickerMessage;
+   return {keys:Object.keys(message||{}),wrapped:!!wrapped,wrappedAudio:!!wrapped?.audioMessage,direct:!!direct,directAudio:!!direct?.audioMessage};
+  }
+  console.log("GITPLOG_SOUND_RAW_SHAPE",JSON.stringify(shape(raw)));
   console.log("GITPLOG_SOUND_NATIVE_PREPARED",uploads);
   const codec=sdk.proto.Message,decoded=codec.decode(codec.encode(codec.fromObject(raw)).finish());
-  const sticker=decoded.audioStickerMessage?.message?.stickerMessage;
-  assert.ok(sticker?.audioMessage,"native sticker audio envelope missing");
+  console.log("GITPLOG_SOUND_DECODED_SHAPE",JSON.stringify(shape(decoded)));
+  const sticker=decoded.audioStickerMessage?.message?.stickerMessage||decoded.stickerMessage;
+  assert.ok(sticker?.audioMessage,"native sticker audio metadata missing");
   assert.ok(sticker.audioMessage.mediaKey?.length,"native sound upload metadata missing");
   assert.equal(uploads,2);
   const bytes=Buffer.from(sdk.encodeWAMessage(decoded)),padding=bytes.at(-1);
   assert.ok(padding>=1&&padding<=16&&bytes.subarray(-padding).every(x=>x===padding));
-  assert.ok(codec.decode(bytes.subarray(0,-padding)).audioStickerMessage?.message?.stickerMessage?.audioMessage);
+  const wire=codec.decode(bytes.subarray(0,-padding));
+  console.log("GITPLOG_SOUND_WIRE_SHAPE",JSON.stringify(shape(wire)));
+  const serialized=wire.audioStickerMessage?.message?.stickerMessage||wire.stickerMessage;
+  assert.ok(serialized?.audioMessage?.mediaKey?.length,"audio metadata absent after native serializer");
+  assert.deepEqual(Buffer.from(serialized.audioMessage.mediaKey),Buffer.from(sticker.audioMessage.mediaKey));
   console.log("GITPLOG_NATIVE_SOUND_STICKER_OK; generated local synthetic media, stub uploads, actual codec and serializer");
   const bundled=await require("../src/utils/soundStickerKit").getSoundStickerKit();
   assert.equal(bundled.stickerAudioReady(),true);

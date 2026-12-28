@@ -36,7 +36,7 @@ test("structured tool requests reach actual project controller without model acc
             const r=await tools.execute(ctx,call(view));
             assert.equal(r.commit,commit);assert.equal(r.status,"completed");assert.equal(r.outputTrusted,false);
         }
-        assert.ok((await tools.execute(ctx,call("dependencies"))).output.includes("@whiskeysockets/baileys@"+require("../package-lock.json").packages["node_modules/@whiskeysockets/baileys"].version));
+        assert.ok((await tools.execute(ctx,call("dependencies"))).output.includes(require("../src/utils/aiProjectContext").projectContext().dependencies.whatsappSdk.package+"@"+require("../src/utils/aiProjectContext").projectContext().dependencies.whatsappSdk.lockedVersion));
     }finally{await terminal.close(ctx);}
 });
 test("rejects unconfirmed output and concurrent requests",async()=>{

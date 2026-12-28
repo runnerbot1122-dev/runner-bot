@@ -10,7 +10,7 @@ test("analyzes actual repository manifest without installation",()=>{
     const real=fs.readFileSync(path.join(__dirname,"../package.json"),"utf8");
     const result=analyzeManifest(real);
     assert.equal(result.moduleType,"commonjs");
-    assert.ok(result.dependencies.some(d=>d.name==="@whiskeysockets/baileys"));
+    assert.ok(result.dependencies.some(d=>d.name===require("../src/utils/aiProjectContext").projectContext().dependencies.whatsappSdk.package));
     assert.ok(result.dependencies.some(d=>d.kind==="external_or_alias"));
 });
 test("proposal preserves scripts and unrelated dependencies and pins exact version",()=>{

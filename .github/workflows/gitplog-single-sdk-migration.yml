@@ -54,6 +54,13 @@ jobs:
         run: |
           set -euo pipefail
           common=(--rm --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 5g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=true -v "$MIGRATION_WORK/candidate:/audit" -w /audit "$MIGRATION_IMAGE")
+          # A disposable local commit supports existing Git inspection tests.
+          # No remote, credentials, hooks, or real session data are present.
+          git -C "$MIGRATION_WORK/candidate" init -q -b development
+          git -C "$MIGRATION_WORK/candidate" config user.name "Migration Fixture"
+          git -C "$MIGRATION_WORK/candidate" config user.email "fixture@example.invalid"
+          git -C "$MIGRATION_WORK/candidate" -c core.hooksPath=/dev/null add -- package.json package-lock.json src scripts tests packages figurinha-com-som index.js pairing-server.js
+          git -C "$MIGRATION_WORK/candidate" -c core.hooksPath=/dev/null commit -qm "Synthetic migration test snapshot"
           set +e
           timeout 60s docker run "${common[@]}" node scripts/gitplog-single-sdk-probe.cjs > "$MIGRATION_WORK/probe.log" 2>&1
           probe=$?
