@@ -51,6 +51,7 @@ function commandStage(cmd,args){
   const op=args.find(x=>["init","fetch","checkout","rev-parse","status"].includes(x));
   return "GIT_"+(op||"unknown").replace(/-/g,"_").toUpperCase();
  }
+ if(cmd==="npm"&&args[0]==="--version")return "NPM_VERSION";
  if(cmd==="npm"&&args[0]==="ci")return "NPM_CI";
  if(cmd==="npm"&&args[0]==="rebuild"){const name=args[1];return name==="canvas"?"NPM_REBUILD_CANVAS":name==="es5-ext"?"NPM_REBUILD_ES5_EXT":name==="protobufjs"?"NPM_REBUILD_PROTOBUFJS":"NPM_REBUILD";}
  if(args[0]==="-e")return "NATIVE_SMOKE";
@@ -88,6 +89,20 @@ function readNpmDebug(dir){
   try{const s=fs.fstatSync(fd);if(!s.isFile())return "";const n=Math.min(s.size,512*1024),bytes=Buffer.alloc(n);fs.readSync(fd,bytes,0,n,s.size-n);return bytes.toString("utf8");}finally{fs.closeSync(fd);}
  }).join("\n");
 }
+// Bounded diagnostic excerpt. No environment dump, headers, config contents,
+// private paths, URLs with credentials, or arbitrary long tokens are printed.
+function npmDiagnosticLines(result){
+ const output=failureOutput(result);
+ const selected=output.split(/\r?\n/).filter(line=>/(?:^|\s)(?:npm\s+)?(?:ERR!|error)\s|verbose\s+(?:stack|exit|code)|http\s+fetch.*failed|info\s+using\s+(?:npm|node)@|Exit handler never called|cb\(\) never called/i.test(line));
+ const scrub=line=>line
+  .replace(/https?:\/\/[^\s"'<>]+/gi,url=>{try{const u=new URL(url);return "[url:"+(["registry.npmjs.org","github.com","codeload.github.com","api.github.com"].includes(u.hostname)?u.hostname:"redacted")+"]";}catch{return "[url]";}})
+  .replace(/(?:[A-Za-z]:)?\/(?:home|root|tmp|var|usr|opt|mnt|app|private)\/[^\s"'<>]+/g,"[path]")
+  .replace(/\b(?:authorization|cookie|password|passwd|_authToken|token|secret|api[_-]?key)\b\s*[:=]\s*[^\s,;]+/gi,"[redacted]")
+  .replace(/\b(?:Bearer|Basic)\s+\S+/gi,"[redacted]")
+  .replace(/\b[A-Za-z0-9_+=.-]{32,}\b/g,"[redacted]")
+  .replace(/[\x00-\x1f\x7f]/g," ").trim().slice(0,220);
+ return [...new Set(selected.map(scrub).filter(Boolean))].slice(-16);
+}
 function failureReason(result){
  const code=result.error?.code;
  if(code==="ETIMEDOUT")return "TIMEOUT";
@@ -119,6 +134,7 @@ function failureReason(result){
   [/gyp ERR!|prebuild-install (?:error|failed)|ERR_DLOPEN_FAILED|GLIBC_[0-9]|cannot open shared object file|node-gyp rebuild.*(?:failed|error)/i,"NATIVE_DEPENDENCY"],
   [/FATAL ERROR:.*heap out of memory|JavaScript heap out of memory/i,"NODE_MEMORY"],
   [/MODULE_NOT_FOUND|Cannot find module|ERR_MODULE_NOT_FOUND/i,"MODULE_MISSING"],
+  [/Exit handler never called|cb\(\) never called/i,"NPM_INTERNAL_EXIT"],
   [/AUTH_COMPATIBILITY_FAILED/i,"AUTH_COMPATIBILITY"],
   [/GITPLOG_SYNTHETIC_AUTH_FAILED/i,"SYNTHETIC_AUTH_FAILED"],
   [/GITPLOG_LOCK_ROOT_INVALID|GITPLOG_LOCK_IDENTITY_INVALID|SECOND_WHATSAPP_SDK_PRESENT/i,"LOCK_IDENTITY"],
@@ -159,7 +175,11 @@ function run(dir,cmd,args,{timeout=180000,capture=false,invoke=spawnSync,log=con
  if(result.status!==0||result.error){
   const reason=failureReason(result);
   log("[GITPLOG] STEP "+stage+" FAILED reason="+reason+" exit="+(Number.isInteger(result.status)?result.status:"none"));
-  if(cmd==="npm")log("[GITPLOG] NPM_ERROR_CODE "+npmErrorCode(result));
+  if(cmd==="npm"){
+   log("[GITPLOG] NPM_ERROR_CODE "+npmErrorCode(result));
+   for(const line of npmDiagnosticLines(result))log("[GITPLOG] NPM_DETAIL "+line);
+   if(!npmDiagnosticLines(result).length)log("[GITPLOG] NPM_DETAIL no structured error lines captured; stderr_bytes="+Buffer.byteLength(String(result.stderr||""))+" stdout_bytes="+Buffer.byteLength(String(result.stdout||""))+" debug_bytes="+Buffer.byteLength(String(result.debug||"")));
+  }
   const error=Error("PREFLIGHT_"+stage+"_"+reason);
   if(stage==="NPM_CI"&&reason==="NATIVE_DEPENDENCY"){
    const pkg=nativeFailurePackage(result);
@@ -298,8 +318,19 @@ function assertReviewedLifecycles(stage){
   optional.some(([name,v])=>name!=="node_modules/fsevents"||JSON.stringify(v.os)!=='["darwin"]')||process.platform!=="linux")throw Error("UNREVIEWED_INSTALL_LIFECYCLE");
 }
 function installDependencies(stage,oldDir,execute=run,{recover=recoverCanvas,log=console.log}={}){
- try{execute(stage,"npm",["ci","--foreground-scripts","--no-audit","--no-fund"],{timeout:600000});}
+ const args=["ci","--foreground-scripts","--no-audit","--no-fund"];
+ try{execute(stage,"npm",args,{timeout:600000});}
  catch(error){
+  if(["PREFLIGHT_NPM_CI_NONZERO_EXIT","PREFLIGHT_NPM_CI_NPM_INTERNAL_EXIT"].includes(error.message)){
+   const cache=fs.mkdtempSync(path.join(stage,".npm-isolated-"));
+   fs.chmodSync(cache,0o700);
+   log("[GITPLOG] NPM_FRESH_CACHE_RETRY START");
+   try{
+    execute(stage,"npm",[...args,"--cache",cache],{timeout:600000});
+    log("[GITPLOG] NPM_FRESH_CACHE_RETRY OK");
+    return;
+   }finally{fs.rmSync(cache,{recursive:true,force:true});}
+  }
   if(error.message!=="PREFLIGHT_NPM_CI_NATIVE_DEPENDENCY"||(error.nativePackage&&error.nativePackage!=="canvas"))throw error;
   assertReviewedLifecycles(stage);
   log("[GITPLOG] NATIVE_INSTALL_ISOLATION START");
@@ -404,6 +435,10 @@ async function main(release){
  const live=readPrivate('.altare-live.env',optionalKeys);
  if(!['false','true'].includes(live.RUNNER_ALTARE_LIVE||'false')||!['false','true'].includes(live.RUNNER_ALTARE_PAIRING||'false'))throw Error('ACTIVATION_FLAG_INVALID');
  if(live.RUNNER_ALTARE_LIVE!=='true'||live.RUNNER_ALTARE_PAIRING!=='false')throw Error('LIVE_SESSION_FLAGS_REQUIRED');
+ const npmVersion=run(__dirname,"npm",["--version"],{capture:true,timeout:15000});
+ console.log("[GITPLOG] ENV node="+process.version+" npm="+(/^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.-]+)?$/.test(npmVersion)?npmVersion:"unknown")+" platform="+process.platform+" arch="+process.arch);
+ const disk=fs.statfsSync(__dirname);
+ console.log("[GITPLOG] ENV disk_free_mib="+Math.floor(disk.bavail*disk.bsize/1048576)+" memory_total_mib="+Math.floor(os.totalmem()/1048576));
  prepareInstall();
  const env=Object.fromEntries(['PATH','HOME','USER','LANG','LC_ALL','TMPDIR'].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
  for(const [k,v] of Object.entries({...vaultConfig,...live}))if(v)env[k]=v;
@@ -490,4 +525,4 @@ if(require.main===module){
  catch{console.error("[GITPLOG] MIGRATION_LOCKED");process.exit(1);}
  main(release).catch(e=>{release();const message=String(e.code||e.message||"UNKNOWN");console.error("[GITPLOG] LAUNCH_FAILED "+(/^[A-Z0-9_]{1,80}$/.test(message)?message:"VERIFICATION_FAILED"));process.exitCode=1;});
 }
-module.exports={TARGET,applyGitplogProfile,acquireLock,inventory,copyAuth,applyLocalVoicePolicy,summarizeAiRuntime,prepareInstall,recordActivation,assertMigrationContinuity,checkAuthCopy,run,commandStage,failureReason,nativeFailurePackage,installDependencies,recoverCanvas,assertReviewedLifecycles,smokeNativeDependencies,npmErrorCode,npmTransportEnv};
+module.exports={TARGET,applyGitplogProfile,acquireLock,inventory,copyAuth,applyLocalVoicePolicy,summarizeAiRuntime,prepareInstall,recordActivation,assertMigrationContinuity,checkAuthCopy,run,commandStage,failureReason,nativeFailurePackage,installDependencies,recoverCanvas,assertReviewedLifecycles,smokeNativeDependencies,npmErrorCode,npmTransportEnv,npmDiagnosticLines};

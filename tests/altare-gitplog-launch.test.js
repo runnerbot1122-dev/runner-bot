@@ -177,3 +177,32 @@ test("npm uses scoped HTTPS rewrite for the exact public git dependency",()=>{
  const r=spawnSync("git",["ls-remote","--get-url",other],{env,encoding:"utf8"});
  assert.equal(r.status,0);assert.equal(r.stdout.trim(),other);
 });
+
+test("npm internal exits produce bounded redacted details and are not mistaken for canvas",()=>{
+ const {npmDiagnosticLines,failureReason}=require("../scripts/altare-gitplog-launch.cjs");
+ const result={stderr:"npm error Exit handler never called!\nnpm error token=fixture-secret\nnpm error https://username:password@github.com/private/repo\nnpm error /home/container/private/config\nnpm warn deprecated prebuild-install@7.1.3",debug:"13 verbose code 1\n14 info using npm@11.6.2"};
+ assert.equal(failureReason(result),"NPM_INTERNAL_EXIT");
+ const text=npmDiagnosticLines(result).join("\n");
+ assert.match(text,/Exit handler never called/);assert.match(text,/npm@11\.6\.2/);
+ for(const x of ["fixture-secret","username","password","/home/container","prebuild-install"])assert.ok(!text.includes(x),x);
+ assert.ok(npmDiagnosticLines({stderr:Array.from({length:50},(_,i)=>"npm error "+i).join("\n")}).length<=16);
+});
+test("unknown npm exit retries once with isolated cache, removes only that cache and preserves previous installation",()=>{
+ const {installDependencies}=require("../scripts/altare-gitplog-launch.cjs");
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),"npm-fresh-cache-"));
+ try{
+  const old=path.join(root,"old");fs.mkdirSync(old);fs.writeFileSync(path.join(old,"sentinel"),"preserve");
+  for(const fail of [false,true]){
+   const calls=[],logs=[];let cache;
+   const execute=(cwd,cmd,args)=>{
+    calls.push(args);
+    if(calls.length===1)throw Error("PREFLIGHT_NPM_CI_NONZERO_EXIT");
+    cache=args[args.indexOf("--cache")+1];assert.ok(fs.existsSync(cache));assert.equal(path.dirname(cache),root);
+    if(fail)throw Error("PREFLIGHT_NPM_CI_NONZERO_EXIT");
+   };
+   if(fail)assert.throws(()=>installDependencies(root,old,execute,{log:x=>logs.push(x)}),/PREFLIGHT_NPM_CI_NONZERO_EXIT/);
+   else installDependencies(root,old,execute,{log:x=>logs.push(x)});
+   assert.equal(calls.length,2);assert.ok(!fs.existsSync(cache));assert.equal(fs.readFileSync(path.join(old,"sentinel"),"utf8"),"preserve");
+  }
+ }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
