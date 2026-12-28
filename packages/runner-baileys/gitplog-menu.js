@@ -1,0 +1,38 @@
+"use strict";
+// Original adapter for a menu with an inline JPEG header and reply buttons.
+// Uses the actual selected SDK codec; never alters session or socket identity.
+const BUTTONS=Object.freeze([Object.freeze({id:"menudono",text:"Dev"}),Object.freeze({id:"menuprincipal",text:"Lista"}),Object.freeze({id:"menuia",text:"IA"})]);
+function clean(value,max){
+ return typeof value==="string"&&value.trim()&&Buffer.byteLength(value,"utf8")<=max&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(value);
+}
+function validate(input){
+ if(!input||!clean(input.title,100)||!clean(input.subtitle,160)||!clean(input.text,600)||!Buffer.isBuffer(input.thumbnail)||input.thumbnail.length<4||input.thumbnail.length>65536||input.thumbnail[0]!==255||input.thumbnail[1]!==216||input.thumbnail[2]!==255||input.thumbnail.at(-2)!==255||input.thumbnail.at(-1)!==217)throw Error("menu_card_invalid");
+ return {title:input.title,subtitle:input.subtitle,text:input.text,thumbnail:Buffer.from(input.thumbnail),buttons:BUTTONS.map(x=>({...x}))};
+}
+function buildContent(input,codec){
+ const card=validate(input);
+ const B=codec?.Message?.ButtonsMessage;
+ const M=codec?.Message;
+ if(typeof M?.encode!=="function"||typeof M?.decode!=="function"||typeof M?.fromObject!=="function"||!B)throw Error("menu_card_codec_unavailable");
+ const content={buttonsMessage:{
+  headerType:B.HeaderType?.LOCATION??6,
+  locationMessage:{degreesLatitude:0,degreesLongitude:0,name:card.title,address:card.subtitle,jpegThumbnail:card.thumbnail},
+  contentText:card.text,
+  buttons:card.buttons.map(b=>({buttonId:b.id,buttonText:{displayText:b.text},type:B.Button?.Type?.RESPONSE??1}))
+ }};
+ const decoded=M.decode(M.encode(M.fromObject(content)).finish()).buttonsMessage;
+ if(!decoded||decoded.headerType!==content.buttonsMessage.headerType||decoded.contentText!==card.text||decoded.locationMessage?.name!==card.title||decoded.locationMessage?.address!==card.subtitle||!Buffer.from(decoded.locationMessage?.jpegThumbnail||[]).equals(card.thumbnail)||decoded.buttons?.length!==card.buttons.length||decoded.buttons.some((b,i)=>b.buttonId!==card.buttons[i].id||b.buttonText?.displayText!==card.buttons[i].text))throw Error("menu_card_codec_mismatch");
+ return content;
+}
+// The real Gitplog socket helper is a separate provider contract. Call only on
+// a socket supplied by an independently verified Gitplog runtime. No fallback
+// after dispatch; the library may already have submitted the message.
+function createGitplogMenuAdapter(socket,{verified=false}={}){
+ const helper=verified&&typeof socket?.sendLocationButtonCard==="function"?socket.sendLocationButtonCard:null;
+ return Object.freeze({available:!!helper,async send(jid,input){
+  if(!helper||typeof jid!=="string"||!/^[0-9]+(?:-[0-9]+)?@(s\.whatsapp\.net|lid|g\.us)$/.test(jid))throw Error("gitplog_menu_unavailable");
+  const card=validate(input);
+  return helper.call(socket,jid,{...card,latitude:0,longitude:0});
+ }});
+}
+module.exports={BUTTONS,validate,buildContent,createGitplogMenuAdapter};

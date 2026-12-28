@@ -1,0 +1,46 @@
+"use strict";
+const test=require("node:test"),assert=require("node:assert/strict");
+const {BUTTONS,buildContent,createGitplogMenuAdapter}=require("../packages/runner-baileys/gitplog-menu");
+const {sendMenuCard,localThumbnail}=require("../src/utils/gitplogMenuCard");
+const {proto}=require("@whiskeysockets/baileys");
+const sharp=require("sharp");
+const jpeg=()=>sharp({create:{width:40,height:30,channels:3,background:"#112233"}}).jpeg().toBuffer();
+const input=async()=>({title:"Bot Alpha • Online",subtitle:"Categorias",text:"Menu",thumbnail:await jpeg()});
+test("location-header menu preserves thumbnail, title, subtitle and real registered button ids",async()=>{
+ const data=await input(),wire=buildContent(data,proto),decoded=proto.Message.decode(proto.Message.encode(proto.Message.fromObject(wire)).finish()).buttonsMessage;
+ assert.equal(decoded.locationMessage.name,data.title);
+ assert.equal(decoded.locationMessage.address,data.subtitle);
+ assert.deepEqual(Buffer.from(decoded.locationMessage.jpegThumbnail),data.thumbnail);
+ assert.deepEqual(decoded.buttons.map(b=>b.buttonId),BUTTONS.map(b=>b.id));
+ assert.equal(decoded.locationMessage.degreesLatitude,0);assert.equal(decoded.locationMessage.degreesLongitude,0);
+});
+test("real menu thumbnail is generated from the existing artwork with bounded JPEG dimensions",async()=>{
+ const thumb=await localThumbnail(),meta=await sharp(thumb).metadata();
+ assert.equal(meta.format,"jpeg");assert.ok(meta.width<=192&&meta.height<=192);assert.ok(thumb.length<=65536);
+});
+test("actual Gitplog helper is invoked once with fixed local actions, only when verified",async()=>{
+ const calls=[],socket={async sendLocationButtonCard(...args){calls.push(args);return {key:{id:"fixture"}};}};
+ assert.equal(createGitplogMenuAdapter(socket).available,false);
+ await assert.rejects(createGitplogMenuAdapter(socket).send("123@g.us",await input()),/unavailable/);
+ const adapter=createGitplogMenuAdapter(socket,{verified:true});
+ const data=await input();await adapter.send("123@g.us",{...data,buttons:[{id:"eval",text:"bad"}]});
+ assert.equal(calls.length,1);assert.deepEqual(calls[0][1].buttons,BUTTONS);
+ await assert.rejects(adapter.send("123@g.us",{...data,thumbnail:Buffer.from("invalid")}),/invalid/);
+ assert.equal(calls.length,1);
+});
+test("official menu card sends one actual encoded message and does not retry uncertain relay",async()=>{
+ const calls=[],sdk={proto,generateWAMessageFromContent:(chat,content)=>({key:{id:"menu1",remoteJid:chat,fromMe:true},message:content})};
+ const ctx={chat:"123@g.us",sock:{user:{id:"123@s.whatsapp.net"},relayMessage:async(...args)=>calls.push(args)}};
+ const result=await sendMenuCard(ctx,{sdk,thumbnail:jpeg,botName:()=>"Bot Alpha"});
+ assert.equal(result.key.id,"menu1");assert.equal(calls.length,1);assert.equal(calls[0][1].buttonsMessage.locationMessage.name,"Bot Alpha • Online");
+ ctx.sock.relayMessage=async()=>{calls.push("uncertain");throw Error("fixture");};
+ await assert.rejects(sendMenuCard(ctx,{sdk,thumbnail:jpeg,botName:()=>"Bot Alpha"}),{code:"ai_reply_submission_uncertain"});
+ assert.equal(calls.length,2);
+});
+test("existing main menu remains default and its card variant routes to registered categories",()=>{
+ const fs=require("node:fs"),path=require("node:path");
+ const root=path.resolve(__dirname,".."),source=fs.readFileSync(path.join(root,"src/core/handler.js"),"utf8");
+ const menu=fs.readFileSync(path.join(root,"src/commands/menu/menu.js"),"utf8");
+ assert.match(menu,/sendMenuPrincipal/);assert.match(menu,/sendMenuCard/);
+ for(const {id} of BUTTONS){assert.ok(source.includes('"'+id+'"'));assert.ok(fs.existsSync(path.join(root,"src/commands/menu",id+".js")));}
+});
