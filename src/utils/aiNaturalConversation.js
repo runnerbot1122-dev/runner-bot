@@ -176,7 +176,7 @@ async function answerWithPresence(ctx,provider){
         if(isFollowup(contextualTask,ctx.text)){
             const result=await answerFollowup(contextualTask,ctx.text,{ask:messages=>require("./aiProviders").askWithFallback(provider,messages,["openrouter","nvidia"])});
             const delivered=await sendText(ctx,personalize(ctx,result.text));
-            multimodal.complete(task,"text",ctx.text,result.text,delivered);
+            multimodal.complete(task,"text",ctx.text,result.text,delivered,undefined,{contextual:result.provider!=="local"});
             return;
         }
         if(await naturalDeveloper(ctx))return;
