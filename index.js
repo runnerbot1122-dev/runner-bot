@@ -1,5 +1,7 @@
 require("dotenv").config();
 require("./src/utils/gitplogBootMode").assertLiveSdkMode();
+require("./src/utils/gitplogLocalAuth").assertRegisteredAuth("src/sessions/local-session-nova");
+if(require("./src/config/config").sessionName!=="local-session-nova")throw Error("GITPLOG_SESSION_MISMATCH");
 const {vaultMode}=require("./src/core/vaultAuthRuntime");
 const {settingsMode}=require("./src/core/settingsStoragePath");
 const {lifecycle,createShutdown,bootErrorCode}=require("./src/core/processLifecycle");

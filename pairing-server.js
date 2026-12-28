@@ -1,5 +1,6 @@
 require('dotenv').config();
 require('./src/utils/gitplogBootMode').assertLiveSdkMode();
+throw Error('GITPLOG_PUBLIC_PAIRING_DISABLED');
 const express = require('express');
 const cors = require('cors');
 const manager = require('./src/core/manager');
