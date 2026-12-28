@@ -76,6 +76,16 @@ function stage(dir){
   if(!fs.existsSync(path.join(root,rel)))throw Error("MISSING_RUNTIME_SOURCE");
   fs.writeFileSync(path.join(root,rel),code);changed.add(rel);
  }
+ // The migrated kit must not search for or patch any other SDK.
+ const soundPath=path.join(root,"figurinha-com-som/lib/soundSticker.mjs");
+ const sound=fs.readFileSync(soundPath,"utf8");
+ const nativeSound=sound.replace(/const BAILEYS_NAMES = \[[^\n]+\];/,"const BAILEYS_NAMES = ['gitplog'];");
+ if(!nativeSound.includes("const BAILEYS_NAMES = ['gitplog'];")||!nativeSound.includes("nativeGitplog()"))throw Error("SOUND_STICKER_NATIVE_MIGRATION_REQUIRED");
+ fs.writeFileSync(soundPath,nativeSound);changed.add("figurinha-com-som/lib/soundSticker.mjs");
+ const bridgePath=path.join(root,"src/utils/soundStickerKit.js");
+ const bridge=fs.readFileSync(bridgePath,"utf8").replace("kit.useBaileys(baileys)","kit.useBaileys(baileys, \"gitplog\")");
+ if(!bridge.includes('kit.useBaileys(baileys, "gitplog")'))throw Error("SOUND_STICKER_SDK_BIND_REQUIRED");
+ fs.writeFileSync(bridgePath,bridge);changed.add("src/utils/soundStickerKit.js");
  write(manifestPath,manifest);
  // Historical identity checks and diagnostic references are NOT rewritten.
  // Remaining dynamic specifiers are surfaced for review, not silently ignored.

@@ -18,6 +18,28 @@ async function main(){
   for(const name of ["sendMessage","relayMessage","sendLocationButtonCard"])assert.equal(typeof socket[name],"function",name);
   require("../packages/runner-baileys/gitplog-menu").buildContent({title:"Candidate",subtitle:"Offline",text:"Menu",thumbnail:Buffer.from([255,216,255,224,0,4,0,0,255,217])},sdk.proto);
   console.log("SINGLE_GITPLOG_RUNTIME_OK");
+  const adapter=require("../packages/runner-baileys/gitplog-sound-sticker");
+  assert.equal(adapter.verifyNativeCodec(sdk),true,"native sound sticker codec");
+  const {spawnSync}=require("node:child_process");
+  const audio=spawnSync("ffmpeg",["-hide_banner","-loglevel","error","-f","lavfi","-i","sine=frequency=440:duration=1","-ac","1","-ar","48000","-c:a","libopus","-f","ogg","pipe:1"],{maxBuffer:1024*1024,timeout:15000});
+  assert.equal(audio.status,0);
+  const webp=await require("sharp")({create:{width:64,height:64,channels:3,background:"#123456"}}).webp().toBuffer();
+  const content=adapter.makeContent({webp,clip:{ogg:audio.stdout,seconds:1,waveform:Buffer.alloc(64)}});
+  let uploads=0;
+  const options={upload:async()=>({mediaUrl:"https://example.invalid/fixture-"+(++uploads),directPath:"/fixture-"+uploads}),mediaUploadTimeoutMs:5000};
+  const raw=await sdk.generateWAMessageContent(content,options);
+  const codec=sdk.proto.Message,decoded=codec.decode(codec.encode(codec.fromObject(raw)).finish());
+  const sticker=decoded.audioStickerMessage?.message?.stickerMessage;
+  assert.ok(sticker?.audioMessage,"native sticker audio envelope missing");
+  assert.ok(sticker.audioMessage.mediaKey?.length,"native sound upload metadata missing");
+  assert.equal(uploads,2);
+  const bytes=Buffer.from(sdk.encodeWAMessage(decoded)),padding=bytes.at(-1);
+  assert.ok(padding>=1&&padding<=16&&bytes.subarray(-padding).every(x=>x===padding));
+  assert.ok(codec.decode(bytes.subarray(0,-padding)).audioStickerMessage?.message?.stickerMessage?.audioMessage);
+  console.log("GITPLOG_NATIVE_SOUND_STICKER_OK; generated local synthetic media, stub uploads, actual codec and serializer");
+  const bundled=await require("../src/utils/soundStickerKit").getSoundStickerKit();
+  assert.equal(bundled.stickerAudioReady(),true);
+  console.log("GITPLOG_SOUND_KIT_BINDING_OK");
  }finally{try{socket?.end?.();}finally{await fs.rm(dir,{recursive:true,force:true});}}
 }
 main().then(()=>process.exit(0),e=>{console.error("SINGLE_GITPLOG_PROBE_FAILED",e?.code||e?.message||"REVIEW_REQUIRED");process.exit(1);});
