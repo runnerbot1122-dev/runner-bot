@@ -80,7 +80,7 @@ function createAgent({registry,plan=geminiPlan,botName=getBotName,naturalDiagnos
             const clarification=require("./aiClarification");
             if(clarification.shouldRoute(ctx,portableClarifications,botName()))return portable({ctx,messages,provider,declarations:registry.list(ctx),fallback,clarificationBotName:botName()});
             // A different direct request supersedes an unresolved question.
-            portableClarifications.finish(ctx);
+            if(clarification.eligible(ctx))portableClarifications.finish(ctx);
         }
         if(portable&&(require("./aiOperationalMemory").operationalIntent(ctx.text)||require("./aiPlanPreview").previewIntent(ctx.text)||require("./aiTaskRecovery").recognizesResume(ctx.text)))return portable({ctx,messages,provider,declarations:registry.list(ctx),fallback});
         if(typeof naturalDiagnostics==="function"&&!(portable&&require("./aiResultFollowup").resultFollowup(ctx.text))){
