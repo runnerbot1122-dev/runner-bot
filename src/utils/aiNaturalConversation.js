@@ -67,7 +67,8 @@ async function answerWithPresence(ctx,provider){
                 const errors={vision_limit:"Imagem acima do limite de análise (4 MB).",vision_format:"Não consegui ler esta imagem. Envie JPEG, PNG ou WebP estático.",vision_timeout:"O download da imagem demorou demais.",vision_busy:"Já existem análises em andamento. Tente novamente.",not_configured:"Gemini não está configurado para análise de imagens.",unauthorized:"A autenticação do Gemini falhou.",rate_limit:"O limite de solicitações do Gemini foi atingido.",timeout:"A análise da imagem demorou demais.",invalid_request:"O Gemini recusou a solicitação de análise.",model_not_found:"O modelo Gemini configurado não está disponível."};
                 const info=error?.visionDiagnostic||vision.diagnostic(error,"delivery");
                 console.warn("[IA:vision]",JSON.stringify(info));
-                await ctx.sock.sendMessage(ctx.chat,{text:errors[error?.code]||"Não consegui analisar a imagem agora."},{quoted:ctx.message});
+                const text=Object.hasOwn(errors,error?.code)&&!["not_configured","unauthorized","rate_limit","timeout","invalid_request","model_not_found","upstream_error"].includes(error.code)?errors[error.code]:require("./aiResponseRecovery").mediaRecoveryText(error,"image");
+                if(text)await sendText(ctx,{text});
             }
             return;
         }
@@ -82,7 +83,8 @@ async function answerWithPresence(ctx,provider){
                 if(error?.code==="ai_reply_submission_uncertain"){console.warn("[IA:reply] submission_uncertain");return;}
                 const errors={audio_limit:"Áudio acima do limite de 1 MB ou 60 segundos.",audio_format:"Não consegui ler este formato de áudio.",audio_container:"Não reconheci o formato do arquivo de voz.",audio_decode:"Não consegui decodificar este áudio.",vision_format:"Não consegui acessar a mídia no WhatsApp.",audio_timeout:"O download do áudio demorou demais.",audio_busy:"Já existem análises de áudio em andamento. Tente novamente.",not_configured:"Gemini não está configurado para análise de áudio."};
                 console.warn("[IA:audio]",Object.hasOwn(errors,error?.code)?error.code:"provider_error");
-                await ctx.sock.sendMessage(ctx.chat,{text:errors[error?.code]||"Não consegui analisar o áudio agora."},{quoted:ctx.message});
+                const text=Object.hasOwn(errors,error?.code)&&!["not_configured","unauthorized","rate_limit","timeout","invalid_request","model_not_found","upstream_error"].includes(error.code)?errors[error.code]:require("./aiResponseRecovery").mediaRecoveryText(error,"audio");
+                if(text)await sendText(ctx,{text});
             }
             return;
         }
@@ -97,7 +99,8 @@ async function answerWithPresence(ctx,provider){
                 if(error?.code==="ai_reply_submission_uncertain"){console.warn("[IA:reply] submission_uncertain");return;}
                 const errors={document_limit:"O PDF excede o limite de 8 MiB.",document_format:"Não consegui ler o arquivo. Envie um PDF válido.",vision_format:"Não consegui acessar o arquivo no WhatsApp.",document_timeout:"O download do PDF demorou demais.",document_busy:"Já existem análises de documentos em andamento. Tente novamente.",not_configured:"Gemini não está configurado para análise de documentos.",rate_limit:"O limite temporário de solicitações do Gemini foi atingido.",upstream_error:"O Gemini está temporariamente indisponível para análise do PDF.",timeout:"A análise do PDF demorou demais.",model_not_found:"O modelo Gemini configurado não está disponível."};
                 console.warn("[IA:document]",JSON.stringify(vision.diagnostic(error,"provider")));
-                await ctx.sock.sendMessage(ctx.chat,{text:errors[error?.code]||"Não consegui analisar o documento agora."},{quoted:ctx.message});
+                const text=Object.hasOwn(errors,error?.code)&&!["not_configured","unauthorized","rate_limit","timeout","invalid_request","model_not_found","upstream_error"].includes(error.code)?errors[error.code]:require("./aiResponseRecovery").mediaRecoveryText(error,"document");
+                if(text)await sendText(ctx,{text});
             }
             return;
         }
@@ -112,7 +115,8 @@ async function answerWithPresence(ctx,provider){
                 if(error?.code==="ai_reply_submission_uncertain"){console.warn("[IA:reply] submission_uncertain");return;}
                 const errors={video_limit:"O vídeo excede o limite de 4 MB ou 60 segundos.",video_format:"Não consegui ler o vídeo. Envie um MP4 comum.",vision_format:"Não consegui acessar o vídeo no WhatsApp.",video_timeout:"O download do vídeo demorou demais.",video_busy:"Já existe uma análise de vídeo em andamento. Tente novamente.",not_configured:"Gemini não está configurado para análise de vídeos.",invalid_request:"O modelo recusou a análise de vídeo. Se você pediu uma linha do tempo detalhada, tente uma análise geral.",rate_limit:"O limite temporário de solicitações da IA foi atingido.",timeout:"A análise do vídeo demorou demais.",model_not_found:"O modelo configurado não está disponível."};
                 console.warn("[IA:video]",Object.hasOwn(errors,error?.code)?error.code:"provider_error");
-                await ctx.sock.sendMessage(ctx.chat,{text:errors[error?.code]||"Não consegui analisar o vídeo agora."},{quoted:ctx.message});
+                const text=Object.hasOwn(errors,error?.code)&&!["not_configured","unauthorized","rate_limit","timeout","invalid_request","model_not_found","upstream_error"].includes(error.code)?errors[error.code]:require("./aiResponseRecovery").mediaRecoveryText(error,"video");
+                if(text)await sendText(ctx,{text});
             }
             return;
         }
@@ -126,7 +130,8 @@ async function answerWithPresence(ctx,provider){
                 }else await sendText(ctx,{text:result.text});
             }catch(error){
                 if(error?.code==="ai_reply_submission_uncertain"){console.warn("[IA:artifact] submission_uncertain");return;}
-                await sendText(ctx,{text:"Não consegui preparar o documento completo agora. Tente novamente com um pedido menor."});
+                const text=require("./aiResponseRecovery").mediaRecoveryText(error,"artifact");
+                if(text)await sendText(ctx,{text});
             }
             return;
         }

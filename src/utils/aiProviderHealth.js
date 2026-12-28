@@ -1,0 +1,27 @@
+"use strict";
+// In-process health hints for text generation only. No payloads, credentials,
+// media or user identifiers are retained. A hint changes order, not eligibility.
+const COOLDOWN=Object.freeze({rate_limit:30000,timeout:15000,upstream_error:10000});
+const KNOWN=new Set(["gemini","groq","claude","openrouter","nvidia"]);
+function createProviderHealth({now=Date.now}={}){
+ const entries=new Map();
+ function failure(provider,error){
+  const duration=Object.hasOwn(COOLDOWN,error?.code)?COOLDOWN[error.code]:0;
+  if(!KNOWN.has(provider)||!duration)return;
+  entries.set(provider,now()+duration);
+ }
+ function success(provider){entries.delete(provider);}
+ function order(chain){
+  const at=now(),ready=[],cooling=[];
+  for(const provider of chain){
+   const until=entries.get(provider);
+   if(until!==undefined&&until>at)cooling.push(provider);
+   else {entries.delete(provider);ready.push(provider);}
+  }
+  // All providers remain eligible, even when every hint is active.
+  return [...ready,...cooling];
+ }
+ return {failure,success,order};
+}
+const health=createProviderHealth();
+module.exports={createProviderHealth,health};

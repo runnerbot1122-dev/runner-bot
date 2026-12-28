@@ -22,6 +22,35 @@ function recoveryText(error,{kind="conversation",question=""}={}){
   const next=/\b(?:html|site|pagina web)\b/.test(s)?"Posso começar pelo HTML e CSS de uma página única, com as seções principais, e acrescentar os recursos extras depois.": "Posso dividir o código em uma primeira versão funcional e os complementos.";
   return reason+". Não tenho um código completo para te entregar ainda. "+next;
  }
- return reason+". Não vou inventar um resultado nem repetir uma ação sem saber se ela já aconteceu. Se for uma tarefa, consulte o status dela; se for uma pergunta, posso retomar pelo ponto principal.";
+ // A narrow hint only changes the wording; never dispatch or authorize an action.
+ const task=/\b(?:execute|executar|rode|rodar|reinicie|reiniciar|atualize|atualizar|comando|deploy)\b/.test(s);
+ if(task)return reason+". Não tenho confirmação de que o pedido foi concluído. Consulte o status da tarefa antes de repetir qualquer operação.";
+ const followup=/^(?:e agora|continue|continua|prossiga|retome|retoma|e depois)\b/.test(s.trim());
+ if(followup)return reason+". Não consegui avançar nesse ponto. Se precisar retomar, me diz qual parte você quer continuar.";
+ return reason+". Fiquei sem uma resposta válida para essa pergunta. Você pode reformular o ponto principal, sem precisar repetir toda a conversa.";
 }
-module.exports={safeCode,failureCodes,recoveryText};
+
+const MEDIA=Object.freeze({
+ image:{label:"imagem",alternative:"Se for um print de erro, pode me mandar a mensagem de erro em texto que eu tento ajudar por ela."},
+ audio:{label:"áudio",alternative:"Se for uma pergunta, pode mandar por escrito; não preciso do áudio para responder ao texto."},
+ document:{label:"PDF",alternative:"Se precisar de uma parte específica, pode colar um trecho não confidencial aqui."},
+ video:{label:"vídeo",alternative:"Se a dúvida for sobre uma cena específica, descreva o trecho que quer entender."},
+ artifact:{label:"documento",alternative:"Posso organizar o conteúdo em partes menores antes de gerar o arquivo."}
+});
+function mediaRecoveryText(error,kind){
+ const list=failureCodes(error);
+ if(list.includes("ai_reply_submission_uncertain"))return null;
+ const media=Object.hasOwn(MEDIA,kind)?MEDIA[kind]:null;
+ if(!media)return recoveryText(error);
+ let reason;
+ if(list.includes("rate_limit"))reason="O serviço de IA atingiu o limite de solicitações.";
+ else if(list.includes("timeout"))reason="O serviço de IA demorou além do tempo disponível.";
+ else if(list.includes("upstream_error"))reason="O serviço de IA está instável.";
+ else if(list.includes("not_configured")||list.includes("unauthorized"))reason="O serviço de IA está com um problema de configuração ou acesso.";
+ else if(list.includes("model_not_found"))reason="O modelo configurado não está disponível.";
+ else if(list.includes("invalid_request"))reason="O serviço recusou o pedido de análise ou geração.";
+ else if(list.includes("empty_response")||list.includes("incomplete_response")||list.includes("output_limit"))reason="O serviço não devolveu um resultado completo.";
+ else reason="Não obtive um resultado válido para esse pedido.";
+ return reason+(kind==="artifact"?" Ainda não tenho o documento completo para entregar.":" Ainda não tenho uma análise completa "+(kind==="image"?"da ":"do ")+media.label+".")+" "+media.alternative;
+}
+module.exports={safeCode,failureCodes,recoveryText,mediaRecoveryText};

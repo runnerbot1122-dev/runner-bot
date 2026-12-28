@@ -63,3 +63,25 @@ test("explicit sticker request still reaches native registry when media is attac
  const declined=await agent({ctx:c,messages:[],provider:"openrouter",fallback:async()=>({text:"no action"})});
  assert.equal(declined.text,"no action");assert.equal(calls.length,1);
 });
+
+test("partial task reports completed, failed and pending receipts even without scalar outputs",async()=>{
+ for(const status of ["handled_error","unconfirmed"]){
+  const f=fixture(async()=>({steps:[menu,ping,dice]}),async c=>c.command==="ping"?{status,raw:"private-output-fixture"}:{status:"completed"});
+  const result=await f.ask("quero que você abra o menu, teste a conexão e jogue um dado");
+  assert.equal(result.diagnostic,true);
+  assert.match(result.text,/1\/3/);
+  assert.match(result.text,/show_menu — concluída/);
+  assert.ok(result.text.includes("bot_ping — "+(status==="handled_error"?"falhou":"não confirmada")));
+  assert.match(result.text,/roll_dice — pendente/);
+  assert.doesNotMatch(result.text,/private-output-fixture/);
+  assert.deepEqual(f.calls.map(c=>c.command),["menu","ping"]);
+ }
+});
+test("partial task reports an observed scalar without inventing later outcomes",async()=>{
+ const f=fixture(async()=>({steps:[dice,ping,menu]}),async c=>c.command==="dado"?{status:"completed",result:{kind:"die",value:4}}:{status:"unconfirmed"});
+ const result=await f.ask("quero jogar um dado, testar a conexão e abrir o menu");
+ assert.equal(result.diagnostic,true);
+ assert.match(result.text,/roll_dice — concluída \(dado: 4\)/);
+ assert.match(result.text,/show_menu — pendente/);
+ assert.deepEqual(f.calls.map(c=>c.command),["dado","ping"]);
+});

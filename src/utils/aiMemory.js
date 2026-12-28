@@ -84,18 +84,26 @@ function createConversationMemory({store=createMemoryStore(),now=Date.now}={}){
     }
     function invalidate(scope){ephemeral.delete(scope.key);const task=pending.get(scope.key);if(task)task.cancelled=true;}
     return {
-        begin(scope){
+        begin(scope,{allowDegraded=false}={}){
             sweep();
             if(pending.has(scope.key))throw Object.assign(Error("Conversation busy"),{code:"busy"});
             if(pending.size>=100)throw Object.assign(Error("Conversation capacity exceeded"),{code:"busy"});
-            const record=store.get(scope);
-            const history=record ? compact(record.messages,now(),PERSIST_TTL,LIMIT) : compact(ephemeral.get(scope.key)||[],now(),TTL,6);
-            const task={scope,revision:record?.revision,history,cancelled:false};
+            let record,degraded=false;
+            try{record=store.get(scope);}
+            catch(error){
+                if(!allowDegraded)throw error;
+                // An unreadable store does not establish consent or revision.
+                // Never substitute stale RAM history or write a replacement.
+                degraded=true;
+                ephemeral.delete(scope.key);
+            }
+            const history=degraded?[]:record ? compact(record.messages,now(),PERSIST_TTL,LIMIT) : compact(ephemeral.get(scope.key)||[],now(),TTL,6);
+            const task={scope,revision:record?.revision,history,cancelled:false,degraded};
             pending.set(scope.key,task);return task;
         },
         complete(task,user,assistant){
             try{
-                if(task.cancelled||pending.get(task.scope.key)!==task)return false;
+                if(task.cancelled||task.degraded||pending.get(task.scope.key)!==task)return false;
                 const at=now(),messages=[...task.history,
                     {role:"user",content:String(user).slice(0,MAX_TEXT),at},
                     {role:"assistant",content:String(assistant).slice(0,MAX_TEXT),at}].slice(-LIMIT);
