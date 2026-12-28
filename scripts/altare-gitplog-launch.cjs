@@ -60,6 +60,34 @@ function commandStage(cmd,args){
  if(typeof args[0]==="string"&&path.basename(args[0])==="check.cjs")return "LOCAL_AUTH_COPY";
  return "SUBPROCESS";
 }
+function failureOutput(result){
+ return (String(result.stderr||"")+"\n"+String(result.stdout||"")+"\n"+String(result.debug||"")).split(/\r?\n/).filter(line=>!/(?:^|\s)(?:npm\s+)?warn(?:ing)?\s|deprecated\s/i.test(line)).join("\n");
+}
+function npmErrorCode(result){
+ const output=failureOutput(result);
+ const matches=[...output.matchAll(/(?:^|\n)\s*(?:\d+\s+)?(?:npm\s+)?(?:ERR!|error)\s+code\s+([A-Z][A-Z0-9_]{1,30}|\d{1,3})\b/gi)];
+ const known=new Set(["1","2","128","129","130","137","E404","E403","E401","ETARGET","EUSAGE","ERESOLVE","EINTEGRITY","EBADPLATFORM","EBADENGINE","ENOENT","EACCES","EPERM","ENOSPC","EDQUOT","EAI_AGAIN","ENOTFOUND","ECONNRESET","ECONNREFUSED","ETIMEDOUT","ERR_SOCKET_TIMEOUT","UNKNOWN"]);
+ const value=matches.at(-1)?.[1]?.toUpperCase();
+ return known.has(value)?value:"UNKNOWN";
+}
+function npmTransportEnv(env){
+ // Preserve the exact public helper repository and commit; use normal HTTPS
+ // rather than SSH authentication for this single dependency.
+ const key="url.https://github.com/zqdevelopers/zq_baileys_helper.git.insteadOf";
+ return Object.assign(env,{
+  GIT_CONFIG_COUNT:"2",
+  GIT_CONFIG_KEY_0:key,GIT_CONFIG_VALUE_0:"ssh://git@github.com/zqdevelopers/zq_baileys_helper.git",
+  GIT_CONFIG_KEY_1:key,GIT_CONFIG_VALUE_1:"git@github.com:zqdevelopers/zq_baileys_helper.git"
+ });
+}
+function readNpmDebug(dir){
+ if(!dir)return "";
+ const logs=fs.readdirSync(dir,{withFileTypes:true}).filter(e=>e.isFile()&&/^[a-zA-Z0-9_.-]+debug-\d+\.log$/.test(e.name)).sort((a,b)=>a.name.localeCompare(b.name)).slice(-3);
+ return logs.map(e=>{
+  const file=path.join(dir,e.name),fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);
+  try{const s=fs.fstatSync(fd);if(!s.isFile())return "";const n=Math.min(s.size,512*1024),bytes=Buffer.alloc(n);fs.readSync(fd,bytes,0,n,s.size-n);return bytes.toString("utf8");}finally{fs.closeSync(fd);}
+ }).join("\n");
+}
 function failureReason(result){
  const code=result.error?.code;
  if(code==="ETIMEDOUT")return "TIMEOUT";
@@ -68,14 +96,17 @@ function failureReason(result){
  if(code==="EACCES"||code==="EPERM")return "EXEC_PERMISSION";
  if(result.signal==="SIGKILL")return "SIGKILL";
  if(result.signal==="SIGTERM")return "SIGTERM";
- const output=String(result.stderr||"")+"\n"+String(result.stdout||"");
+ const output=failureOutput(result);
  const patterns=[
   [/ENOSPC|no space left on device/i,"DISK_FULL"],
   [/EDQUOT|disk quota exceeded/i,"DISK_QUOTA"],
   [/EAI_AGAIN|ENOTFOUND|could not resolve host|temporary failure in name resolution/i,"DNS"],
   [/ECONNRESET|ECONNREFUSED|ETIMEDOUT|ERR_SOCKET_TIMEOUT|failed to connect|connection timed out|network is unreachable/i,"NETWORK"],
   [/SSL certificate problem|CERT_HAS_EXPIRED|SELF_SIGNED_CERT|UNABLE_TO_VERIFY_LEAF_SIGNATURE|unable to get local issuer certificate/i,"TLS"],
-  [/authentication failed|could not read Username|permission denied \(publickey\)|repository not found/i,"GIT_ACCESS"],
+  [/authentication failed|could not read Username|permission denied \(publickey\)|repository not found|host key verification failed/i,"GIT_ACCESS"],
+  [/git dep preparation failed|an unknown git error occurred|git --no-replace-objects|git error code 128/i,"GIT_DEPENDENCY"],
+  [/ETARGET|No matching version found/i,"NPM_VERSION_NOT_FOUND"],
+  [/E401|401 Unauthorized/i,"NPM_AUTH"],
   [/dubious ownership/i,"GIT_OWNERSHIP"],
   [/not our ref|couldn't find remote ref/i,"GIT_REF"],
   [/ERESOLVE/i,"NPM_DEPENDENCY_RESOLUTION"],
@@ -85,7 +116,7 @@ function failureReason(result){
   [/EUSAGE|npm ci.*(?:in sync|lockfile)/i,"NPM_LOCK_MISMATCH"],
   [/E404|404 Not Found/i,"NPM_PACKAGE_NOT_FOUND"],
   [/E403|403 Forbidden/i,"ACCESS_DENIED"],
-  [/node-gyp|gyp ERR!|prebuild-install|ERR_DLOPEN_FAILED|GLIBC_|cannot open shared object file/i,"NATIVE_DEPENDENCY"],
+  [/gyp ERR!|prebuild-install (?:error|failed)|ERR_DLOPEN_FAILED|GLIBC_[0-9]|cannot open shared object file|node-gyp rebuild.*(?:failed|error)/i,"NATIVE_DEPENDENCY"],
   [/FATAL ERROR:.*heap out of memory|JavaScript heap out of memory/i,"NODE_MEMORY"],
   [/MODULE_NOT_FOUND|Cannot find module|ERR_MODULE_NOT_FOUND/i,"MODULE_MISSING"],
   [/AUTH_COMPATIBILITY_FAILED/i,"AUTH_COMPATIBILITY"],
@@ -97,7 +128,7 @@ function failureReason(result){
  return "NONZERO_EXIT";
 }
 function nativeFailurePackage(result){
- const output=String(result.stderr||"")+"\n"+String(result.stdout||"");
+ const output=failureOutput(result);
  // Only recognize a failing package directory from npm/gyp's explicit path or cwd.
  const matches=[...output.matchAll(/(?:^|\n)\s*(?:npm\s+(?:ERR!\s+|error\s+)?path\s+|(?:npm\s+(?:ERR!\s+|error\s+)?)?gyp\s+ERR!\s+cwd\s+)[^\r\n]*\/node_modules\/(canvas|sharp|whatsapp-rust-bridge)(?:\/[^\r\n]*)?\s*(?=\r?\n|$)/gi)];
  const names=[...new Set(matches.map(x=>x[1].toLowerCase()))];
@@ -108,10 +139,27 @@ function run(dir,cmd,args,{timeout=180000,capture=false,invoke=spawnSync,log=con
  Object.assign(env,{CI:"true",GIT_TERMINAL_PROMPT:"0",GIT_CONFIG_NOSYSTEM:"1",GIT_CONFIG_GLOBAL:"/dev/null"});
  const stage=commandStage(cmd,args);
  log("[GITPLOG] STEP "+stage+" START");
- const result=invoke(cmd,args,{cwd:dir,env,timeout,encoding:"utf8",maxBuffer:8*1024*1024,stdio:["ignore","pipe","pipe"]});
+ let debugDir,result;
+ if(cmd==="npm"){
+  npmTransportEnv(env);
+  if(invoke===spawnSync){
+   debugDir=fs.mkdtempSync(path.join(os.tmpdir(),"gitplog-npm-debug-"));
+   fs.chmodSync(debugDir,0o700);
+   env.npm_config_logs_dir=debugDir;
+   env.npm_config_loglevel="verbose";
+  }
+ }
+ try{
+  result=invoke(cmd,args,{cwd:dir,env,timeout,encoding:"utf8",maxBuffer:8*1024*1024,stdio:["ignore","pipe","pipe"]});
+  if(debugDir&&(result.status!==0||result.error)){
+   try{result.debug=readNpmDebug(debugDir);}catch{}
+  }
+ }finally{if(debugDir)fs.rmSync(debugDir,{recursive:true,force:true});}
+
  if(result.status!==0||result.error){
   const reason=failureReason(result);
   log("[GITPLOG] STEP "+stage+" FAILED reason="+reason+" exit="+(Number.isInteger(result.status)?result.status:"none"));
+  if(cmd==="npm")log("[GITPLOG] NPM_ERROR_CODE "+npmErrorCode(result));
   const error=Error("PREFLIGHT_"+stage+"_"+reason);
   if(stage==="NPM_CI"&&reason==="NATIVE_DEPENDENCY"){
    const pkg=nativeFailurePackage(result);
@@ -442,4 +490,4 @@ if(require.main===module){
  catch{console.error("[GITPLOG] MIGRATION_LOCKED");process.exit(1);}
  main(release).catch(e=>{release();const message=String(e.code||e.message||"UNKNOWN");console.error("[GITPLOG] LAUNCH_FAILED "+(/^[A-Z0-9_]{1,80}$/.test(message)?message:"VERIFICATION_FAILED"));process.exitCode=1;});
 }
-module.exports={TARGET,applyGitplogProfile,acquireLock,inventory,copyAuth,applyLocalVoicePolicy,summarizeAiRuntime,prepareInstall,recordActivation,assertMigrationContinuity,checkAuthCopy,run,commandStage,failureReason,nativeFailurePackage,installDependencies,recoverCanvas,assertReviewedLifecycles,smokeNativeDependencies};
+module.exports={TARGET,applyGitplogProfile,acquireLock,inventory,copyAuth,applyLocalVoicePolicy,summarizeAiRuntime,prepareInstall,recordActivation,assertMigrationContinuity,checkAuthCopy,run,commandStage,failureReason,nativeFailurePackage,installDependencies,recoverCanvas,assertReviewedLifecycles,smokeNativeDependencies,npmErrorCode,npmTransportEnv};

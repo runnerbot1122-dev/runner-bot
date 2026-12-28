@@ -153,3 +153,27 @@ test("native smoke probe exercises actual installed canvas, sharp and Gitplog wi
  const {smokeNativeDependencies}=require("../scripts/altare-gitplog-launch.cjs");
  smokeNativeDependencies(path.resolve(__dirname,".."));
 });
+
+test("npm deprecation warnings cannot misclassify dependency failures as native compilation",()=>{
+ const {failureReason,npmErrorCode}=require("../scripts/altare-gitplog-launch.cjs");
+ const warn="npm warn deprecated prebuild-install@7.1.3: no longer maintained\n";
+ assert.equal(failureReason({stderr:warn+"npm error code ETARGET\nnpm error notarget No matching version found"}),"NPM_VERSION_NOT_FOUND");
+ assert.equal(failureReason({stderr:warn+"npm error code 1\nnpm error unexpected failure"}),"NONZERO_EXIT");
+ assert.equal(failureReason({stderr:warn+"npm error code 128\nnpm error Host key verification failed."}),"GIT_ACCESS");
+ assert.equal(failureReason({stderr:warn+"npm error code 1\nnpm error gyp ERR! build error"}),"NATIVE_DEPENDENCY");
+ assert.equal(npmErrorCode({stderr:warn+"npm error code 128\n"}),"128");
+ assert.equal(npmErrorCode({stderr:"npm error code SECRET_TOKEN"}),"UNKNOWN");
+ assert.equal(npmErrorCode({debug:"123 error code ETARGET\n"}),"ETARGET");
+});
+test("npm uses scoped HTTPS rewrite for the exact public git dependency",()=>{
+ const {npmTransportEnv}=require("../scripts/altare-gitplog-launch.cjs");
+ const {spawnSync}=require("node:child_process");
+ const env=npmTransportEnv({PATH:process.env.PATH,HOME:process.env.HOME,GIT_CONFIG_NOSYSTEM:"1",GIT_CONFIG_GLOBAL:"/dev/null"});
+ for(const url of ["ssh://git@github.com/zqdevelopers/zq_baileys_helper.git","git@github.com:zqdevelopers/zq_baileys_helper.git"]){
+  const r=spawnSync("git",["ls-remote","--get-url",url],{env,encoding:"utf8"});
+  assert.equal(r.status,0);assert.equal(r.stdout.trim(),"https://github.com/zqdevelopers/zq_baileys_helper.git");
+ }
+ const other="ssh://git@github.com/example/other.git";
+ const r=spawnSync("git",["ls-remote","--get-url",other],{env,encoding:"utf8"});
+ assert.equal(r.status,0);assert.equal(r.stdout.trim(),other);
+});
