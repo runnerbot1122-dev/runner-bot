@@ -1,6 +1,7 @@
 "use strict";
 // Standalone acceptance runner; never imported by the production connection.
 const {installCandidateCodec,prepareOfflineCandidatePoll}=require("./aiPollCodecCandidate");
+const {generateVerifiedPoll}=require("./aiPollVerifiedMessage");
 const {createDevelopmentPollStore}=require("./aiPollDevelopmentStore");
 const PHONE=/^[1-9]\d{7,14}$/;
 function acceptanceConfig(account,recipient){
@@ -37,7 +38,7 @@ async function runAcceptance({baileys,account,recipient,connect,ask,report,now=D
             if(await ask("Para enviar APENAS esta enquete, digite ENVIAR TESTE "+(i+1)+": ")!=="ENVIAR TESTE "+(i+1))break;
             assertConnected();
             const r=await prepareOfflineCandidatePoll(p,{baileys,now});
-            const m=baileys.generateWAMessageFromContent(config.chat,r.message,{userJid:socket.user.id});
+            const m=generateVerifiedPoll(baileys,config.chat,r,socket.user.id);
             if(m?.key?.remoteJid!==config.chat||m.key.fromMe!==true||typeof m.key.id!=="string"||!m.key.id||
                !Buffer.from(baileys.proto.Message.encode(m.message).finish()).equals(r.bytes))throw Error("message_changed");
             assertConnected();

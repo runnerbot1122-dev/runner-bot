@@ -4,6 +4,7 @@
 const {randomBytes}=require("node:crypto");
 const {acceptanceConfig}=require("./aiPollAcceptanceRunner");
 const {installCandidateCodec,prepareOfflineCandidatePoll}=require("./aiPollCodecCandidate");
+const {generateVerifiedPoll}=require("./aiPollVerifiedMessage");
 const {createDevelopmentPollStore}=require("./aiPollDevelopmentStore");
 const {allowed}=require("./aiDeveloperInspector");
 const {allowedOwnerChat}=require("./aiOwnerChatAccess");
@@ -70,7 +71,7 @@ function createCanary({baileys,config,enabled=()=>false,now=Date.now,timeoutMs=1
         if(!["endDate","hideVoter","canAddOption"].some(k=>Object.hasOwn(p,k)))throw Error("not_advanced_poll");
         const prepared=await prepareOfflineCandidatePoll(p,{baileys,now});
         if(!consoleAuthorized(ctx)||generation!==mark||socket!==bound||now()>=deadline)throw Error("delivery_expired");
-        const m=baileys.generateWAMessageFromContent(chat,prepared.message,{userJid:bound.user.id});
+        const m=generateVerifiedPoll(baileys,chat,prepared,bound.user.id);
         if(m.key?.remoteJid!==chat||m.key.fromMe!==true||!Buffer.from(baileys.proto.Message.encode(m.message).finish()).equals(prepared.bytes))throw Error("message_changed");
         let used=false;
         return async()=>{
@@ -121,7 +122,7 @@ function createCanary({baileys,config,enabled=()=>false,now=Date.now,timeoutMs=1
         const task=Promise.resolve().then(async()=>{
             const prepared=await prepareOfflineCandidatePoll(plan.p,{baileys,now});
             if(!authorized(ctx)||disabled||now()>=plan.expiresAt||now()>=windowEnd)return "Teste cancelado antes do envio.";
-            const m=baileys.generateWAMessageFromContent(config.chat,prepared.message,{userJid:socket.user.id});
+            const m=generateVerifiedPoll(baileys,config.chat,prepared,socket.user.id);
             if(m.key?.remoteJid!==config.chat||m.key.fromMe!==true||!Buffer.from(baileys.proto.Message.encode(m.message).finish()).equals(prepared.bytes))throw Error("message_changed");
             store.save(m.key,config.sessionId,prepared.bytes);
             if(!authorized(ctx)||disabled||now()>=plan.expiresAt)return "Teste cancelado antes do envio.";
