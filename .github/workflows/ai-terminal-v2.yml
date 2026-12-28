@@ -166,7 +166,7 @@ jobs:
           image="runner-production-ci:$GITHUB_SHA"
           args=(--rm --network none --cap-drop ALL --security-opt no-new-privileges=true --pids-limit 128 --memory 768m --cpus 2)
           docker run "${args[@]}" "$image" node -e 'require("node:assert/strict").equal(Number(process.versions.node.split(".")[0]),24);require("canvas").createCanvas(2,2);require("sharp");console.log("NATIVE_DEPENDENCIES_OK")'
-          docker run "${args[@]}" "$image" node --input-type=module -e 'import { Sandbox } from "railway"; import assert from "node:assert/strict"; assert.equal(typeof Sandbox.create,"function"); await import("@whiskeysockets/baileys"); console.log("PRODUCTION_IMPORTS_OK")'
+          docker run "${args[@]}" "$image" node --input-type=module -e 'import { Sandbox } from "railway"; import assert from "node:assert/strict"; assert.equal(typeof Sandbox.create,"function"); const { createRequire } = await import("node:module"); const require = createRequire(import.meta.url); const { selectedPackage, sdkVersion } = require("./src/utils/aiPollSdkVersion.js"); const name = selectedPackage(); assert.equal(name,"gitplog"); const sdk = require(name); assert.equal(sdkVersion(sdk),"1.1.1"); assert.equal(typeof sdk.proto.Message.encode,"function"); assert.equal(typeof sdk.generateWAMessageContent,"function"); console.log("PRODUCTION_IMPORTS_OK",name,sdkVersion(sdk))'
           docker run "${args[@]}" "$image" node --test tests/ai-sandbox-worker.test.js tests/ai-railway-sandbox-factory.test.js tests/ai-sandbox-worker-config.test.js
           docker run "${args[@]}" "$image" ffmpeg -version
           docker run "${args[@]}" "$image" python3 --version
@@ -214,9 +214,10 @@ jobs:
             echo "::error::Exact historical Plogme archive unavailable; independent schema audit remains blocked."
             exit 1
           fi
-          # Legacy monkey-patch experiments remain on the 6.7.24 branch.
-          # Native v7 uses the same independently decoded 81 wire combinations.
-          if [ "$(node -p 'require("./node_modules/@whiskeysockets/baileys/package.json").version')" = "7.2.1" ]; then
+          # Gitplog and native v7 must pass the same independently decoded 81 wire combinations.
+          # Historical monkey-patch experiments belong only to the legacy 6.7.24 codec.
+          sdk_version="$(node -e 'const {selectedPackage,sdkVersion}=require("./src/utils/aiPollSdkVersion"); process.stdout.write(sdkVersion(require(selectedPackage())))')"
+          if [ "$sdk_version" = "7.2.1" ] || [ "$sdk_version" = "1.1.1" ]; then
             AI_PLOGME_SCHEMA="$work/schema.proto" node --test --test-name-pattern='independent decoder using exact pinned Plogme schema recognizes all extension combinations' tests/ai-poll-plogme-schema.test.js
           else
             AI_PLOGME_SCHEMA="$work/schema.proto" node --test tests/ai-poll-plogme-schema.test.js
