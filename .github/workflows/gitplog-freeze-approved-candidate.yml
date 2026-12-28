@@ -1,0 +1,116 @@
+name: Freeze approved Gitplog candidate
+on:
+  push:
+    branches: [feat/gitplog-single-sdk-migration]
+    paths: ['.github/workflows/gitplog-freeze-approved-candidate.yml']
+permissions:
+  contents: read
+jobs:
+  freeze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 7f32be2d71228b91d5a8b0964ae9a69583516f74
+          persist-credentials: false
+      - name: Retrieve exact approved dependency lock
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/approved"
+          gh run download 52209100985 --repo "$GITHUB_REPOSITORY" --name gitplog-single-sdk-candidate --dir "$RUNNER_TEMP/approved"
+          cd "$RUNNER_TEMP/approved"
+          sha256sum -c <<'HASHES'
+          8ea7d9c814cca120f5ecbbbe0d72f5613706bb5550c10aac5ff62eff52322775  package-lock.json
+          b31259ec46bd7f516d17f4c9e960f12caa2af99e4fbf09cf1b8c4c908a8581c8  package.json
+          16d629f2ee03a25d1510a987b7cd7b867c92ba5e47bada92e6cf5ed4e5f9f8c7  gitplog-migration-inventory.json
+          b58c7366d3db0952145b7e43e929ad346613b624f6c19d8a86fa8baa263e6410  regression.json
+          HASHES
+      - name: Materialize exact candidate without installing or executing dependencies
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/frozen-stage"
+          mkdir -p "$stage"
+          git archive HEAD | tar -x -C "$stage"
+          rm -rf "$stage/src/sessions" "$stage/sessions" "$stage/src/database/storage"
+          find "$stage" -type f \( -name '.env' -o -name '.env.*' -o -name 'creds.json' -o -name '.altare-live.env' -o -name '.altare-preflight.env' \) -delete
+          mkdir -p "$stage/src/sessions" "$stage/src/database/storage"
+          for name in groups.json scheduledTasks.json users.json; do printf '{}\n' > "$stage/src/database/storage/$name"; done
+          touch "$stage/.gitplog-migration-stage"
+          node "$stage/scripts/prepare-gitplog-migration.cjs" stage "$stage"
+          cmp "$stage/package.json" "$RUNNER_TEMP/approved/package.json"
+          cmp "$stage/gitplog-migration-inventory.json" "$RUNNER_TEMP/approved/gitplog-migration-inventory.json"
+          cp "$RUNNER_TEMP/approved/package-lock.json" "$stage/package-lock.json"
+          node "$stage/scripts/prepare-gitplog-migration.cjs" check-lock "$stage"
+          python3 - "$stage" "$RUNNER_TEMP/approved" <<'PY'
+          import pathlib,json,shutil,sys,subprocess
+          stage,approved=map(pathlib.Path,sys.argv[1:])
+          inventory=json.loads((approved/'gitplog-migration-inventory.json').read_text())
+          result=json.loads((approved/'regression.json').read_text())
+          assert result['probe_exit']==result['suite_exit']==result['summary']['fail']==0
+          assert result['summary']['pass']==957 and result['live_tested'] is False
+          assert inventory['liveBoot']=='blocked'
+          paths=inventory['modifiedSources']+['package.json','package-lock.json']
+          assert len(paths)==len(set(paths))
+          for name in paths:
+              p=pathlib.PurePosixPath(name)
+              assert not p.is_absolute() and '..' not in p.parts
+              assert name in ('package.json','package-lock.json') or p.parts[0] in ('src','tests','figurinha-com-som','packages')
+              assert not any(x in ('sessions','storage','.git','node_modules') for x in p.parts)
+              src=stage/name
+              dst=pathlib.Path(name)
+              assert src.is_file() and dst.is_file() and not src.is_symlink() and not dst.is_symlink()
+              shutil.copyfile(src,dst)
+          subprocess.run(['git','diff','--check'],check=True)
+          changed=set(subprocess.check_output(['git','diff','--name-only'],text=True).splitlines())
+          assert changed==set(paths),(changed^set(paths))
+          assert 'GITPLOG_OFFLINE_MIGRATION_ONLY' in pathlib.Path('src/utils/gitplogBootMode.js').read_text()
+          print('FROZEN_SOURCE_FILES',len(paths))
+          PY
+          mkdir -p "$RUNNER_TEMP/frozen-report"
+          git diff --binary --full-index > "$RUNNER_TEMP/frozen-report/candidate.patch"
+          cp "$RUNNER_TEMP/approved/"*.json "$RUNNER_TEMP/frozen-report/"
+          sha256sum "$RUNNER_TEMP/frozen-report/candidate.patch"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frozen-gitplog-candidate
+          path: ${{ runner.temp }}/frozen-report/
+          retention-days: 7
+  publish-offline-branch:
+    needs: freeze
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 7f32be2d71228b91d5a8b0964ae9a69583516f74
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: frozen-gitplog-candidate
+          path: ${{ runner.temp }}/frozen-report
+      - name: Publish offline-only snapshot to a new branch, never main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          branch='migration/gitplog-single-sdk-frozen'
+          git apply --check "$RUNNER_TEMP/frozen-report/candidate.patch"
+          git apply "$RUNNER_TEMP/frozen-report/candidate.patch"
+          printf '%s  %s\n' '8ea7d9c814cca120f5ecbbbe0d72f5613706bb5550c10aac5ff62eff52322775' package-lock.json 'b31259ec46bd7f516d17f4c9e960f12caa2af99e4fbf09cf1b8c4c908a8581c8' package.json | sha256sum -c -
+          grep -q GITPLOG_OFFLINE_MIGRATION_ONLY src/utils/gitplogBootMode.js
+          git diff --check
+          git config user.name 'Gitplog migration snapshot'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -u
+          git -c core.hooksPath=/dev/null commit -m 'Freeze tested Gitplog-only candidate; live boot remains blocked'
+          gh auth setup-git
+          git push origin "HEAD:refs/heads/$branch"
+          echo "FROZEN_GITPLOG_COMMIT $(git rev-parse HEAD)"
