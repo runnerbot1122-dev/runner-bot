@@ -1,0 +1,264 @@
+"use strict";
+// Standalone Altare migration launcher. Old checkout is never overwritten.
+const fs=require("node:fs"),fsp=require("node:fs/promises"),path=require("node:path"),os=require("node:os");
+const {spawn,spawnSync}=require("node:child_process"),{createHash}=require("node:crypto"),{parseEnv}=require("node:util");
+const TARGET="3514ed5c89c458a250ebac0f55af2d69190dabc6";
+const dir=path.join(__dirname,"runner-gitplog-3514ed5");
+const oldDir=path.join(__dirname,"runner-candidate-5702786");
+const relativeAuth="src/sessions/local-session-nova";
+const CHECKER="\"use strict\";\nconst assert=require(\"node:assert/strict\"),sdk=require(\"gitplog\");\nasync function check(dir){\n assert.throws(()=>require.resolve(\"@whiskeysockets/baileys\"),{code:\"MODULE_NOT_FOUND\"});\n const {state,saveCreds}=await sdk.useMultiFileAuthState(dir);\n assert.equal(state.creds.registered,true);\n for(const k of [\"noiseKey\",\"signedIdentityKey\",\"signedPreKey\",\"me\"])assert.ok(state.creds[k]);\n await saveCreds();\n const reopened=await sdk.useMultiFileAuthState(dir);\n assert.deepEqual(reopened.state.creds,state.creds);\n}\nif(require.main===module)check(process.argv[2]).catch(()=>{console.error(\"AUTH_COMPATIBILITY_FAILED\");process.exitCode=1;});\nmodule.exports={check};\n";
+const REPO="https://github.com/runnerbot1122-dev/runner-bot.git";
+function inventory(dir){
+ const st=fs.lstatSync(dir);
+ if(!st.isDirectory()||st.isSymbolicLink())throw Error("AUTH_DIRECTORY_INVALID");
+ const entries=fs.readdirSync(dir).sort();
+ if(entries.length<1||entries.length>20000||!entries.includes("creds.json"))throw Error("AUTH_INVENTORY_INVALID");
+ let total=0;
+ return entries.map(name=>{
+  if(!/^[a-zA-Z0-9_@.+-]+\.json$/.test(name))throw Error("AUTH_FILENAME_INVALID");
+  const file=path.join(dir,name),s=fs.lstatSync(file);
+  if(!s.isFile()||s.isSymbolicLink()||s.size<1||s.size>8*1024*1024)throw Error("AUTH_FILE_INVALID");
+  total+=s.size;if(total>128*1024*1024)throw Error("AUTH_SIZE_LIMIT");
+  const fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);
+  try{
+   const b=fs.readFileSync(fd);
+   if(b.length!==s.size)throw Error("AUTH_SOURCE_CHANGED");
+   return {name,size:s.size,hash:createHash("sha256").update(b).digest("hex")};
+  }finally{fs.closeSync(fd);}
+ });
+}
+function copyAuth(source,dest){
+ const before=inventory(source);
+ fs.mkdirSync(dest,{mode:0o700});
+ try{
+  for(const item of before){
+   const src=path.join(source,item.name),fd=fs.openSync(src,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);
+   try{
+    const stat=fs.fstatSync(fd);
+    if(!stat.isFile()||stat.size!==item.size)throw Error("AUTH_SOURCE_CHANGED");
+    const bytes=fs.readFileSync(fd);
+    if(createHash("sha256").update(bytes).digest("hex")!==item.hash)throw Error("AUTH_SOURCE_CHANGED");
+    fs.writeFileSync(path.join(dest,item.name),bytes,{mode:0o600,flag:"wx"});
+   }finally{fs.closeSync(fd);}
+  }
+  if(JSON.stringify(inventory(source))!==JSON.stringify(before)||JSON.stringify(inventory(dest))!==JSON.stringify(before))throw Error("AUTH_SOURCE_CHANGED");
+  return before.length;
+ }catch(e){fs.rmSync(dest,{recursive:true,force:true});throw e;}
+}
+function run(dir,cmd,args,{timeout=180000,capture=false}={}){
+ const env=Object.fromEntries(["PATH","HOME","USER","LANG","LC_ALL","TMPDIR"].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
+ Object.assign(env,{CI:"true",GIT_TERMINAL_PROMPT:"0",GIT_CONFIG_NOSYSTEM:"1",GIT_CONFIG_GLOBAL:"/dev/null"});
+ const result=spawnSync(cmd,args,{cwd:dir,env,timeout,encoding:"utf8",stdio:capture?["ignore","pipe","ignore"]:["ignore","ignore","ignore"]});
+ if(result.status!==0||result.error)throw Error("PREFLIGHT_COMMAND_FAILED");
+ return capture?result.stdout.trim():undefined;
+}
+const vaultKeys=['SUPABASE_URL','SUPABASE_SECRET_KEY','SESSION_VAULT_KEY','RUNNER_VAULT_SESSION_ID'];
+const optionalKeys=['PAIRING_PHONE_NUMBER','GEMINI_API_KEY','GEMINI_MODEL','GROQ_API_KEY','GROQ_MODEL','OPENROUTER_API_KEY','OPENROUTER_MODEL','ANTHROPIC_API_KEY','CLAUDE_MODEL','NVIDIA_API_KEY','NVIDIA_MODEL','RUNNER_MEDIA_URL','RUNNER_MEDIA_API_KEY','KNIGHTBOT_API_KEY','API_URL','RUNNER_ALTARE_LIVE','RUNNER_ALTARE_PAIRING','RUNNER_MEDIA_AUTHORIZED_VIDEO_IDS'];
+function readPrivate(name,allowed){
+ const file=path.join(__dirname,name);
+ const st=fs.lstatSync(file);
+ if(!st.isFile()||st.isSymbolicLink()||st.size>32768||(st.mode&0o077)!==0)throw Error('PRIVATE_CONFIG_PERMISSIONS');
+ const cfg=parseEnv(fs.readFileSync(file,'utf8'));
+ if(Object.keys(cfg).some(k=>!allowed.includes(k)))throw Error('PRIVATE_CONFIG_UNKNOWN_KEY');
+ return cfg;
+}
+
+function assertDirectory(p){
+ const s=fs.lstatSync(p);
+ if(!s.isDirectory()||s.isSymbolicLink())throw Error("MIGRATION_DIRECTORY_INVALID");
+}
+function authDirectory(root){
+ assertDirectory(root);
+ for(const part of ["src","sessions","local-session-nova"]){root=path.join(root,part);assertDirectory(root);}
+ return root;
+}
+function assertStopped(root){
+ // Altare is Linux; fail closed if a different process has either checkout as cwd.
+ for(const name of fs.readdirSync("/proc").filter(n=>/^\d+$/.test(n))){
+  if(Number(name)===process.pid)continue;
+  let cwd;
+  try{cwd=fs.readlinkSync("/proc/"+name+"/cwd");}
+  catch(e){if(["ENOENT","ESRCH","EACCES","EPERM"].includes(e.code))continue;throw e;}
+  if(cwd===root||cwd.startsWith(root+"/"))throw Error("EXISTING_BOT_PROCESS");
+ }
+}
+function acquireLock(root){
+ const lock=path.join(root,".altare-gitplog-migration.lock");
+ const fd=fs.openSync(lock,"wx",0o600);
+ fs.writeFileSync(fd,String(process.pid));fs.closeSync(fd);
+ let released=false;
+ return ()=>{if(!released){released=true;fs.unlinkSync(lock);}};
+}
+function checkAuthCopy(app,auth){
+ const temp=fs.mkdtempSync(path.join(__dirname,".gitplog-auth-check-"));
+ try{
+  const copy=path.join(temp,"session");copyAuth(auth,copy);
+  const script=path.join(temp,"check.cjs");
+  // Resolve the sole installed SDK from the app, without loading the old checkout.
+  const code=CHECKER.replace('require("gitplog")','require(require("node:module").createRequire('+JSON.stringify(path.join(app,"package.json"))+').resolve("gitplog"))').replace('require.resolve("@whiskeysockets/baileys")','require("node:module").createRequire('+JSON.stringify(path.join(app,"package.json"))+').resolve("@whiskeysockets/baileys")');
+  fs.writeFileSync(script,code,{flag:"wx",mode:0o600});
+  run(app,process.execPath,[script,copy]);
+ }finally{fs.rmSync(temp,{recursive:true,force:true});}
+}
+function prepareInstall(){
+ if(Number(process.versions.node.split(".")[0])<24)throw Error("NODE_24_REQUIRED");
+ assertStopped(oldDir);assertStopped(dir);
+ if(fs.existsSync(dir)){
+  assertDirectory(dir);
+  if(run(dir,"git",["rev-parse","HEAD"],{capture:true})!==TARGET)throw Error("FETCH_MISMATCH");
+  run(dir,process.execPath,["scripts/prepare-gitplog-migration.cjs","check-lock","."]);
+  if(run(dir,"git",["status","--porcelain","--","package.json","package-lock.json","src","scripts","index.js","pairing-server.js"],{capture:true}).split("\n").some(line=>line&&!line.endsWith("src/config/config.js")))throw Error("LOCAL_CHANGES_PRESENT");
+  const auth=authDirectory(dir);checkAuthCopy(dir,auth);
+  return;
+ }
+ const source=authDirectory(oldDir);
+ const stage=fs.mkdtempSync(path.join(__dirname,".runner-gitplog-install-"));
+ let installed=false;
+ try{
+  run(stage,"git",["init","-q"]);
+  run(stage,"git",["-c","core.hooksPath=/dev/null","fetch","--depth=1",REPO,TARGET]);
+  if(run(stage,"git",["rev-parse","FETCH_HEAD"],{capture:true})!==TARGET)throw Error("FETCH_MISMATCH");
+  run(stage,"git",["-c","core.hooksPath=/dev/null","checkout","--detach",TARGET]);
+  run(stage,process.execPath,["scripts/prepare-gitplog-migration.cjs","check-lock","."]);
+  run(stage,"npm",["ci","--no-audit","--no-fund"],{timeout:600000});
+  run(stage,process.execPath,["scripts/prepare-gitplog-migration.cjs","check-lock","."]);
+  run(stage,process.execPath,["scripts/gitplog-auth-roundtrip.cjs"]);
+  assertStopped(oldDir);
+  checkAuthCopy(stage,source);
+  const parent=path.join(stage,"src/sessions");fs.mkdirSync(parent,{recursive:true,mode:0o700});assertDirectory(parent);
+  const dest=path.join(stage,relativeAuth);
+  copyAuth(source,dest);
+  const config=path.join(oldDir,"src/config/config.js"),s=fs.lstatSync(config);
+  if(!s.isFile()||s.isSymbolicLink()||s.size>65536)throw Error("LOCAL_CONFIG_INVALID");
+  fs.copyFileSync(config,path.join(stage,"src/config/config.js"));
+  run(stage,process.execPath,["--check","src/config/config.js"]);
+  if(fs.existsSync(dir))throw Error("MIGRATION_DESTINATION_EXISTS");
+  fs.renameSync(stage,dir);installed=true;
+ }finally{if(!installed)fs.rmSync(stage,{recursive:true,force:true});}
+ console.log("[GITPLOG] ISOLATED_INSTALL_OK "+TARGET);
+}
+function applyGitplogProfile(env){
+ Object.assign(env,{RUNNER_SDK:"gitplog",RUNNER_GITPLOG_LIVE:"true",RUNNER_GITPLOG_LIVE_SESSION:"local-session-nova",RUNNER_ALTARE_PAIRING:"false",BOT_DEV_POLL_ACCEPTANCE:"false",BOT_DEV_POLL_NATIVE_BASELINE:"false"});
+ return env;
+}
+function localPreflight(){
+ const safeEnv={PATH:process.env.PATH||'/usr/bin:/bin',LANG:'C'};
+ const check=(cmd,args)=>{const result=spawnSync(cmd,args,{env:safeEnv,encoding:'utf8',timeout:5000,stdio:['ignore','pipe','pipe']});return result.status===0;};
+ const read=p=>{try{return fs.readFileSync(p,'utf8').trim();}catch{return null;}};
+ const mib=n=>Math.floor(n/1048576);
+ const disk=fs.statfsSync(__dirname);
+ const memoryLimit=read('/sys/fs/cgroup/memory.max')||read('/sys/fs/cgroup/memory/memory.limit_in_bytes');
+ const memoryCurrent=read('/sys/fs/cgroup/memory.current')||read('/sys/fs/cgroup/memory/memory.usage_in_bytes');
+ const cpuQuota=read('/sys/fs/cgroup/cpu.max');
+ const cpuInfo=read('/proc/cpuinfo')||'';
+ const flags=['avx','avx2','fma','sse4_1'].filter(f=>new RegExp('(?:^|\\s)'+f+'(?:\\s|$)').test(cpuInfo));
+ console.log('[LOCAL] arch='+process.arch+' os='+process.platform+' cpus='+os.availableParallelism()+' cpu_quota='+(cpuQuota&&/^(?:max|\\d+) \\d+$/.test(cpuQuota)?cpuQuota:'unknown'));
+ console.log('[LOCAL] memory_limit_mib='+(memoryLimit&&/^\\d+$/.test(memoryLimit)?mib(Number(memoryLimit)):'unknown')+' memory_used_mib='+(memoryCurrent&&/^\\d+$/.test(memoryCurrent)?mib(Number(memoryCurrent)):'unknown')+' disk_free_mib='+mib(disk.bavail*disk.bsize));
+ console.log('[LOCAL] cpu_flags='+flags.join(','));
+ for(const [name,cmd,args] of [['python','python3',['--version']],['venv','python3',['-c','import venv']],['pip','python3',['-m','pip','--version']],['cmake','cmake',['--version']],['cxx','c++',['--version']],['make','make',['--version']],['ffmpeg','ffmpeg',['-version']],['ffprobe','ffprobe',['-version']]])console.log('[LOCAL] '+name+'='+check(cmd,args));
+ console.log('[LOCAL] ALTARE_LOCAL_PREFLIGHT_COMPLETE (no model installed or inference run)');
+}
+// This release explicitly opts into text generation from locally recognized speech.
+function applyLocalVoicePolicy(env,ready){
+ env.BOT_LOCAL_VOICE_REPLY=ready?'true':'false';
+ if(ready)env.BOT_LOCAL_TRANSCRIPTION='true';
+ else delete env.BOT_LOCAL_TRANSCRIPTION;
+ return env;
+}
+function summarizeAiRuntime(env){
+ const keys={gemini:'GEMINI_API_KEY',openrouter:'OPENROUTER_API_KEY',nvidia:'NVIDIA_API_KEY',groq:'GROQ_API_KEY',claude:'ANTHROPIC_API_KEY'};
+ const configured=p=>typeof env[keys[p]]==='string'&&env[keys[p]].trim().length>0;
+ return {naturalDefaultChain:['gemini','openrouter','nvidia'].filter(configured),otherConfiguredTextProviders:['groq','claude'].filter(configured),localTranscription:env.BOT_LOCAL_TRANSCRIPTION==='true',localVoiceReply:env.BOT_LOCAL_VOICE_REPLY==='true',progressiveText:env.BOT_AI_PROGRESSIVE_TEXT==='true',personalization:env.BOT_AI_PERSONALIZED_REPLY!=='false',tts:env.BOT_VOICE_TTS!=='false'};
+}
+async function main(release){
+ const vaultConfig=readPrivate('.altare-preflight.env',vaultKeys);
+ if(vaultKeys.some(k=>!vaultConfig[k]))throw Error('VAULT_CONFIG_MISSING');
+ const live=readPrivate('.altare-live.env',optionalKeys);
+ if(!['false','true'].includes(live.RUNNER_ALTARE_LIVE||'false')||!['false','true'].includes(live.RUNNER_ALTARE_PAIRING||'false'))throw Error('ACTIVATION_FLAG_INVALID');
+ if(live.RUNNER_ALTARE_LIVE!=='true'||live.RUNNER_ALTARE_PAIRING!=='false')throw Error('LIVE_SESSION_FLAGS_REQUIRED');
+ prepareInstall();
+ const env=Object.fromEntries(['PATH','HOME','USER','LANG','LC_ALL','TMPDIR'].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
+ for(const [k,v] of Object.entries({...vaultConfig,...live}))if(v)env[k]=v;
+ // This launcher explicitly opts into the private Storage pilot; a missing or
+ // invalid file must never silently switch uploads to a public provider.
+ const {loadAltareStorageConfig}=require(path.join(dir,'scripts/altare-storage-config.cjs'));
+ const mediaStorage=loadAltareStorageConfig(__dirname);
+ Object.assign(env,{RUNNER_MEDIA_LINK_PROVIDER:'supabase'},mediaStorage.env);
+ console.log('[STORAGE] ALTARE_PRIVATE_STORAGE_'+mediaStorage.status);
+ Object.assign(env,{RUNNER_HOST:'altare',RUNNER_AUTH_STORE:'local',RUNNER_SETTINGS_STORE:'supabase',NODE_ENV:'production',PORT:'27906',RUNNER_ALTARE_PAIRING:live.RUNNER_ALTARE_PAIRING||'false',BOT_AI_MULTIMODAL:'true',BOT_VOICE_TTS:'true',BOT_DEV_ORCHESTRATOR:'false',RUNNER_MEDIA_DIRECT_YTDLP:'true',RUNNER_MEDIA_EXTERNAL_AUDIO_ENABLED:'true',BOT_DEV_POLL_ACCEPTANCE:'false',BOT_DEV_POLL_NATIVE_BASELINE:'false'});
+ if(fs.existsSync(path.join(dir,'.env')))throw Error('UNEXPECTED_PROJECT_ENV');
+ const {altareBootOptions}=require(path.join(dir,'src/core/altareBootOptions'));
+ const opts=altareBootOptions(env,'local-session-nova');
+ if(!opts||!opts.id)throw Error('BOOT_CONFIG_INVALID');
+ if(live.PAIRING_PHONE_NUMBER&&!/^[1-9][0-9]{7,14}$/.test(live.PAIRING_PHONE_NUMBER))throw Error('PAIRING_NUMBER_INVALID');
+ if(Boolean(live.RUNNER_MEDIA_URL)!==Boolean(live.RUNNER_MEDIA_API_KEY))throw Error('MEDIA_CONFIG_INCOMPLETE');
+ if(live.RUNNER_MEDIA_URL){
+   const u=new URL(live.RUNNER_MEDIA_URL);
+   if(u.origin!=='https://runner-media-engine-production.up.railway.app'||u.pathname!=='/'||u.username||u.password||u.search||u.hash)throw Error('MEDIA_URL_INVALID');
+ }
+ const {settingsMode}=require(path.join(dir,'src/core/settingsStoragePath'));
+ const {createSessionVault}=require(path.join(dir,'src/utils/sessionVault'));
+ const {readSnapshot,restoreSnapshot}=require(path.join(dir,'src/core/settingsVaultRuntime'));
+ const {verifySettings}=require(path.join(dir,'scripts/render-entrypoint'));
+ const remote=settingsMode(env);
+ const vault=createSessionVault({url:env.SUPABASE_URL,apiKey:env.SUPABASE_SECRET_KEY,key:env.SESSION_VAULT_KEY});
+ const tmp=await fsp.mkdtemp(path.join(os.tmpdir(),'altare-launch-'));
+ try{const r=await verifySettings({vault,namespace:remote.namespace,storageDir:tmp,readSnapshot,restoreSnapshot});console.log('[LAUNCH] SETTINGS_OK revision '+r.revision);}
+ finally{await fsp.rm(tmp,{recursive:true,force:true});}
+ console.log('[LAUNCH] IA configurada: '+['GEMINI_API_KEY','GROQ_API_KEY','OPENROUTER_API_KEY','ANTHROPIC_API_KEY','NVIDIA_API_KEY'].filter(k=>Boolean(live[k])).length+' provedor(es)');
+ console.log('[LAUNCH] Media Engine configurado: '+Boolean(live.RUNNER_MEDIA_API_KEY));
+ console.log('[LAUNCH] Multimidia independente: true');
+ console.log('[LAUNCH] Play local yt-dlp: true');
+ console.log('[LAUNCH] Numero de pareamento configurado: '+Boolean(live.PAIRING_PHONE_NUMBER));
+ if(live.RUNNER_ALTARE_LIVE!=='true'){
+   console.log('[LAUNCH] ALTARE_CONFIG_OK; WhatsApp DESATIVADO');
+   setInterval(()=>{},60000);return;
+ }
+ const credsPath=path.join(dir,'src/sessions/local-session-nova/creds.json');
+ let registered=false;
+ try{const st=fs.lstatSync(credsPath);if(!st.isFile()||st.isSymbolicLink()||st.size>1048576)throw Error('LOCAL_AUTH_INVALID');registered=JSON.parse(fs.readFileSync(credsPath,'utf8')).registered===true;}
+ catch(e){if(e.code!=='ENOENT')throw Error('LOCAL_AUTH_INVALID');}
+ if(!registered&&(!opts.pairingNumber||live.RUNNER_ALTARE_PAIRING!=='true'))throw Error('PAIRING_NOT_AUTHORIZED');
+ if(registered)env.RUNNER_ALTARE_PAIRING='false';
+ try{localPreflight();}catch{console.warn('[LOCAL] PREFLIGHT_FAILED');}
+ // Preserve the configured Gemini key and model alongside the other providers.
+ // Local Whisper remains preferred when its model files are verified.
+ applyLocalVoicePolicy(env,false);
+ const whisper=path.join(__dirname,'runner-local-models','whisper-v1.7.6');
+ try{
+   const {createHash}=require('node:crypto');
+   const model=path.join(whisper,'ggml-tiny.bin'),bin=path.join(whisper,'whisper-cli');
+   for(const f of [model,bin]){const st=fs.lstatSync(f);if(!st.isFile()||st.isSymbolicLink()||st.size<1||st.size>128*1024*1024)throw Error('WHISPER_FILE_INVALID');}
+   const hash=createHash('sha1');for await(const b of fs.createReadStream(model))hash.update(b);
+   if(hash.digest('hex')!=='bd577a113a864445d4c299885e0cb97d4ba92b5f')throw Error('WHISPER_MODEL_HASH');
+   fs.accessSync(bin,fs.constants.X_OK);
+   applyLocalVoicePolicy(env,true);env.RUNNER_LOCAL_WHISPER_DIR=whisper;
+   console.log('[WHISPER] LOCAL_TRANSCRIPTION_ENABLED');
+   console.log('[AI] LOCAL_VOICE_REPLY_ENABLED');
+ }catch{console.warn('[WHISPER] LOCAL_TRANSCRIPTION_NOT_READY');}
+ // When Whisper is ready, only the recognized text enters the text provider chain.
+ applyGitplogProfile(env);
+ require(path.join(dir,'src/utils/gitplogBootMode')).assertLiveSdkMode(env);
+ env.BOT_AI_LOCAL_OCR='false';
+ env.BOT_VOICE_TTS='false';
+ env.BOT_AI_PROGRESSIVE_TEXT='true';
+ console.log('[AI] PROGRESSIVE_COMPLETED_TEXT_ENABLED');
+ console.log('[AI] OCCASIONAL_REPLY_PERSONALIZATION_ENABLED');
+ console.log('[AI] LOCAL_OCR_DISABLED; no provider changes');
+ console.log('[AI] EFFECTIVE_RUNTIME '+JSON.stringify(summarizeAiRuntime(env)));
+ console.log('[LAUNCH] Gemini '+(String(env.GEMINI_API_KEY||'').trim()?'configurado':'sem chave configurada')+'; fallback textual preservado.');
+ console.log('[LAUNCH] Inicializando sessao local do Runner Bot.');
+ assertStopped(oldDir);assertStopped(dir);
+ const child=spawn(process.execPath,['index.js'],{cwd:dir,env,stdio:['ignore','inherit','inherit']});
+ for(const signal of ['SIGINT','SIGTERM','SIGHUP'])process.on(signal,()=>{child.kill(signal);});
+ child.on('error',()=>{console.error('[LAUNCH] CHILD_START_FAILED');release();process.exit(1);});
+ child.on('exit',(code)=>{release();process.exit(code??1);});
+}
+
+if(require.main===module){
+ let release;
+ try{release=acquireLock(__dirname);}
+ catch{console.error("[GITPLOG] MIGRATION_LOCKED");process.exit(1);}
+ main(release).catch(e=>{release();const message=String(e.code||e.message||"UNKNOWN");console.error("[GITPLOG] LAUNCH_FAILED "+(/^[A-Z0-9_]{1,80}$/.test(message)?message:"VERIFICATION_FAILED"));process.exitCode=1;});
+}
+module.exports={TARGET,applyGitplogProfile,acquireLock,inventory,copyAuth,applyLocalVoicePolicy,summarizeAiRuntime};
