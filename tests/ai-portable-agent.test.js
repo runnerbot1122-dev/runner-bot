@@ -151,3 +151,28 @@ test("short continuation, explicit commands and technical requests are not class
  assert.equal((await f.ask("Como funciona o bot?")).text,"Resposta técnica");
  assert.equal(plans,1);
 });
+
+test("planner history budget keeps recent complete turns and protects the full current goal and catalog",async()=>{
+ const {MAX_HISTORY_BYTES}=require("../src/utils/aiPlannerContextBudget");
+ const prior=Array.from({length:3},(_,i)=>[{role:"user",content:"pedido "+i+" "+("漢".repeat(1300))},{role:"assistant",content:"resposta "+i+" "+("字".repeat(1300))}]).flat();
+ const current="Objetivo atual "+ "x".repeat(2100);
+ const declarations=[{name:"show_menu",description:"full schema",parameters:{type:"object",properties:{}}}];
+ await planWithTextProvider({messages:[{role:"system",content:"protected instructions"},...prior,{role:"user",content:current}],declarations,provider:"gemini"},{ask:async(_p,m)=>{
+  const data=JSON.parse(m[1].content);
+  assert.deepEqual(data.historico,prior.slice(-2));
+  assert.ok(Buffer.byteLength(JSON.stringify(data.historico),"utf8")<=MAX_HISTORY_BYTES);
+  assert.equal(data.historico_incompleto,true);
+  assert.equal(data.pedido_atual,current);
+  assert.deepEqual(data.catalogo,declarations);
+  assert.match(m[0].content,/protected instructions/);
+  assert.match(m[0].content,/peça esclarecimento/);
+  return {text:JSON.stringify({steps:[menu]}),provider:"gemini"};
+ }});
+});
+test("history budget does not split turns or resurrect older history across a malformed gap",()=>{
+ const {plannerHistory}=require("../src/utils/aiPlannerContextBudget");
+ const old=[{role:"user",content:"old"},{role:"assistant",content:"old answer"}],recent=[{role:"user",content:"new"},{role:"assistant",content:"new answer"}],current={role:"user",content:"current"};
+ assert.deepEqual(plannerHistory([...old,...recent,current]),{entries:[...old,...recent],omitted:0});
+ assert.deepEqual(plannerHistory([...old,{role:"user",content:"unpaired"},...recent,current]),{entries:recent,omitted:3});
+ assert.deepEqual(plannerHistory([...old,{role:"user",content:"oversized"},{role:"assistant",content:"x".repeat(2001)},current]),{entries:[],omitted:4});
+});
