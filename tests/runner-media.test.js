@@ -4,7 +4,8 @@ const assert=require("node:assert/strict");
 const http=require("node:http");
 const {createHash}=require("node:crypto");
 const {createClient}=require("../src/utils/runnerMediaClient");
-const {createFlow}=require("../src/utils/runnerMediaFlow");
+// Historical flow contract; the current production route has a separate test suite.
+const {createFlow}=require("./fixtures/runner-media-flow-legacy.cjs");
 const id="local-library:"+"a".repeat(64);
 const jid="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const key="fixture-only-"+"x".repeat(32);

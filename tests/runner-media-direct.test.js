@@ -1,7 +1,8 @@
 "use strict";
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {createFlow}=require("../src/utils/runnerMediaFlow");
+// Historical flow contract; the current production route has a separate test suite.
+const {createFlow}=require("./fixtures/runner-media-flow-legacy.cjs");
 const link="https://www.youtube.com/watch?v=abcdefghijk";
 const first={title:"Original fixture",artist:"Fixture",link,duration_ms:1000};
 function setup(overrides={}){

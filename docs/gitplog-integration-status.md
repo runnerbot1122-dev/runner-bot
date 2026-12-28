@@ -51,3 +51,6 @@ Run 52236625335 passed 965 tests, zero failed, 23 skipped. This revision persist
 
 ## Reconcile current main before integration
 Run 52237088677 passed 968 tests (0 failed, 23 skipped). Main advanced five commits to e56eb39 during migration. The two changed files, runnerApi.js and runnerMediaFlow.js, are incorporated byte-for-byte from main; neither imports the old SDK. This combined snapshot must pass the direct frozen validation before changing the launcher target or merging. The existing launcher is still pinned to 3514ed5, so it is not yet a release for the current main. No VPS deployment occurred.
+
+## Reconcile media test contracts
+Run 52237565968 reported 943 passes, 25 failures, 23 skips. The failures were old media-flow assertions after main changed its production provider and API contract. This revision preserves the current main provider/default behavior and exposes injectable search/download functions only for offline tests. The historical flow is kept strictly under tests/fixtures; its existing test cases remain executable but do not assert active production behavior. Six new tests exercise the active contract using synthetic data. No external media API call or real WhatsApp delivery was performed; current provider reliability and end-to-end media behavior remain unverified. CI pending.

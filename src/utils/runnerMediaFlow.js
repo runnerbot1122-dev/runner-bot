@@ -8,6 +8,8 @@ const TOKEN = /^[a-f0-9]{32}$/;
 
 function createFlow({
     logger = console,
+    searchTracks = buscarYoutube,
+    downloadTrack = baixarAudio,
     now = Date.now,
     ttlMs = 300000,
     maxMenus = 500,
@@ -73,7 +75,7 @@ function createFlow({
         try {
             await reply(ctx, "🔎 Buscando sua música aguarde...");
 
-            const resultados = await buscarYoutube(query);
+            const resultados = await searchTracks(query);
             if (!resultados.length) {
                 return reply(ctx, "Nenhum resultado encontrado, me desculpe 😕.");
             }
@@ -145,7 +147,7 @@ function createFlow({
         try {
             await reply(ctx, "⏳ Preparando a mídia...");
 
-            const arquivo = await baixarAudio(menu.track.externalLink || menu.track.link);
+            const arquivo = await downloadTrack(menu.track.externalLink || menu.track.link);
             const titulo = String(arquivo.title || menu.track.title || "runner-media");
             const nomeSeguro = titulo
                 .replace(/[\\/:*?"<>|\r\n\x00-\x1f]/g, "_")
