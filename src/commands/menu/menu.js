@@ -16,6 +16,7 @@ module.exports = {
     execute: async(ctx) => {
 
         if(ctx.command==="help"&&ctx.args?.length===1)return require("../../utils/aiCommandHelp").commandHelp(ctx,ctx.args[0]);
+        if(ctx.args?.length===1&&ctx.args[0].toLowerCase()==="card")return require("../../utils/gitplogMenuCard").sendMenuCard(ctx);
         await sendMenuPrincipal(
             ctx,
             "principal.jpg"

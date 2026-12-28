@@ -1,0 +1,40 @@
+name: Gitplog menu package compatibility
+on:
+  pull_request:
+    paths:
+      - 'packages/runner-baileys/gitplog-menu.js'
+      - 'scripts/gitplog-menu-probe.cjs'
+      - '.github/workflows/gitplog-menu-compatibility.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exact-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact CODY Gitplog archive and isolate package
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/gitplog-menu"
+          mkdir -p "$work"
+          cp packages/runner-baileys/gitplog-menu.js "$work/"
+          cp scripts/gitplog-menu-probe.cjs "$work/"
+          printf '{"name":"gitplog-menu-audit","private":true,"version":"0.0.0"}\n' > "$work/package.json"
+          curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 67108864 https://registry.npmjs.org/gitplog/-/gitplog-1.1.1.tgz -o "$work/package.tgz"
+          python3 - "$work/package.tgz" <<'PY'
+          import base64, hashlib, pathlib, sys
+          expected="LgJcyWAKMWGxaxGt7D6pouAbawNWp4N9aYuHrgCQ7ys8vPtbjiKz+/F8cb92UjLVu0PToRTJzv+v4SZa6V3W6Q=="
+          if base64.b64encode(hashlib.sha512(pathlib.Path(sys.argv[1]).read_bytes()).digest()).decode()!=expected:
+              raise SystemExit("INTEGRITY_MISMATCH")
+          print("GITPLOG_ARCHIVE_VERIFIED")
+          PY
+          docker pull node:24-bookworm-slim
+          image="$(docker image inspect --format '{{.Id}}' node:24-bookworm-slim)"
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 1536m --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache -v "$work:/audit" -w /audit "$image" npm install --ignore-scripts --no-audit --no-fund --save-exact ./package.tgz
+          chmod -R a+rX "$work"
+          timeout 60s docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 512m --cpus 1 --user 1000:1000 --tmpfs /tmp:rw,noexec,nosuid,size=64m -e HOME=/tmp -v "$work:/audit:ro" -w /audit "$image" node /audit/gitplog-menu-probe.cjs
