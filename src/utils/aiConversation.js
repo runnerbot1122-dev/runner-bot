@@ -33,8 +33,11 @@ async function askConversation({chat,sender,sessionId,sock,provider,text,fallbac
     const task=memory.begin(scope,{allowDegraded:true});
     if(task.degraded)console.warn("[IA:memory] history_unavailable");
     try{
+        let style;
+        try{style=store.get(chat,sender);}
+        catch{style="natural";console.warn("[IA:personality] settings_unavailable");}
         const messages=[
-            {role:"system",content:buildSystemPrompt(store.get(chat,sender),getBotName())+(task.degraded?"\nO histórico está temporariamente indisponível. Responda apenas com o contexto atual. Se faltar uma referência anterior, informe isso e peça o contexto necessário; não invente lembranças.":"")},
+            {role:"system",content:buildSystemPrompt(style,getBotName())+(task.degraded?"\nO histórico está temporariamente indisponível. Responda apenas com o contexto atual. Se faltar uma referência anterior, informe isso e peça o contexto necessário; não invente lembranças.":"")},
             ...task.history.map(({role,content})=>({role,content})),
             {role:"user",content:text}
         ];
@@ -59,7 +62,7 @@ async function processContinuousMessage(ctx) {
         messageText=result.text;
     }catch(error){
         console.error("[IA:modoia]",JSON.stringify({codes:recovery.failureCodes(error)}));
-        messageText=recovery.recoveryText(error,{question:text});
+        messageText=recovery.recoveryText(error,{question:text,style:recovery.recoveryStyle(ctx)});
     }
     // Generation and delivery have separate failure boundaries. A delivery
     // failure can be ambiguous; do not send an additional message or re-route.
