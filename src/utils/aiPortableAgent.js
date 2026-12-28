@@ -70,6 +70,7 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledg
  const busy=new Set();
  return async ({ctx,messages,provider,declarations,fallback,explicitRequest,explicitSequence,voiceTranscript,spokenBotName,clarificationBotName})=>{
   const spoken=require("./aiSpokenCommand");
+  if(typeof voiceTranscript==="string"&&spoken.spokenTaskStatus(ctx,voiceTranscript,spokenBotName))return {text:taskSummary(ledger.latest(ctx)),provider:"local",diagnostic:true};
   const voicePlan=typeof voiceTranscript==="string"?spoken.resolveSpoken(ctx,voiceTranscript,spokenBotName):null;
   const authorized=()=>voicePlan?spoken.verifiedVoice(ctx):directOwner(ctx)||(explicitRequest?.name==="make_sticker"&&verifiedStickerRequest(ctx));
   if(typeof voiceTranscript==="string"&&!voicePlan)return fallback();
@@ -207,7 +208,7 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledg
     }
    }
    if(steps.length===1&&!resumePlan)return {text:"Comando executado: "+steps[0].name,provider:"local",toolDelivered:true};
-   const hasValues=receipts.some(r=>r.result),showReceipts=hasValues||Boolean(explicitSequence);
+   const hasValues=receipts.some(r=>r.result),showReceipts=hasValues||Boolean(explicitSequence||voicePlan);
    return {text:"Concluí "+steps.length+"/"+steps.length+" operações solicitadas. "+(showReceipts?"\n"+taskSummary({state:"completed",steps:receipts}):"Os resultados estão nas mensagens acima."),provider:"local",...(showReceipts?{diagnostic:true}:{})};
   }finally{busy.delete(scope);}
  };
