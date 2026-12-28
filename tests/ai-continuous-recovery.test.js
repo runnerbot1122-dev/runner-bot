@@ -67,3 +67,28 @@ test("memory write failure does not replace a successful response or leak storag
  assert.match(JSON.stringify(f.logs),/history_write_failed/);
  assert.doesNotMatch(JSON.stringify(f.logs),/private-path-fixture/);
 });
+
+test("local media recovery supplies alternatives without exposing upstream error content",()=>{
+ const hints={image:/print de erro/,audio:/por escrito/,document:/trecho não confidencial/,video:/descreva o trecho/,artifact:/partes menores/};
+ for(const [kind,hint] of Object.entries(hints)){
+  const text=recovery.mediaRecoveryText({code:"rate_limit",message:"private-fixture"},kind);
+  assert.match(text,/limite de solicitações/);
+  assert.match(text,hint);
+  assert.doesNotMatch(text,/private-fixture/);
+  assert.equal(recovery.mediaRecoveryText({code:"ai_reply_submission_uncertain"},kind),null);
+ }
+});
+test("multimodal failure reason distinguishes provider timeout, missing model and malformed result",()=>{
+ for(const [code,pattern] of [["timeout",/tempo disponível/],["model_not_found",/modelo configurado/],["incomplete_response",/resultado completo/],["unauthorized",/configuração ou acesso/],["upstream_error",/instável/]]){
+  assert.match(recovery.mediaRecoveryText({code},"audio"),pattern);
+ }
+});
+test("conversation recovery differentiates task, continuation and ordinary question without echoing input",()=>{
+ const error={code:"upstream_error"};
+ assert.match(recovery.recoveryText(error,{question:"execute comando private-fixture"}),/status da tarefa/);
+ assert.match(recovery.recoveryText(error,{question:"continue private-fixture"}),/qual parte/);
+ assert.match(recovery.recoveryText(error,{question:"o que é private-fixture"}),/ponto principal/);
+ for(const question of ["execute comando private-fixture","continue private-fixture","o que é private-fixture"]){
+  assert.doesNotMatch(recovery.recoveryText(error,{question}),/private-fixture/);
+ }
+});
