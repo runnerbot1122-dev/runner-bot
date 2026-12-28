@@ -77,7 +77,9 @@ function createAgent({registry,plan=geminiPlan,botName=getBotName,naturalDiagnos
         const declarations=registry.list(ctx);
         if(!declarations.length)return fallback();
         if(portable){
-            const fast=directCall(ctx.text,botName())||resolveVerifiedIntent(ctx,botName());
+            const discovery=require("./aiCommandDiscovery").resolve(ctx,registry,botName());
+            if(discovery?.reply)return discovery.reply;
+            const fast=discovery?.call||directCall(ctx.text,botName())||resolveVerifiedIntent(ctx,botName());
             const intake=require("./aiPortableAgent");
             if(!intake.directOwner(ctx)&&!(fast?.name==="make_sticker"&&intake.verifiedStickerRequest(ctx)))return fallback();
             return portable({ctx,messages,provider,declarations,fallback,explicitRequest:fast||undefined});

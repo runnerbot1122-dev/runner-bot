@@ -25,6 +25,8 @@ const TOOLS=Object.freeze([
     Object.freeze({name:"generate_qr",command:"qrcode",description:"Gera QR Code local de texto ou link literalmente fornecido no pedido atual. Não invente URLs nem consulte o conteúdo.",schema:{type:"object",properties:{text:{type:"string",minLength:1,maxLength:500}},required:["text"],additionalProperties:false}}),
     Object.freeze({name:"random_advice",command:"conselho",description:"Envia um conselho aleatório curto do catálogo do bot.",schema:{type:"object",properties:{},required:[],additionalProperties:false}}),
     Object.freeze({name:"motivation",command:"motivacao",description:"Envia uma mensagem motivacional curta do catálogo do bot.",schema:{type:"object",properties:{},required:[],additionalProperties:false}}),
+    Object.freeze({name:"multiplication_table",command:"tabela",description:"Gera a tabuada de um inteiro de -1000 a 1000 explicitamente solicitado.",schema:{type:"object",properties:{number:{type:"string",minLength:1,maxLength:5}},required:["number"],additionalProperties:false}}),
+    Object.freeze({name:"make_nickname",command:"fazernick",description:"Gera seis versões decorativas de um apelido informado pelo usuário.",schema:{type:"object",properties:{text:{type:"string",minLength:1,maxLength:80}},required:["text"],additionalProperties:false}}),
     Object.freeze({name:"bot_ping",command:"ping",description:"Executa o comando de teste de resposta do bot; não é um teste de saúde da infraestrutura.",schema:{type:"object",properties:{},required:[],additionalProperties:false}})
 ]);
 function fail(code){return Object.assign(Error(code),{code});}
@@ -59,6 +61,16 @@ function validate(tool,args,ctx){
         if(Object.keys(args).length!==1||typeof args.expression!=="string")throw fail("invalid_arguments");
         try{require("./safeArithmetic").calculate(args.expression);}catch{throw fail("invalid_arguments");}
         return [args.expression.trim()];
+    }
+    if(tool.name==="multiplication_table"){
+        if(Object.keys(args).length!==1||typeof args.number!=="string"||!/^[-+]?\d{1,4}$/.test(args.number)||Math.abs(Number(args.number))>1000)throw fail("invalid_arguments");
+        return [String(Number(args.number))];
+    }
+    if(tool.name==="make_nickname"){
+        if(Object.keys(args).length!==1||typeof args.text!=="string"||!args.text.trim()||args.text.length>80||/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(args.text))throw fail("invalid_arguments");
+        const text=args.text.trim();
+        if(!ctx?.text?.includes(text))throw fail("invalid_arguments");
+        return [text];
     }
     if(tool.name==="generate_qr"){
         if(Object.keys(args).length!==1||typeof args.text!=="string"||!args.text.trim()||args.text.length>500||/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(args.text))throw fail("invalid_arguments");
@@ -128,6 +140,15 @@ function createRegistry({loader,runCommand}){
     }
     return {
         validateRequest,
+        catalog(ctx){
+            if(ctx?.isOwner!==true)return [];
+            return TOOLS.filter(tool=>available(tool,ctx)).map(tool=>{
+                const command=loader.get(tool.command);
+                const declared=Array.isArray(command.name)?command.name:[command.name];
+                const aliases=[...new Set([tool.command,...declared.filter(name=>typeof name==="string"&&/^[a-z][a-z0-9_-]{0,39}$/.test(name)&&loader.get(name)===command)])];
+                return {name:tool.name,command:tool.command,aliases,description:tool.description,parameters:structuredClone(tool.schema)};
+            });
+        },
         list(ctx){
             if(ctx?.isOwner!==true)return [];
             return TOOLS.filter(tool=>available(tool,ctx)).map(({name,description,schema})=>({name,description,parameters:structuredClone(schema)}));
