@@ -5,11 +5,14 @@ const bytes=Buffer.from([255,216,255,...Array(16).fill(1),255,217]);
 const sender="123@s.whatsapp.net",chat="123-456@g.us";
 function fixture({fail=false}={}){
  const source=fs.readFileSync(path.join(__dirname,"../src/commands/member/gerarlink.js"),"utf8");
+ const sdkImport=/require\(\s*["\x27](@whiskeysockets\/baileys|gitplog)["\x27]\s*\)/.exec(source);
+ assert.ok(sdkImport,"expected one reviewed SDK import in gerarlink");
+ const sdkPackage=sdkImport[1];
  const module={exports:{}},calls=[],replies=[],logs=[];
  vm.runInNewContext(source,{module,Buffer,Error,process:{env:{RUNNER_MEDIA_LINK_PROVIDER:"supabase"}},console:{warn:(...v)=>logs.push(v.join(" "))},require(id){
   if(id==="axios")return {post:async()=>{calls.push("unexpected-catbox");throw Error("unexpected");}};
   if(id==="form-data")return class {};
-  if(id===require("../src/utils/aiPollSdkVersion").selectedPackage())return {downloadContentFromMessage:async()=>{calls.push("download");return (async function*(){yield bytes;})();}};
+  if(id===sdkPackage)return {downloadContentFromMessage:async()=>{calls.push("download");return (async function*(){yield bytes;})();}};
   if(id==="../../utils/replyNYX")return async(_,text)=>replies.push(text);
   if(id==="../../utils/publicMediaLink")return helper;
   if(id==="../../utils/soundStickerKit")return {};

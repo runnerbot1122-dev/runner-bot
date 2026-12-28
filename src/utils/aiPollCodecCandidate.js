@@ -7,14 +7,21 @@ const {sdkVersion}=require("./aiPollSdkVersion");
 const active=new WeakSet();
 const verifyLibrary=sdkVersion;
 const names=["endTime","hideParticipantName","allowAddOption"];
-function extract(value){
+function extract(value,native=false){
     const out={};
     for(const key of names){
         if(!Object.hasOwn(value,key))continue;
         const v=value[key];
+        // Native protobuf constructors may expose absent optional fields as null/undefined.
+        // The public argument validator still rejects null input.
+        if(native&&v==null)continue;
         if(key==="endTime"){
             let n;
             if(typeof v==="number")n=v;
+            else if(native&&typeof v==="bigint"){
+                if(v<=0n||v>BigInt(Number.MAX_SAFE_INTEGER))throw Error("invalid_extension");
+                n=Number(v);
+            }
             else if(typeof v==="string"&&/^[1-9]\d{0,15}$/.test(v))n=Number(v);
             else if(typeof util.Long?.isLong==="function"&&util.Long.isLong(v)){
                 // Native protobuf implementations may represent int64 as Long.
@@ -45,7 +52,7 @@ function installCandidateCodec(baileys,{offline=false,isolatedAcceptance=false}=
     }
     const wrappers={
         encode(message,writer){
-            const ext=extract(message);
+            const ext=extract(message,native);
             const out=originals.encode.call(codec,message,writer);
             // The reviewed native encoders already write extensions. Never duplicate tags.
             if(native)return out;
@@ -66,18 +73,19 @@ function installCandidateCodec(baileys,{offline=false,isolatedAcceptance=false}=
             if(existing&&reader.pos!==end)throw Error("invalid_wire");
             if(native){
                 for(const k of names){
-                    if(Object.hasOwn(result,k)!==Object.hasOwn(ext,k))throw Error("extension_not_preserved");
+                    if((Object.hasOwn(result,k)&&result[k]!=null)!==Object.hasOwn(ext,k))throw Error("extension_not_preserved");
                     if(Object.hasOwn(ext,k)&&(k==="endTime"?String(result[k])!==String(ext[k]):result[k]!==ext[k]))throw Error("extension_not_preserved");
                 }
             }
+            if(native)for(const k of names)if(Object.hasOwn(result,k)&&result[k]==null)delete result[k];
             return Object.assign(result,ext);
         },
         fromObject(value){
-            const ext=extract(value);
+            const ext=extract(value,native);
             return Object.assign(originals.fromObject.call(codec,value),ext);
         },
         toObject(value,options){
-            const ext=extract(value);
+            const ext=extract(value,native);
             if(Object.hasOwn(ext,"endTime")&&options?.longs===String)ext.endTime=String(ext.endTime);
             return Object.assign(originals.toObject.call(codec,value,options),ext);
         }
