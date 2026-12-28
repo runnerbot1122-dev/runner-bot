@@ -45,3 +45,26 @@ test("forwarded, quoted, disappearing, foreign and unverified voice cannot dispa
  assert.equal(await h.ask({...c,message:{...c.message,message:{viewOnceMessage:{message:c.message.message}}}},"Jogue um dado"),null);
  assert.equal(h.calls.length,0);
 });
+
+test("spoken sequences accept six distinct reviewed steps and Portuguese ordering variants",()=>{
+ const c=ctx();
+ const steps=resolveSpoken(c,"execute o comando ping e então mostre o menu e depois jogue um dado, depois jogue uma moeda e então calcule dois mais três e depois mostre a tabuada de sete");
+ assert.deepEqual(steps.map(s=>s.name),["bot_ping","show_menu","roll_dice","flip_coin","calculate","multiplication_table"]);
+ assert.equal(resolveSpoken(c,"execute o comando ping e então mostre o menu e depois jogue um dado, depois jogue uma moeda e então calcule dois mais três e depois mostre a tabuada de sete e depois conte uma piada"),null);
+});
+test("verified spoken status retrieves previous local receipts without another command or model call",async()=>{
+ const h=fixture(),c=ctx();
+ const result=await h.ask(c,"execute o comando ping e então mostre o menu");
+ assert.match(result.text,/bot_ping — concluída/);assert.match(result.text,/show_menu — concluída/);
+ const status=await h.ask(ctx("status"),"Bot Alpha, como ficou a última tarefa?");
+ assert.equal(status.diagnostic,true);assert.match(status.text,/2\/2/);
+ assert.match(status.text,/bot_ping — concluída/);
+ assert.equal(h.calls.length,2);
+ const other=await h.ask({...ctx("other"),sessionId:"other"},"status da tarefa");
+ assert.match(other.text,/Ainda não tenho uma tarefa recente/);
+ assert.equal(await h.ask({...ctx("unverified"),naturalOwnerVerified:false},"status da tarefa"),null);
+ const quoted=ctx("quoted");
+ quoted.message.message.audioMessage.contextInfo={stanzaId:"quote"};
+ assert.equal(await h.ask(quoted,"status da tarefa"),null);
+ assert.equal(h.calls.length,2);
+});

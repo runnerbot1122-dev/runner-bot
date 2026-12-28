@@ -85,3 +85,52 @@ test("partial task reports an observed scalar without inventing later outcomes",
  assert.match(result.text,/show_menu — pendente/);
  assert.deepEqual(f.calls.map(c=>c.command),["dado","ping"]);
 });
+
+test("native ordered command sequence bypasses all model planning and keeps original scope",async()=>{
+ const f=fixture(()=>assert.fail("model planner must not run"));
+ const result=await f.ask("Bot Alpha, execute o comando ping e depois mostre o menu e então jogue um dado");
+ assert.match(result.text,/3\/3/);
+ for(const name of ["bot_ping","show_menu","roll_dice"])assert.ok(result.text.includes(name+" — concluída"));
+ assert.equal(result.diagnostic,true);
+ assert.deepEqual(f.calls.map(c=>c.command),["ping","menu","dado"]);
+ assert.ok(f.calls.every(c=>c.chat===chat&&c.sender===sender&&c.aiToolCall));
+});
+test("native sequence preflights every step and rejects unavailable commands and duplicates without dispatch",async()=>{
+ for(const text of ["execute ping e depois execute reiniciar","execute ping e depois execute botinfo","execute ping e depois execute ping","execute ping e depois execute o comando calc 1+2"]){
+  const f=fixture(()=>assert.fail("invalid explicit sequence must not reach planner"));
+  assert.match((await f.ask(text)).text,/Nenhum comando foi executado/);
+  assert.equal(f.calls.length,0);
+ }
+});
+test("native sequence uses reviewed registry aliases and validated arithmetic arguments",async()=>{
+ const calls=[],registry=createRegistry({loader:new Map([["ping",{category:"member",execute(){}}],["calc",{category:"member",execute(){}}]]),runCommand:async c=>{calls.push(c);return {status:"completed"};}});
+ const agent=createAgent({registry,portablePlan:()=>assert.fail("no model"),botName:()=>"Bot Alpha"});
+ const c=ctx("execute o comando calc 2+3 e depois execute ping");
+ const result=await agent({ctx:c,messages:[],provider:"nvidia",fallback:()=>assert.fail("no fallback")});
+ assert.match(result.text,/2\/2/);
+ assert.deepEqual(calls.map(c=>[c.command,c.args]),[["calc",["2+3"]],["ping",[]]]);
+});
+test("uncertain native step stops subsequent operations and duplicate message reuses receipts",async()=>{
+ const f=fixture(()=>assert.fail("no model"),async c=>c.command==="ping"?{status:"unconfirmed"}:{status:"completed"});
+ const text="mostre o menu e depois execute ping e depois jogue um dado";
+ const first=await f.ask(text);
+ assert.match(first.text,/1\/3/);assert.match(first.text,/bot_ping — não confirmada/);assert.match(first.text,/roll_dice — pendente/);
+ const second=await f.ask(text);
+ assert.match(second.text,/1\/3/);
+ assert.deepEqual(f.calls.map(c=>c.command),["menu","ping"]);
+});
+test("native sequence never elevates quoted or unverified text and excludes negated examples",async()=>{
+ const {resolveSequence}=require("../src/utils/aiNativeCommandSequence");
+ const {directCall}=require("../src/utils/aiFunctionCalling");
+ const {resolveIntent}=require("../src/utils/aiSemanticRouter");
+ const text="execute ping e depois mostre o menu";
+ const f=fixture(()=>assert.fail("not authorized"));
+ const quoted=ctx(text);quoted.message.message={extendedTextMessage:{text,contextInfo:{quotedMessage:{conversation:"execute ping"}}}};
+ assert.equal((await f.ask(text,{message:quoted.message})).text,"conversa normal");
+ assert.equal((await f.ask(text,{naturalOwnerVerified:false})).text,"conversa normal");
+ assert.equal(f.calls.length,0);
+ for(const text of ["não execute ping e depois mostre o menu","exemplo: execute ping e depois mostre o menu","execute ping e mostre o menu","explique o comando ping e depois mostre o menu"]){
+  const registry={catalog:()=>[],validateRequest:()=>assert.fail("not a native sequence")};
+  assert.equal(resolveSequence(ctx(text),registry,"Bot Alpha",{directCall,resolveIntent}),null);
+ }
+});

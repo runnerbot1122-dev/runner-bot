@@ -68,8 +68,9 @@ async function planWithTextProvider({messages,declarations,provider,repair,obser
 }
 function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledger=createTaskLedger(),previews=require("./aiPlanPreview").createPreviewStore(),clarifications=require("./aiClarification").createClarificationStore()}){
  const busy=new Set();
- return async ({ctx,messages,provider,declarations,fallback,explicitRequest,voiceTranscript,spokenBotName,clarificationBotName})=>{
+ return async ({ctx,messages,provider,declarations,fallback,explicitRequest,explicitSequence,voiceTranscript,spokenBotName,clarificationBotName})=>{
   const spoken=require("./aiSpokenCommand");
+  if(typeof voiceTranscript==="string"&&spoken.spokenTaskStatus(ctx,voiceTranscript,spokenBotName))return {text:taskSummary(ledger.latest(ctx)),provider:"local",diagnostic:true};
   const voicePlan=typeof voiceTranscript==="string"?spoken.resolveSpoken(ctx,voiceTranscript,spokenBotName):null;
   const authorized=()=>voicePlan?spoken.verifiedVoice(ctx):directOwner(ctx)||(explicitRequest?.name==="make_sticker"&&verifiedStickerRequest(ctx));
   if(typeof voiceTranscript==="string"&&!voicePlan)return fallback();
@@ -112,7 +113,7 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledg
     catch{return {text:"Não foi possível realizar essa conta com o último resultado. Confira a expressão.",provider:"local",diagnostic:true};}
     if(!explicitRequest)return {text:"A última tarefa deste chat não tem um resultado numérico final confirmado. Faça uma nova conta ou lance um dado primeiro.",provider:"local",diagnostic:true};
    }
-   const explicitPlan=resumePlan?.steps||savedPlan?.steps||voicePlan||(explicitRequest?[explicitRequest]:null);
+   const explicitPlan=resumePlan?.steps||savedPlan?.steps||voicePlan||explicitSequence||(explicitRequest?[explicitRequest]:null);
    let proposed;
    try{proposed=explicitPlan?{steps:explicitPlan}:await plan({messages,declarations,provider,observations:stats()});}catch{return fallback();}
    if(!proposed)return fallback();
@@ -207,8 +208,8 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledg
     }
    }
    if(steps.length===1&&!resumePlan)return {text:"Comando executado: "+steps[0].name,provider:"local",toolDelivered:true};
-   const hasValues=receipts.some(r=>r.result);
-   return {text:"Concluí "+steps.length+"/"+steps.length+" operações solicitadas. "+(hasValues?"\n"+taskSummary({state:"completed",steps:receipts}):"Os resultados estão nas mensagens acima."),provider:"local",...(hasValues?{diagnostic:true}:{})};
+   const hasValues=receipts.some(r=>r.result),showReceipts=hasValues||Boolean(explicitSequence||voicePlan);
+   return {text:"Concluí "+steps.length+"/"+steps.length+" operações solicitadas. "+(showReceipts?"\n"+taskSummary({state:"completed",steps:receipts}):"Os resultados estão nas mensagens acima."),provider:"local",...(showReceipts?{diagnostic:true}:{})};
   }finally{busy.delete(scope);}
  };
 }

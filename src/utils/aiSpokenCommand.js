@@ -59,10 +59,16 @@ function resolveSpoken(ctx,transcript,botName=""){
  if(!verifiedVoice(ctx))return null;
  const s=normalize(transcript,botName);
  if(!s)return null;
- const segments=s.split(/(?:,?\s+e depois\s+|,\s*depois\s+)/);
- if(segments.length>4)return null;
+ const segments=s.split(/(?:,?\s+e (?:depois|entao)\s+|,\s*(?:depois|entao)\s+)/);
+ if(segments.length>require("./aiNativeCommandSequence").MAX_STEPS)return null;
  const steps=segments.map(one);
  if(steps.some(x=>!x)||new Set(steps.map(x=>JSON.stringify(x))).size!==steps.length)return null;
  return steps;
 }
-module.exports={verifiedVoice,spokenMath,resolveSpoken};
+// Read-only task status uses the same verified voice boundary as commands.
+function spokenTaskStatus(ctx,transcript,botName=""){
+ if(!verifiedVoice(ctx))return false;
+ const text=normalize(transcript,botName);
+ return Boolean(text&&require("./aiTaskLedger").isTaskStatus(text));
+}
+module.exports={verifiedVoice,spokenMath,resolveSpoken,spokenTaskStatus};
