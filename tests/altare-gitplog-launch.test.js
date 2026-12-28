@@ -12,3 +12,58 @@ test("exclusive launcher lock cannot be acquired twice and releases idempotently
  const root=fs.mkdtempSync(path.join(os.tmpdir(),"gitplog-launch-lock-"));
  try{const release=acquireLock(root);assert.throws(()=>acquireLock(root),{code:"EEXIST"});release();release();acquireLock(root)();}finally{fs.rmSync(root,{recursive:true,force:true});}
 });
+
+test("activation record prevents fallback to an obsolete source after migrated session loss",()=>{
+ const {recordActivation,assertMigrationContinuity}=require("../scripts/altare-gitplog-launch.cjs");
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),"gitplog-activation-"));
+ try{
+  assert.doesNotThrow(()=>assertMigrationContinuity(root,false));
+  recordActivation(root);recordActivation(root);
+  assert.equal(fs.statSync(path.join(root,".altare-gitplog-activated.json")).mode&0o777,0o600);
+  assert.throws(()=>assertMigrationContinuity(root,false),/MIGRATED_SESSION_MISSING/);
+  assert.doesNotThrow(()=>assertMigrationContinuity(root,true));
+ }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
+test("isolated install and restart preserve updated session, never reinstall or recopy old auth",()=>{
+ const {prepareInstall,recordActivation,inventory}=require("../scripts/altare-gitplog-launch.cjs");
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),"gitplog-install-"));
+ try{
+  const old=path.join(root,"runner-candidate-5702786"),next=path.join(root,"runner-gitplog-3514ed5");
+  const src=path.join(old,"src/sessions/local-session-nova"),dest=path.join(next,"src/sessions/local-session-nova");
+  fs.mkdirSync(src,{recursive:true});fs.mkdirSync(path.join(old,"src/config"),{recursive:true});
+  fs.writeFileSync(path.join(src,"creds.json"),'{"registered":true,"fixture":"initial"}');
+  fs.writeFileSync(path.join(old,"src/config/config.js"),'module.exports={sessionName:"local-session-nova"};');
+  const before=inventory(src),calls=[];
+  const options={root,ensureStopped(){},verifyAuth(app,auth){assert.ok(fs.existsSync(path.join(auth,"creds.json")));},execute(cwd,cmd,args,opts){
+   calls.push([cmd,...args]);
+   if(cmd==="git"&&args[0]==="rev-parse")return TARGET;
+   if(cmd==="git"&&args[0]==="status")return "";
+   if(cmd==="git"&&args.includes("checkout")){fs.mkdirSync(path.join(cwd,"src/config"),{recursive:true});}
+   return undefined;
+  }};
+  prepareInstall(options);
+  assert.deepEqual(inventory(dest),before);assert.deepEqual(inventory(src),before);
+  assert.equal(calls.filter(x=>x[0]==="npm").length,1);
+  recordActivation(root);
+  fs.writeFileSync(path.join(dest,"creds.json"),'{"registered":true,"fixture":"advanced"}');
+  const advanced=inventory(dest);
+  prepareInstall(options);
+  assert.deepEqual(inventory(dest),advanced);assert.deepEqual(inventory(src),before);
+  assert.equal(calls.filter(x=>x[0]==="npm").length,1);
+  fs.rmSync(next,{recursive:true,force:true});
+  assert.throws(()=>prepareInstall(options),/MIGRATED_SESSION_MISSING/);
+  assert.deepEqual(inventory(src),before);
+ }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
+test("launcher checks actual Gitplog registered synthetic credentials in a disposable copy",async()=>{
+ const {checkAuthCopy,inventory}=require("../scripts/altare-gitplog-launch.cjs");
+ const sdk=require("gitplog"),root=fs.mkdtempSync(path.join(os.tmpdir(),"gitplog-real-auth-"));
+ try{
+  const {state,saveCreds}=await sdk.useMultiFileAuthState(root);
+  state.creds.registered=true;state.creds.me={id:"555@s.whatsapp.net",name:"Fixture"};
+  await saveCreds();
+  const before=inventory(root);
+  checkAuthCopy(path.resolve(__dirname,".."),root);
+  assert.deepEqual(inventory(root),before);
+ }finally{fs.rmSync(root,{recursive:true,force:true});}
+});

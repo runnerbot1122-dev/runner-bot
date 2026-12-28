@@ -100,38 +100,66 @@ function checkAuthCopy(app,auth){
   run(app,process.execPath,[script,copy]);
  }finally{fs.rmSync(temp,{recursive:true,force:true});}
 }
-function prepareInstall(){
+function migrationRecord(root){
+ const file=path.join(root,".altare-gitplog-activated.json");
+ let fd;
+ try{fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);}
+ catch(e){if(e.code==="ENOENT")return null;throw Error("MIGRATION_RECORD_INVALID");}
+ try{
+  const s=fs.fstatSync(fd);
+  if(!s.isFile()||s.size>4096||(s.mode&0o077)!==0)throw Error("MIGRATION_RECORD_INVALID");
+  const record=JSON.parse(fs.readFileSync(fd,"utf8"));
+  if(record.target!==TARGET||record.installation!==path.basename(dir)||record.session!=="local-session-nova")throw Error("MIGRATION_RECORD_INVALID");
+  return record;
+ }catch{throw Error("MIGRATION_RECORD_INVALID");}finally{fs.closeSync(fd);}
+}
+function recordActivation(root){
+ if(migrationRecord(root))return;
+ const file=path.join(root,".altare-gitplog-activated.json");
+ const fd=fs.openSync(file,"wx",0o600);
+ try{
+  fs.writeFileSync(fd,JSON.stringify({target:TARGET,installation:path.basename(dir),session:"local-session-nova"})+"\n");
+  fs.fsyncSync(fd);
+ }finally{fs.closeSync(fd);}
+}
+function assertMigrationContinuity(root,installed){
+ if(migrationRecord(root)&&!installed)throw Error("MIGRATED_SESSION_MISSING");
+}
+function prepareInstall({root=__dirname,execute=run,ensureStopped=assertStopped,verifyAuth=checkAuthCopy}={}){
+ const dir=path.join(root,"runner-gitplog-3514ed5"),oldDir=path.join(root,"runner-candidate-5702786");
+ assertMigrationContinuity(root,fs.existsSync(dir));
  if(Number(process.versions.node.split(".")[0])<24)throw Error("NODE_24_REQUIRED");
- assertStopped(oldDir);assertStopped(dir);
+ ensureStopped(oldDir);ensureStopped(dir);
  if(fs.existsSync(dir)){
   assertDirectory(dir);
-  if(run(dir,"git",["rev-parse","HEAD"],{capture:true})!==TARGET)throw Error("FETCH_MISMATCH");
-  run(dir,process.execPath,["scripts/prepare-gitplog-migration.cjs","check-lock","."]);
-  if(run(dir,"git",["status","--porcelain","--","package.json","package-lock.json","src","scripts","index.js","pairing-server.js"],{capture:true}).split("\n").some(line=>line&&!line.endsWith("src/config/config.js")))throw Error("LOCAL_CHANGES_PRESENT");
-  const auth=authDirectory(dir);checkAuthCopy(dir,auth);
+  if(execute(dir,"git",["rev-parse","HEAD"],{capture:true})!==TARGET)throw Error("FETCH_MISMATCH");
+  execute(dir,process.execPath,["scripts/prepare-gitplog-migration.cjs","check-lock","."]);
+  if(execute(dir,"git",["status","--porcelain","--","package.json","package-lock.json","src","scripts","index.js","pairing-server.js"],{capture:true}).split("\n").some(line=>line&&!line.endsWith("src/config/config.js")))throw Error("LOCAL_CHANGES_PRESENT");
+  const auth=authDirectory(dir);verifyAuth(dir,auth);
   return;
  }
  const source=authDirectory(oldDir);
- const stage=fs.mkdtempSync(path.join(__dirname,".runner-gitplog-install-"));
+ const stage=fs.mkdtempSync(path.join(root,".runner-gitplog-install-"));
  let installed=false;
  try{
-  run(stage,"git",["init","-q"]);
-  run(stage,"git",["-c","core.hooksPath=/dev/null","fetch","--depth=1",REPO,TARGET]);
-  if(run(stage,"git",["rev-parse","FETCH_HEAD"],{capture:true})!==TARGET)throw Error("FETCH_MISMATCH");
-  run(stage,"git",["-c","core.hooksPath=/dev/null","checkout","--detach",TARGET]);
-  run(stage,process.execPath,["scripts/prepare-gitplog-migration.cjs","check-lock","."]);
-  run(stage,"npm",["ci","--no-audit","--no-fund"],{timeout:600000});
-  run(stage,process.execPath,["scripts/prepare-gitplog-migration.cjs","check-lock","."]);
-  run(stage,process.execPath,["scripts/gitplog-auth-roundtrip.cjs"]);
-  assertStopped(oldDir);
-  checkAuthCopy(stage,source);
+  execute(stage,"git",["init","-q"]);
+  execute(stage,"git",["-c","core.hooksPath=/dev/null","fetch","--depth=1",REPO,TARGET]);
+  if(execute(stage,"git",["rev-parse","FETCH_HEAD"],{capture:true})!==TARGET)throw Error("FETCH_MISMATCH");
+  execute(stage,"git",["-c","core.hooksPath=/dev/null","checkout","--detach",TARGET]);
+  execute(stage,process.execPath,["scripts/prepare-gitplog-migration.cjs","check-lock","."]);
+  execute(stage,"npm",["ci","--no-audit","--no-fund"],{timeout:600000});
+  execute(stage,process.execPath,["scripts/prepare-gitplog-migration.cjs","check-lock","."]);
+  execute(stage,process.execPath,["scripts/gitplog-auth-roundtrip.cjs"]);
+  ensureStopped(oldDir);
+  verifyAuth(stage,source);
   const parent=path.join(stage,"src/sessions");fs.mkdirSync(parent,{recursive:true,mode:0o700});assertDirectory(parent);
   const dest=path.join(stage,relativeAuth);
   copyAuth(source,dest);
+  verifyAuth(stage,dest);
   const config=path.join(oldDir,"src/config/config.js"),s=fs.lstatSync(config);
   if(!s.isFile()||s.isSymbolicLink()||s.size>65536)throw Error("LOCAL_CONFIG_INVALID");
   fs.copyFileSync(config,path.join(stage,"src/config/config.js"));
-  run(stage,process.execPath,["--check","src/config/config.js"]);
+  execute(stage,process.execPath,["--check","src/config/config.js"]);
   if(fs.existsSync(dir))throw Error("MIGRATION_DESTINATION_EXISTS");
   fs.renameSync(stage,dir);installed=true;
  }finally{if(!installed)fs.rmSync(stage,{recursive:true,force:true});}
@@ -249,6 +277,7 @@ async function main(release){
  console.log('[LAUNCH] Gemini '+(String(env.GEMINI_API_KEY||'').trim()?'configurado':'sem chave configurada')+'; fallback textual preservado.');
  console.log('[LAUNCH] Inicializando sessao local do Runner Bot.');
  assertStopped(oldDir);assertStopped(dir);
+ recordActivation(__dirname);
  const child=spawn(process.execPath,['index.js'],{cwd:dir,env,stdio:['ignore','inherit','inherit']});
  for(const signal of ['SIGINT','SIGTERM','SIGHUP'])process.on(signal,()=>{child.kill(signal);});
  child.on('error',()=>{console.error('[LAUNCH] CHILD_START_FAILED');release();process.exit(1);});
@@ -261,4 +290,4 @@ if(require.main===module){
  catch{console.error("[GITPLOG] MIGRATION_LOCKED");process.exit(1);}
  main(release).catch(e=>{release();const message=String(e.code||e.message||"UNKNOWN");console.error("[GITPLOG] LAUNCH_FAILED "+(/^[A-Z0-9_]{1,80}$/.test(message)?message:"VERIFICATION_FAILED"));process.exitCode=1;});
 }
-module.exports={TARGET,applyGitplogProfile,acquireLock,inventory,copyAuth,applyLocalVoicePolicy,summarizeAiRuntime};
+module.exports={TARGET,applyGitplogProfile,acquireLock,inventory,copyAuth,applyLocalVoicePolicy,summarizeAiRuntime,prepareInstall,recordActivation,assertMigrationContinuity,checkAuthCopy};
