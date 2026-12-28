@@ -36,3 +36,6 @@ Revision 3dc01bd reached 948 passed, 8 failed, 23 skipped. All native public pol
 
 ## Frozen branch direct validation
 The approved source snapshot was published at db816c6. The native menu adapter now binds to a verified Gitplog socket and its connected lifecycle (f6ab131). The new direct validation workflow installs the committed lock, runs the real SDK probe and full suite without rewriting sources, and checks synthetic authentication key and credential persistence, deletion and reopening. No real credentials, network connection or production startup are approved. Direct CI remains to be verified.
+
+## Altare preparation only
+The frozen branch at da16920 passed 958 tests, zero failures, 23 skipped in run 52234000851, including synthetic auth roundtrip. The standalone preflight pins that exact commit, creates a disposable clean checkout, installs the approved lock, verifies SDK identity and synthetic auth before copying existing local auth into a private temporary directory, checks registered state and credential roundtrip, and removes temporary files. It never starts a socket or changes the existing checkout. Do not run while the old bot is writing credentials; source consistency is checked during copying. No live activation or launcher replacement has been verified. The preflight itself awaits CI.
