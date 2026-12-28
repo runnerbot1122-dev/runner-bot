@@ -89,3 +89,30 @@ test("cross-instance clear invalidates saved revision and corruption fails close
     assert.throws(()=>a.begin(scope));
     assert.equal(fs.readFileSync(f.file,"utf8"),"{invalid");
 });
+
+test("opt-in degraded conversation ignores stale RAM and never overwrites corrupt history",t=>{
+    const f=fixture(t),{memory}=f.open();
+    memory.complete(memory.begin(scope),"old conversation","old response");
+    fs.writeFileSync(f.file,"{invalid");
+    assert.throws(()=>memory.begin(scope));
+    const task=memory.begin(scope,{allowDegraded:true});
+    assert.equal(task.degraded,true);
+    assert.deepEqual(task.history,[]);
+    assert.throws(()=>memory.begin(scope,{allowDegraded:true}),{code:"busy"});
+    assert.equal(memory.complete(task,"new question","new answer"),false);
+    assert.equal(fs.readFileSync(f.file,"utf8"),"{invalid");
+    fs.unlinkSync(f.file);
+    const next=memory.begin(scope);
+    assert.equal(next.degraded,false);
+    assert.deepEqual(next.history,[]);
+    memory.abort(next);
+});
+test("failed persistent write releases conversation lock without replacing prior history",()=>{
+    const existing=[{role:"user",content:"old",at:1000},{role:"assistant",content:"answer",at:1000}];
+    const memory=createConversationMemory({now:()=>1000,store:{get:()=>({revision:"fixture",messages:existing}),commit:()=>{throw Error("write failed");}}});
+    const task=memory.begin(scope);
+    assert.throws(()=>memory.complete(task,"new","new answer"),/write failed/);
+    const next=memory.begin(scope);
+    assert.deepEqual(next.history,existing);
+    memory.abort(next);
+});
