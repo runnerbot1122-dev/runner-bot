@@ -76,7 +76,7 @@ function createAgent({registry,plan=geminiPlan,botName=getBotName,naturalDiagnos
             if(!require("./aiSpokenCommand").resolveSpoken(ctx,voiceTranscript,name))return fallback();
             return portable({ctx,messages:[],provider,declarations:registry.list(ctx),fallback,voiceTranscript,spokenBotName:name});
         }
-        if(portable&&require("./aiPlanPreview").previewIntent(ctx.text))return portable({ctx,messages,provider,declarations:registry.list(ctx),fallback});
+        if(portable&&(require("./aiPlanPreview").previewIntent(ctx.text)||require("./aiTaskRecovery").recognizesResume(ctx.text)))return portable({ctx,messages,provider,declarations:registry.list(ctx),fallback});
         if(typeof naturalDiagnostics==="function"&&!(portable&&require("./aiResultFollowup").resultFollowup(ctx.text))){
             const diagnostic=await naturalDiagnostics(ctx);
             if(diagnostic)return diagnostic;
