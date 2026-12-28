@@ -307,3 +307,22 @@ test("explicit reference continuation is anchored instead of incorporating an un
   return {text:"Continuação"};
  }});
 });
+
+test("spoken and written continuations use the same active chain without unrelated media",async()=>{
+ const {answerLocalVoice}=require("../src/utils/aiLocalVoiceReply");
+ const store=createMultimodalContext(),owner=ctx();
+ const sent=id=>({key:{id,remoteJid:owner.chat,fromMe:true}});
+ store.complete(store.begin(owner),"document","Resuma","PDF irrelevante",sent("DOC_FUSION"));
+ store.complete(store.begin(owner),"image","Analise","Imagem atual",sent("IMG_FUSION"));
+ store.complete(store.begin(owner),"text","E a cor?","Fundo azul",sent("FOLLOW_FUSION"),undefined,{contextual:true});
+ const task=store.begin(owner);
+ let written,spoken;
+ await answerFollowup(task,"prossiga",{ask:async m=>{written=m[1].content;return {text:"ok"};}});
+ await answerLocalVoice(owner,"prossiga",task,"gemini",{system:()=>"Fixture",ask:async(_p,m)=>{spoken=JSON.parse(m[1].content).contexto_recente;return {text:"ok"};}});
+ assert.match(written,/Imagem atual/);
+ assert.match(spoken,/Imagem atual/);
+ assert.match(spoken,/Fundo azul/);
+ assert.doesNotMatch(written,/PDF irrelevante/);
+ assert.doesNotMatch(spoken,/PDF irrelevante/);
+ assert.ok(written.includes(spoken));
+});
