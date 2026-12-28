@@ -36,7 +36,7 @@ function createRichMenu({now=Date.now,sendMenu=sendDraftMenu,sendCarousel=requir
         if(pending.size>=MAX_PENDING)pending.delete(pending.keys().next().value);
         const token=randomBytes(16).toString("hex");
         const offered=input.rows||input.buttons||input.cards.map(c=>c.button);
-        const labels=new Map(offered.map(item=>[item.id,kind==="carousel"?OPTIONS[item.id]?.label:item.label]));
+        const labels=new Map(offered.map(item=>[item.id,kind==="carousel"&&!answers?OPTIONS[item.id]?.label:item.label]));
         const topic=typeof ctx.text==="string"?ctx.text.trim().slice(0,240):"";
         const record={scope,kind,answers,labels,topic,expires:now()+TTL,actions:new Set(offered.map(item=>item.id))};
         pending.set(token,record);
@@ -65,13 +65,17 @@ function createRichMenu({now=Date.now,sendMenu=sendDraftMenu,sendCarousel=requir
         const {parsePlan,fallbackText}=require("./aiRichResponse");
         const plan=parsePlan(JSON.stringify(input));
         if(!plan||plan.format==="text")return false;
-        if(plan.format==="carousel"){
+        if(plan.format==="carousel"&&plan.assets){
             const cards=plan.assets.map(asset=>CAROUSEL.cards.find(c=>c.asset===asset));
             const fallback=plan.text+"\n\n"+plan.assets.map(asset=>OPTIONS[asset].label+": "+OPTIONS[asset].answer).join("\n\n");
             return present(ctx,{text:plan.text,cards},"carousel",fallback);
         }
         const choices=plan.options.map((o,i)=>({id:"option"+"abcde"[i],label:o.label,description:o.description}));
         const answers=new Map(choices.map((o,i)=>[o.id,plan.options[i].answer]));
+        if(plan.format==="carousel"){
+            const cards=choices.map(o=>({asset:o.id,title:o.label,text:o.label+" — "+o.description,button:{id:o.id,label:o.label}}));
+            return present(ctx,{text:plan.text,cards},"carousel",fallbackText(plan),answers);
+        }
         const menu=plan.format==="quick"?{text:plan.text,buttons:choices.map(({id,label})=>({id,label}))}:{text:plan.text,buttonText:"Ver opções",rows:choices};
         // Native adapter text limits are enforced independently of the planner.
         return present(ctx,menu,"generated",fallbackText(plan),answers);
@@ -93,14 +97,14 @@ function createRichMenu({now=Date.now,sendMenu=sendDraftMenu,sendCarousel=requir
             await ctx.sock.sendMessage(ctx.chat,{text:"Interação encerrada. Você pode continuar conversando normalmente."},{quoted:ctx.message});
             return true;
         }
-        const answer=record.kind==="generated"?record.answers?.get(parsed.action):OPTIONS[parsed.action]?.answer;
+        const answer=record.answers?record.answers.get(parsed.action):OPTIONS[parsed.action]?.answer;
         const label=record.labels.get(parsed.action);
         if(typeof answer!=="string"||typeof label!=="string")return false;
         // Only an authenticated, offered, unexpired and consumed callback can
         // create this read-only history entry. Never store the action token.
         const task=contextStore.begin({...ctx,isInternal:false,isCommand:false});
         const prompt="Assunto: "+(record.topic||"Recursos da IA")+" | Opção selecionada: "+label;
-        if(record.kind==="quick"||record.kind==="carousel"){
+        if(!record.answers&&(record.kind==="quick"||record.kind==="carousel")){
             await present(ctx,{text:answer,buttons:NAV},"navigation",answer,null,receipt=>contextStore.complete(task,"selection",prompt,answer,receipt));
         }else{
             const receipt=await sendText({...ctx,isInternal:false,isCommand:false},{text:answer});
