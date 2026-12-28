@@ -19,19 +19,19 @@ function createSelfDiagnostics({env=process.env,health=require("./aiProviderHeal
   if(!require("./aiPortableAgent").directOwner(ctx))return null;
   const reply=text=>({text,provider:"local",diagnostic:true});
   if(!allowed(ctx)||ctx.sender!==ctx.chat)return reply("O autodiagnóstico dos provedores está disponível no privado do dono.");
-  let hints=[];
-  try{hints=health.cooldowns();}catch{}
+  let hints=null;
+  try{const value=health.cooldowns();if(Array.isArray(value))hints=value;}catch{}
   const lines=["Autodiagnóstico local da IA","Configuração dos provedores (somente presença de chave):"];
   for(const [name,key] of PROVIDERS){
    const configured=typeof env[key]==="string"&&Boolean(env[key].trim());
-   lines.push("- "+name+": "+(configured?(hints.includes(name)?"configurado; prioridade temporariamente reduzida":"configurado; sem sinal ativo de cooldown"):"não configurado"));
+   lines.push("- "+name+": "+(configured?(!hints?"configurado; sinais locais indisponíveis":hints.includes(name)?"configurado; prioridade temporariamente reduzida":"configurado; sem sinal ativo de cooldown"):"não configurado"));
   }
   lines.push("","Os sinais de cooldown são do processo e se referem ao fallback textual. Não constituem teste de conectividade, validade da chave ou disponibilidade do modelo.");
   try{
    const stats=ledger?.observations(ctx,declarations.map(d=>d.name))||[];
    const safe=require("./aiOperationalMemory").planningHints(stats,declarations);
    const count=key=>safe.reduce((n,s)=>n+s[key],0);
-   lines.push("","Ferramentas deste chat (registros recentes, até 30 minutos): "+safe.length+" com registros; "+count("completed")+" concluídas, "+count("handled_error")+" falhas, "+count("unconfirmed")+" não confirmadas, "+count("blocked")+" bloqueadas.");
+   lines.push("","Ferramentas deste chat (até 12 ferramentas com registros dos últimos 30 minutos): "+safe.length+" com registros; "+count("completed")+" concluídas, "+count("handled_error")+" falhas, "+count("unconfirmed")+" não confirmadas, "+count("blocked")+" bloqueadas.");
   }catch{lines.push("","Registros locais indisponíveis.");}
   lines.push("Nenhuma consulta externa, alteração ou repetição de comando foi realizada.");
   return reply(lines.join("\n"));
