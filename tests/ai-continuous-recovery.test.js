@@ -6,12 +6,12 @@ const path=require("node:path");
 const vm=require("node:vm");
 const recovery=require("../src/utils/aiResponseRecovery");
 const source=fs.readFileSync(path.join(__dirname,"../src/utils/aiConversation.js"),"utf8");
-function fixture({ask,send,begin=()=>({history:[]}),complete=()=>{}}){
+function fixture({ask,send,begin=()=>({history:[]}),complete=()=>{},getStyle=()=>({})}){
  const deliveries=[],logs=[];
  const modules={
   "./aiProviders":{askWithFallback:ask},
   "./replyNYX":async(ctx,text)=>{deliveries.push(text);if(send)await send();},
-  "./aiPersonality":{store:{get:()=>({})},buildSystemPrompt:()=>"persona"},
+  "./aiPersonality":{store:{get:getStyle},buildSystemPrompt:style=>style==="natural"?"persona natural":"persona"},
   "./botNameStore":{getBotName:()=>"bot"},
   "./aiMemory":{scopeFor:()=>({key:"fixture"}),TTL:60000,memory:{begin,complete,abort:()=>{}}},
   "./aiTypingPresence":{withTyping:(_ctx,fn)=>fn()},
@@ -90,5 +90,28 @@ test("conversation recovery differentiates task, continuation and ordinary quest
  assert.match(recovery.recoveryText(error,{question:"o que é private-fixture"}),/ponto principal/);
  for(const question of ["execute comando private-fixture","continue private-fixture","o que é private-fixture"]){
   assert.doesNotMatch(recovery.recoveryText(error,{question}),/private-fixture/);
+ }
+});
+
+test("unreadable personality settings do not interrupt ordinary conversation",async()=>{
+ const f=fixture({getStyle:()=>{throw Error("private fixture");},ask:async(_provider,messages)=>{
+  assert.equal(messages[0].content,"persona natural");
+  return {text:"Continuo respondendo"};
+ }});
+ assert.equal(await f.run(),true);
+ assert.deepEqual(f.deliveries,["Continuo respondendo"]);
+ assert.match(JSON.stringify(f.logs),/settings_unavailable/);
+ assert.doesNotMatch(JSON.stringify(f.logs),/private fixture/);
+});
+test("local recovery adapts wording without changing uncertainty or task safety",()=>{
+ const error={code:"timeout"},question="execute comando";
+ const formal=recovery.recoveryText(error,{question,style:"profissional"});
+ const casual=recovery.recoveryText(error,{question,style:"adaptativo"});
+ assert.match(formal,/excedeu o tempo de resposta/);
+ assert.match(casual,/demorou demais/);
+ for(const response of [formal,casual])assert.match(response,/status da tarefa antes de repetir/);
+ for(const style of ["adaptativo","natural","divertido","sarcastico","profissional","frio"]){
+  assert.equal(recovery.recoveryText({code:"ai_reply_submission_uncertain"},{style}),null);
+  assert.equal(recovery.mediaRecoveryText({code:"ai_reply_submission_uncertain"},"image",{style}),null);
  }
 });

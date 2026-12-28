@@ -234,3 +234,95 @@ test("local spoken comparison uses the same typed media resolution without forwa
  const missing=await answerLocalVoice(owner,"Compare aquele PDF com o vídeo anterior",task,"gemini",{system:()=>"Fixture",ask:()=>assert.fail("missing media")});
  assert.match(missing.text,/Reenvia o arquivo/);
 });
+
+test("new ordinary text topic closes implicit media routing but exact typed reference stays available",async()=>{
+ const store=createMultimodalContext(),owner=ctx();
+ const sent=id=>({key:{id,remoteJid:owner.chat,fromMe:true}});
+ store.complete(store.begin(owner),"image","Analise","Imagem azul",sent("IMG_CONTEXT"));
+ store.complete(store.begin(owner),"text","Outro assunto","Servidor online",sent("TEXT_CONTEXT"));
+ const task=store.begin(owner);
+ assert.equal(isFollowup(task,"E qual a versão?"),false);
+ assert.equal(isFollowup(task,"Sobre essa imagem, explique"),true);
+ await answerFollowup(task,"Sobre essa imagem, explique",{ask:async m=>{
+  assert.match(m[1].content,/Imagem azul/);
+  assert.doesNotMatch(m[1].content,/Servidor online/);
+  return {text:"Azul"};
+ }});
+});
+test("confirmed contextual continuation retains the active chain but omits earlier unrelated media",async()=>{
+ const store=createMultimodalContext(),owner=ctx();
+ const sent=id=>({key:{id,remoteJid:owner.chat,fromMe:true}});
+ store.complete(store.begin(owner),"document","Resuma","PDF irrelevante",sent("DOC_CONTEXT"));
+ store.complete(store.begin(owner),"image","Analise","Imagem azul",sent("IMG_CONTEXT"));
+ store.complete(store.begin(owner),"text","E a cor?","Azul",sent("FOLLOW_CONTEXT"),undefined,{contextual:true});
+ const task=store.begin(owner);
+ assert.equal(isFollowup(task,"E por quê?"),true);
+ await answerFollowup(task,"E por quê?",{ask:async m=>{
+  assert.match(m[1].content,/Imagem azul/);assert.match(m[1].content,/Azul/);
+  assert.doesNotMatch(m[1].content,/PDF irrelevante/);
+  return {text:"Explicação"};
+ }});
+ store.complete(store.begin(owner),"text","Sem entrega","Resposta incerta",undefined,undefined,{contextual:true});
+ assert.equal(isFollowup(store.begin(owner),"E agora?"),false);
+});
+test("older descriptions expire individually even when newer turns keep the scope alive",()=>{
+ let time=100;const store=createMultimodalContext({now:()=>time}),owner=ctx();
+ store.complete(store.begin(owner),"image","Analise","Antiga",{key:{id:"OLD_IMG",remoteJid:owner.chat,fromMe:true}});
+ time+=TTL-1;
+ store.complete(store.begin(owner),"text","Novo assunto","Resposta recente");
+ time+=1;
+ const task=store.begin(owner);
+ assert.equal(task.history.length,1);
+ assert.equal(task.history[0].answer,"Resposta recente");
+ assert.equal(task.references.length,0);
+ assert.deepEqual(require("../src/utils/aiMultimodalContext").historyForRequest(task,"Sobre essa imagem"),[]);
+});
+
+test("short Portuguese continuation preserves the active subject and never resurrects expired context",()=>{
+ let time=100;const store=createMultimodalContext({now:()=>time}),owner=ctx();
+ store.complete(store.begin(owner),"image","Analise","Descrição");
+ for(const text of ["pross","prossiga!","continua","retoma","manda mais","explica melhor"]){
+  assert.equal(isFollowup(store.begin(owner),text),true,text);
+ }
+ assert.equal(isFollowup(store.begin(owner),"prossiga com o deploy"),false);
+ assert.ok(!Object.hasOwn(store.begin(owner).history[0],"turnExpires"));
+ assert.ok(Object.values(store.begin(owner).history[0]).every(v=>typeof v==="string"));
+ time+=TTL;
+ assert.equal(isFollowup(store.begin(owner),"pross"),false);
+});
+test("explicit reference continuation is anchored instead of incorporating an unrelated preceding attachment",async()=>{
+ const {explicitContext}=require("../src/utils/aiMultimodalContext");
+ const store=createMultimodalContext(),owner=ctx();
+ const sent=id=>({key:{id,remoteJid:owner.chat,fromMe:true}});
+ store.complete(store.begin(owner),"image","Analise","Imagem inicial",sent("IMG_ANCHOR"));
+ store.complete(store.begin(owner),"document","Resuma","PDF irrelevante",sent("DOC_OTHER"));
+ const task=store.begin(owner);
+ assert.equal(explicitContext(task,"Sobre essa imagem"),true);
+ store.complete(task,"text","Sobre essa imagem","Detalhe confirmado da imagem",sent("ANCHOR_REPLY"),undefined,{contextual:true,anchored:true});
+ const next=store.begin(owner);
+ assert.equal(isFollowup(next,"pross"),true);
+ await answerFollowup(next,"pross",{ask:async m=>{
+  assert.match(m[1].content,/Detalhe confirmado da imagem/);
+  assert.doesNotMatch(m[1].content,/PDF irrelevante/);
+  return {text:"Continuação"};
+ }});
+});
+
+test("spoken and written continuations use the same active chain without unrelated media",async()=>{
+ const {answerLocalVoice}=require("../src/utils/aiLocalVoiceReply");
+ const store=createMultimodalContext(),owner=ctx();
+ const sent=id=>({key:{id,remoteJid:owner.chat,fromMe:true}});
+ store.complete(store.begin(owner),"document","Resuma","PDF irrelevante",sent("DOC_FUSION"));
+ store.complete(store.begin(owner),"image","Analise","Imagem atual",sent("IMG_FUSION"));
+ store.complete(store.begin(owner),"text","E a cor?","Fundo azul",sent("FOLLOW_FUSION"),undefined,{contextual:true});
+ const task=store.begin(owner);
+ let written,spoken;
+ await answerFollowup(task,"prossiga",{ask:async m=>{written=m[1].content;return {text:"ok"};}});
+ await answerLocalVoice(owner,"prossiga",task,"gemini",{system:()=>"Fixture",ask:async(_p,m)=>{spoken=JSON.parse(m[1].content).contexto_recente;return {text:"ok"};}});
+ assert.match(written,/Imagem atual/);
+ assert.match(spoken,/Imagem atual/);
+ assert.match(spoken,/Fundo azul/);
+ assert.doesNotMatch(written,/PDF irrelevante/);
+ assert.doesNotMatch(spoken,/PDF irrelevante/);
+ assert.ok(written.includes(spoken));
+});

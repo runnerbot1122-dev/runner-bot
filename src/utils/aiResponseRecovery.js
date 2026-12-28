@@ -7,7 +7,23 @@ function failureCodes(error){
  const attempts=Array.isArray(error?.attempts)?error.attempts.slice(0,5):[];
  return [...new Set([...attempts,error].map(safeCode))];
 }
-function recoveryText(error,{kind="conversation",question=""}={}){
+function recoveryStyle(ctx){
+ try{return require("./aiPersonality").store.get(ctx.chat,ctx.sender);}
+ catch{return "natural";}
+}
+function tone(text,style){
+ // Only wording varies. Do not add humor to operational failures or imply success.
+ if(typeof text!=="string")return text;
+ if(["adaptativo","natural","divertido","sarcastico"].includes(style)){
+  return text.replace("O processamento desta solicitação falhou","Tive um problema ao processar esse pedido").replace("Um dos serviços de IA apresentou instabilidade","Um dos serviços de IA está instável").replace("Um dos serviços de IA excedeu o tempo de resposta","Um dos serviços de IA demorou demais").replace("Ainda estou processando a mensagem anterior","Ainda tô processando a mensagem anterior");
+ }
+ if(style==="frio")return text.replace("Fiquei sem uma resposta válida para essa pergunta.","Não obtive uma resposta válida.");
+ return text;
+}
+function recoveryText(error,{kind="conversation",question="",style}={}){
+ return tone(baseRecoveryText(error,{kind,question}),style);
+}
+function baseRecoveryText(error,{kind="conversation",question=""}={}){
  const list=failureCodes(error),s=String(question||"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase();
  if(list.includes("ai_reply_submission_uncertain"))return null;
  if(list.includes("busy"))return "Ainda estou processando a mensagem anterior. Não iniciei outra tarefa em paralelo.";
@@ -37,7 +53,10 @@ const MEDIA=Object.freeze({
  video:{label:"vídeo",alternative:"Se a dúvida for sobre uma cena específica, descreva o trecho que quer entender."},
  artifact:{label:"documento",alternative:"Posso organizar o conteúdo em partes menores antes de gerar o arquivo."}
 });
-function mediaRecoveryText(error,kind){
+function mediaRecoveryText(error,kind,{style}={}){
+ return tone(baseMediaRecoveryText(error,kind),style);
+}
+function baseMediaRecoveryText(error,kind){
  const list=failureCodes(error);
  if(list.includes("ai_reply_submission_uncertain"))return null;
  const media=Object.hasOwn(MEDIA,kind)?MEDIA[kind]:null;
@@ -53,4 +72,4 @@ function mediaRecoveryText(error,kind){
  else reason="Não obtive um resultado válido para esse pedido.";
  return reason+(kind==="artifact"?" Ainda não tenho o documento completo para entregar.":" Ainda não tenho uma análise completa "+(kind==="image"?"da ":"do ")+media.label+".")+" "+media.alternative;
 }
-module.exports={safeCode,failureCodes,recoveryText,mediaRecoveryText};
+module.exports={safeCode,failureCodes,recoveryText,mediaRecoveryText,recoveryStyle};
