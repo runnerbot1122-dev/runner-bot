@@ -137,7 +137,7 @@ test("native sequence never elevates quoted or unverified text and excludes nega
 
 test("social-only turns bypass tool planning while retaining the normal conversation responder",async()=>{
  const f=fixture(()=>assert.fail("no structured planner for a greeting"));
- for(const text of ["Oi!","Bom dia","valeu","Bot Alpha, tudo bem?","KKKKK","obrigado"]){
+ for(const text of ["Oi!","Oi, tudo bem?","Olá, tudo bem!","Bom dia","valeu","Bot Alpha, tudo bem?","KKKKK","obrigado"]){
   assert.equal((await f.ask(text)).text,"conversa normal");
  }
  assert.equal(f.calls.length,0);
