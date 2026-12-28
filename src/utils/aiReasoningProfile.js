@@ -9,6 +9,6 @@ function isSocialTurn(text,botName=""){
  if(name&&s.startsWith(name)&&/^[ ,!:]/.test(s.slice(name.length)))s=s.slice(name.length).replace(/^[ ,!:]+/,"");
  s=s.replace(/[.!?]+$/,"").trim();
  // No "ok", "continue", "sim" or bare "ping": these can refer to a task.
- return /^(?:oi|ola|opa|bom dia|boa tarde|boa noite|tudo bem|oi tudo bem|ola tudo bem|valeu|obrigado|obrigada|muito obrigado|muito obrigada|vlw|tmj|tamo junto|kkkk+|haha(?:ha)*)$/.test(s);
+ return /^(?:oi|ola|opa|bom dia|boa tarde|boa noite|tudo bem|oi,? tudo bem|ola,? tudo bem|valeu|obrigado|obrigada|muito obrigado|muito obrigada|vlw|tmj|tamo junto|kkkk+|haha(?:ha)*)$/.test(s);
 }
 module.exports={isSocialTurn};
