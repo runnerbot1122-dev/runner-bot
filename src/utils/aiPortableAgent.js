@@ -64,7 +64,7 @@ async function planWithTextProvider({messages,declarations,provider,repair},{ask
  }
  return parsed?{...parsed,provider:result.provider}:null;
 }
-function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledger=createTaskLedger()}){
+function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledger=createTaskLedger(),previews=require("./aiPlanPreview").createPreviewStore()}){
  const busy=new Set();
  return async ({ctx,messages,provider,declarations,fallback,explicitRequest,voiceTranscript,spokenBotName})=>{
   const spoken=require("./aiSpokenCommand");
@@ -79,13 +79,25 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledg
   if(busy.has(scope)||busy.size>=4)return {text:"Já estou processando uma solicitação. Tenta novamente quando terminar.",provider:"local"};
   busy.add(scope);
   try{
+   const preview=require("./aiPlanPreview");
+   const intent=directOwner(ctx)?preview.previewIntent(ctx.text):null;
+   let savedPlan=null;
+   if(intent){
+    const reply=text=>({text,provider:"local",diagnostic:true});
+    if(intent.kind==="prepare")return await preview.preparePreview(ctx,intent.goal,{registry,declarations,plan,provider,store:previews});
+    if(intent.kind==="cancel"){previews.clear(ctx);return reply("Prévia descartada. Nenhuma operação foi executada.");}
+    if(intent.kind==="show"){const saved=previews.get(ctx);return reply(saved?preview.describe(saved):"Não há prévia de plano pendente neste chat.");}
+    savedPlan=previews.take(ctx);
+    if(!savedPlan)return reply("Não há prévia de plano pendente ou ela expirou.");
+    if(!preview.validatePreview(ctx,registry,declarations,savedPlan.steps,savedPlan.dependencies))return reply("O plano já não está disponível ou válido. Nenhuma operação foi executada.");
+   }
    const followup=directOwner(ctx)?resultFollowup(ctx.text):null;
    if(followup){
     try{explicitRequest=resolveFollowup(followup,ledger.latest(ctx));}
     catch{return {text:"Não foi possível realizar essa conta com o último resultado. Confira a expressão.",provider:"local",diagnostic:true};}
     if(!explicitRequest)return {text:"A última tarefa deste chat não tem um resultado numérico final confirmado. Faça uma nova conta ou lance um dado primeiro.",provider:"local",diagnostic:true};
    }
-   const explicitPlan=voicePlan||(explicitRequest?[explicitRequest]:null);
+   const explicitPlan=savedPlan?.steps||voicePlan||(explicitRequest?[explicitRequest]:null);
    let proposed;
    try{proposed=explicitPlan?{steps:explicitPlan}:await plan({messages,declarations,provider});}catch{return fallback();}
    if(!proposed)return fallback();
@@ -101,7 +113,7 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledg
      if(seen.has(key))return "duplicate";
      seen.add(key);
      let spec;
-     try{spec=dependencySpec(s,candidate,index);if(spec&&(explicitPlan||!requestedDependency(ctx.text)))return "invalid_dependency";}catch{return "invalid_dependency";}
+     try{spec=dependencySpec(s,candidate,index);if(spec&&(savedPlan?!savedPlan.dependencies:explicitPlan||!requestedDependency(ctx.text)))return "invalid_dependency";}catch{return "invalid_dependency";}
      try{registry.validateRequest(ctx,spec?{name:"calculate",arguments:{expression:"1"}}:s);}catch(error){
       if(error?.code==="invalid_arguments"){
        const schema=declarations.find(d=>d.name===s.name)?.parameters?.properties||{};
