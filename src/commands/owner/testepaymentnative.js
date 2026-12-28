@@ -1,5 +1,5 @@
 const ownerOnly = require("../../utils/ownerOnly");
-const { proto, generateWAMessageFromContent } = require("@whiskeysockets/baileys");
+const { proto, generateWAMessageFromContent } = require("gitplog");
 
 module.exports = {
     name: ["testepaymentnative", "testepayment", "testepaynative"],

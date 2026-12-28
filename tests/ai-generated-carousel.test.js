@@ -4,7 +4,7 @@ const {parsePlan,createRichResponse,fallbackText}=require("../src/utils/aiRichRe
 const {validateCarousel,renderArt,buildCarousel,verifyCarousel,sendRichCarousel}=require("../src/utils/aiRichCarousel");
 const {createRichMenu}=require("../src/utils/aiRichMenu");
 const {createMultimodalContext}=require("../src/utils/aiMultimodalContext");
-const {proto}=require("@whiskeysockets/baileys");
+const {proto}=require("gitplog");
 const chat="123@g.us",sender="333@s.whatsapp.net",token="c".repeat(32);
 const question="Mostre três projetos de Node.js em carrossel";
 const plan={format:"carousel",text:"Escolha um projeto.",options:["Agenda","Quiz & desafios","Catálogo"].map(label=>({label,description:"Projeto para praticar",answer:"Comece com uma versão simples de "+label+"."}))};

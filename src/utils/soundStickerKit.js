@@ -6,8 +6,8 @@ function getSoundStickerKit() {
     if (!kitPromise) {
         kitPromise = import("../../figurinha-com-som/lib/index.mjs")
             .then((kit) => {
-                const baileys = require("@whiskeysockets/baileys");
-                const instalado = kit.useBaileys(baileys);
+                const baileys = require("gitplog");
+                const instalado = kit.useBaileys(baileys, "gitplog");
                 if (!instalado || !kit.stickerAudioReady()) {
                     throw new Error("Não foi possível instalar o suporte a figurinha com som nesta versão do Baileys.");
                 }

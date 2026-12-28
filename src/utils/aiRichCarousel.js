@@ -90,7 +90,7 @@ function verifyCarousel(content,codec){
     return decoded;
 }
 async function sendRichCarousel(ctx,input,{richToken,baileys,prepareMedia,render=renderArt}={}){
-    const lib=baileys||require("@whiskeysockets/baileys");
+    const lib=baileys||require("gitplog");
     const spec=validateCarousel(input);
     if(!/^[a-f0-9]{32}$/.test(richToken||"")||typeof ctx?.chat!=="string"||typeof ctx.sock?.user?.id!=="string"||typeof ctx.sock.relayMessage!=="function")throw Error("carousel_runtime_unavailable");
     const prepare=prepareMedia||((bytes)=>lib.prepareWAMessageMedia({image:bytes},{upload:ctx.sock.waUploadToServer}));

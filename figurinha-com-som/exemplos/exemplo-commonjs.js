@@ -6,7 +6,7 @@ let kit = null;
 async function carregarKit() {
   if (kit) return kit;
   kit = await import('../lib/index.mjs');            // ajuste o caminho até a pasta do kit
-  kit.useBaileys(require('@whiskeysockets/baileys'));  // use o MESMO pacote do seu bot (ex.: 'baileys')
+  kit.useBaileys(require('gitplog'));  // use o MESMO pacote do seu bot (ex.: 'baileys')
   return kit;
 }
 

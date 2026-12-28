@@ -2,7 +2,7 @@ const {
     generateWAMessage
 }
 =
-require("@whiskeysockets/baileys");
+require("gitplog");
 
 const sendNYX = require("./sendNYX");
 

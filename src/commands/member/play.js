@@ -4,7 +4,7 @@ const {
     proto,
     generateWAMessageFromContent,
     prepareWAMessageMedia
-} = require("@whiskeysockets/baileys");
+} = require("gitplog");
 const fonteNYX = require("../../utils/fonteNYX");
 const sendNYX = require("../../utils/sendNYX");
 const { flow } = require("../../utils/runnerMediaFlow");

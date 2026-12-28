@@ -1,6 +1,6 @@
 const axios = require("axios");
 const FormData = require("form-data");
-const { downloadContentFromMessage } = require("@whiskeysockets/baileys");
+const { downloadContentFromMessage } = require("gitplog");
 const reply = require("../../utils/replyNYX");
 const { getSoundStickerKit } = require("../../utils/soundStickerKit");
 const {MAX_UPLOAD_SIZE,selectPublicMedia,readLimitedMedia,catboxUrl,pollImageCompatible}=require("../../utils/publicMediaLink");

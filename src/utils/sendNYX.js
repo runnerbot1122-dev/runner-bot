@@ -2,7 +2,7 @@ const {
     generateWAMessageFromContent
 }
 =
-require("@whiskeysockets/baileys");
+require("gitplog");
 
 
 const {

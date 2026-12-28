@@ -5,7 +5,7 @@ const { Jimp } = require("jimp");
 
 const {
     downloadMediaMessage
-} = require("@whiskeysockets/baileys");
+} = require("gitplog");
 
 const sendMenuReferencia = require("../../utils/sendMenuReferencia.funcionando");
 

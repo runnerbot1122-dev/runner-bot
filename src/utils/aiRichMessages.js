@@ -44,7 +44,7 @@ async function sendTable(ctx,t,{enabled=process.env.BOT_RICH_TABLES==="true",bai
     if(typeof ctx.sock?.relayMessage!=="function"||!ctx.sock.user?.id)return fallback();
     let message;
     try{
-        const lib=baileys||require("@whiskeysockets/baileys");
+        const lib=baileys||require("gitplog");
         message=lib.generateWAMessageFromContent(ctx.chat,buildNative(t,lib.proto),{userJid:ctx.sock.user.id});
         if(!message?.key?.id||message.key.remoteJid!==ctx.chat||!message.message?.richResponseMessage)throw Error("unsupported_native_table");
     }catch{return fallback();}

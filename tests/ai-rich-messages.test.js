@@ -1,7 +1,7 @@
 "use strict";
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const lib=require("@whiskeysockets/baileys");
+const lib=require("gitplog");
 const {table,plain,buildNative,sendTable,reportTable}=require("../src/utils/aiRichMessages");
 const {commandHelp}=require("../src/utils/aiCommandHelp");
 const {createLookup}=require("../src/commands/owner/npminfo");

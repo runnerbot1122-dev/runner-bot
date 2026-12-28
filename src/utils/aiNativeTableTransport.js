@@ -38,7 +38,7 @@ function prepareNativeTable(input,{baileys,variant="classic",chat,userJid}={}){
 }
 // Deliberate owner-triggered test; authorization is checked by the command before
 // entering this adapter. Relay success is submission, not rendering proof.
-async function submitNativeTable(ctx,input,{variant,baileys=require("@whiskeysockets/baileys")}={}){
+async function submitNativeTable(ctx,input,{variant,baileys=require("gitplog")}={}){
     const {authorizeNativeTable}=require("./aiNativeTableAuthorization");
     if(!authorizeNativeTable(ctx)||typeof ctx.sock?.relayMessage!=="function")throw Error("forbidden");
     const message=prepareNativeTable(input,{baileys,variant,chat:ctx.chat,userJid:ctx.sock.user?.id});

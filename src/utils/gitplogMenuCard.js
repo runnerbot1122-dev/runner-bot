@@ -16,7 +16,7 @@ async function sendMenuCard(ctx,{sdk,thumbnail=localThumbnail,botName=getBotName
   if(!adapter.available)throw Error("gitplog_menu_unavailable");
   return adapter.send(ctx.chat,input);
  }
- const provider=sdk||require("@whiskeysockets/baileys");
+ const provider=sdk||require("gitplog");
  const content=buildContent(input,provider.proto);
  const message=provider.generateWAMessageFromContent(ctx.chat,content,{userJid:ctx.sock.user.id});
  if(!message?.key?.id||!message.message?.buttonsMessage)throw Error("menu_card_encode_failed");

@@ -6,7 +6,7 @@ const path = require("path");
 const sharp = require("sharp"); // Importando o Sharp para converter a figurinha corretamente
 const replyNYX = require("../../utils/replyNYX");
 const sendNYXMedia = require("../../utils/sendNYXMedia");
-const { downloadMediaMessage } = require("@whiskeysockets/baileys");
+const { downloadMediaMessage } = require("gitplog");
 
 const REMOVE_BG_API_KEY = "mGP9kKxSznHwhsn8vzeM4er5"; // Certifique-se de que está com a sua chave
 

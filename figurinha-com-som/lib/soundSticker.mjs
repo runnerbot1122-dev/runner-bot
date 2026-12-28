@@ -39,7 +39,7 @@ const require = createRequire(import.meta.url);
 /* ------------------------------------------------------------------ */
 
 // nomes mais comuns do pacote Baileys (o primeiro que existir é usado)
-const BAILEYS_NAMES = ['baileys', '@whiskeysockets/baileys', '@itsukichan/baileys', '@adiwajshing/baileys', '@fizzxydev/baileys-pro'];
+const BAILEYS_NAMES = ['gitplog'];
 let B = null;          // módulo do Baileys
 let baileysName = null;
 const nativeGitplog = () => baileysName === 'gitplog';
@@ -49,9 +49,9 @@ const unwrap = (m) => (m?.proto ? m : m?.default?.proto ? m.default : m);
 
 /**
  * Opcional: passe o módulo do Baileys que o seu bot já usa (garante que é a MESMA cópia).
- *   import * as baileys from '@whiskeysockets/baileys';
+ *   import * as baileys from 'gitplog';
  *   useBaileys(baileys)
- * CommonJS:  useBaileys(require('@whiskeysockets/baileys'))
+ * CommonJS:  useBaileys(require('gitplog'))
  */
 export function useBaileys(mod, name = null) {
   B = unwrap(mod);

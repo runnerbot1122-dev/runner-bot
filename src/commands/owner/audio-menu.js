@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const ownerOnly = require('../../utils/ownerOnly');
-const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
+const { downloadContentFromMessage } = require('gitplog');
 const destination = path.join(process.cwd(), 'assets', 'menus', 'audio-menu.ogg');
 async function collect(stream, maxBytes = 15 * 1024 * 1024) {
   const chunks = []; let total = 0;

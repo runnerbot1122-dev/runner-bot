@@ -4,7 +4,7 @@ const assert=require("node:assert/strict");
 const {parsePlan,recognizesRich,fallbackText,createRichResponse}=require("../src/utils/aiRichResponse");
 const {createRichMenu,parseAction}=require("../src/utils/aiRichMenu");
 const {menuContent,verifyMenuWire}=require("../src/utils/aiDraftMenu");
-const {proto}=require("@whiskeysockets/baileys");
+const {proto}=require("gitplog");
 const question="Me dê opções de estudo para aprender JavaScript";
 const option=label=>({label,description:"Método de estudo",answer:"Pratique "+label+" com exemplos simples."});
 const quick={format:"quick",text:"Escolha um método.",options:[option("Exercícios"),option("Projetos")]};

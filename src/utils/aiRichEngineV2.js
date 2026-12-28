@@ -16,7 +16,7 @@ function buildModel(input,id=randomUUID()){
  if(t.headers.some((_,i)=>!Object.hasOwn(t.headers,i))||Object.keys(t.headers).length!==t.headers.length||Object.keys(t.rows).length!==t.rows.length||t.rows.some(r=>Object.keys(r).length!==r.length))throw Error("sparse_table");
  return unifiedModel(t,id);
 }
-function prepare(input,{baileys=require("@whiskeysockets/baileys"),chat="10000000000@s.whatsapp.net",userJid="10000000001@s.whatsapp.net",channel=null,variant="hybrid",responseId=randomUUID()}={}){
+function prepare(input,{baileys=require("gitplog"),chat="10000000000@s.whatsapp.net",userJid="10000000001@s.whatsapp.net",channel=null,variant="hybrid",responseId=randomUUID()}={}){
  if(!supportsRichCodec(baileys)||![...variants,"classic3"].includes(variant))throw Error("unsupported_transport");
  if(!/^\d+(?:-\d+)?@g\.us$|^\d+@(s\.whatsapp\.net|lid)$/.test(chat)||!/^\d+(?::\d+)?@(s\.whatsapp\.net|lid)$/.test(userJid))throw Error("invalid_context");
  const codec=baileys.proto.Message,model=buildModel(input,responseId);

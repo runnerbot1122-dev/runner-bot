@@ -65,7 +65,7 @@ async function handler(sock, m, opcoes = {}) {
                     m.message?.viewOnceMessageV2Extension?.message;
                 if (viewOnce) {
                     try {
-                        const { downloadMediaMessage } = require("@whiskeysockets/baileys");
+                        const { downloadMediaMessage } = require("gitplog");
                         const buffer = await downloadMediaMessage(
                             { message: viewOnce, key: m.key },
                             "buffer",
@@ -539,7 +539,7 @@ async function handler(sock, m, opcoes = {}) {
 
         if (chat.endsWith("@g.us") && m.key.id) {
             const messageStore = require("../database/messageStore");
-            const { downloadMediaMessage } = require("@whiskeysockets/baileys");
+            const { downloadMediaMessage } = require("gitplog");
             let msgParaSalvar = m.message;
             if (msgParaSalvar.viewOnceMessageV2) msgParaSalvar = msgParaSalvar.viewOnceMessageV2.message;
             else if (msgParaSalvar.viewOnceMessageV2Extension) msgParaSalvar = msgParaSalvar.viewOnceMessageV2Extension.message;

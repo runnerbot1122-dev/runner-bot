@@ -4,7 +4,7 @@ const path = require("path");
 const sharp = require("sharp");
 const replyNYX = require("../../utils/replyNYX");
 const sendNYXMedia = require("../../utils/sendNYXMedia");
-const { downloadMediaMessage } = require("@whiskeysockets/baileys");
+const { downloadMediaMessage } = require("gitplog");
 const { getSoundStickerKit } = require("../../utils/soundStickerKit");
 
 function unwrapMessage(message) {

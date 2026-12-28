@@ -2,7 +2,7 @@
 const test=require("node:test"),assert=require("node:assert/strict");
 const {BUTTONS,buildContent,createGitplogMenuAdapter}=require("../packages/runner-baileys/gitplog-menu");
 const {sendMenuCard,localThumbnail}=require("../src/utils/gitplogMenuCard");
-const {proto}=require("@whiskeysockets/baileys");
+const {proto}=require("gitplog");
 const sharp=require("sharp");
 const jpeg=()=>sharp({create:{width:40,height:30,channels:3,background:"#112233"}}).jpeg().toBuffer();
 const input=async()=>({title:"Bot Alpha • Online",subtitle:"Categorias",text:"Menu",thumbnail:await jpeg()});

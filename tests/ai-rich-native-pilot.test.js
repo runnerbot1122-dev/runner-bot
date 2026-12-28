@@ -10,7 +10,7 @@ test("candidate keeps original table values with title and parallel markdown cel
  for(const row of table.rows)assert.deepEqual(row.markdown_cells.map(c=>c.text),row.cells);
 });
 test("actual installed SDK preserves candidate JSON in wire serialization",()=>{
- const sdk=require("@whiskeysockets/baileys");
+ const sdk=require("gitplog");
  const result=prepareCandidate({baileys:sdk});
  assert.ok(result.bytes>0);assert.equal(result.channel,false);
  const rich=result.message.message.botForwardedMessage.message.richResponseMessage;

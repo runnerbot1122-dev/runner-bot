@@ -1,7 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const { randomUUID } = require("crypto");
-const { downloadMediaMessage } = require("@whiskeysockets/baileys");
+const { downloadMediaMessage } = require("gitplog");
 
 const MAX_ANIMATION_BYTES = 8_000_000;
 const CATEGORIES = new Set([

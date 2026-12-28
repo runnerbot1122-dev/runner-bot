@@ -73,7 +73,7 @@ async function collectVideo(node,{download,timeoutMs=15000}={}){
     const declared=node.fileLength==null?null:Number(node.fileLength),seconds=node.seconds==null?null:Number(node.seconds);
     if(declared!==null&&(!Number.isSafeInteger(declared)||declared<1||declared>MAX_VIDEO)||seconds!==null&&(!Number.isSafeInteger(seconds)||seconds<0||seconds>MAX_SECONDS))throw fail("video_limit");
     const abort=new AbortController();
-    const read=download||((n)=>require("@whiskeysockets/baileys").downloadContentFromMessage({mediaKey:n.mediaKey,url:approvedMediaLocation(n)},"video",{options:{signal:abort.signal,timeout:timeoutMs,maxRedirects:0}}));
+    const read=download||((n)=>require("gitplog").downloadContentFromMessage({mediaKey:n.mediaKey,url:approvedMediaLocation(n)},"video",{options:{signal:abort.signal,timeout:timeoutMs,maxRedirects:0}}));
     let stream,timer,expired=false;
     const operation=(async()=>{
         stream=await read(node);

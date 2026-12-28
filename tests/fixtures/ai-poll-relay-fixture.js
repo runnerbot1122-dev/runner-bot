@@ -5,7 +5,7 @@ const {EventEmitter}=require("node:events");
 const path=require("node:path");
 const {register}=require("node:module");
 const {pathToFileURL}=require("node:url");
-const base=path.dirname(require.resolve("@whiskeysockets/baileys"));
+const base=path.dirname(require.resolve("gitplog"));
 const target=pathToFileURL(path.join(base,"Socket/messages-send.js")).href+"?ai-offline-relay=1";
 let factoryPromise,synthetic;
 function consumeSyntheticSocket(){

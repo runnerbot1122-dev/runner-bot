@@ -1,7 +1,7 @@
 "use strict";
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const baileys=require("@whiskeysockets/baileys");
+const baileys=require("gitplog");
 const {installCandidateCodec,prepareOfflineCandidatePoll}=require("../src/utils/aiPollCodecCandidate");
 const {encodeOfflinePoll}=require("../src/utils/aiPollWireAdapter");
 const now=()=>Date.parse("2026-12-07T21:00:00.000Z");

@@ -1,5 +1,5 @@
 const { requireAdmin } = require("../../utils/checkPermission");
-const { downloadMediaMessage } = require("@whiskeysockets/baileys");
+const { downloadMediaMessage } = require("gitplog");
 
 module.exports = {
     name: ["mudarftgp"],

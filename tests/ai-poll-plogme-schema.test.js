@@ -3,7 +3,7 @@ const test=require("node:test");
 const assert=require("node:assert/strict");
 const fs=require("node:fs");
 const protobuf=require("protobufjs");
-const baileys=require("@whiskeysockets/baileys");
+const baileys=require("gitplog");
 const {encodeOfflinePoll}=require("../src/utils/aiPollWireAdapter");
 const now=()=>Date.parse("2026-12-07T21:00:00.000Z");
 const endDate="2026-12-08T05:00:00.000Z";

@@ -1,7 +1,7 @@
 "use strict";
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {proto}=require("@whiskeysockets/baileys");
+const {proto}=require("gitplog");
 const {flow}=require("../src/utils/runnerMediaFlow");
 const {loadCover}=require("../src/utils/runnerMediaCover");
 const play=require("../src/commands/member/play");

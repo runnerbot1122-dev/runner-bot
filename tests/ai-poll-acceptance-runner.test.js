@@ -1,7 +1,7 @@
 "use strict";
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const baileys=require("@whiskeysockets/baileys");
+const baileys=require("gitplog");
 const {runAcceptance,acceptanceConfig}=require("../src/utils/aiPollAcceptanceRunner");
 const {checkInvocation}=require("../scripts/ai-poll-live-acceptance");
 const account="11111111111",recipient="22222222222",chat=recipient+"@s.whatsapp.net";

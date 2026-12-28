@@ -397,7 +397,7 @@ test("menu preview renders simulated buttons without claiming actual delivery",(
     assert.equal(text,"[Menu simulado]\nEscolha uma opção\nInformações — info\nAjuda — help");
 });
 test("quick reply menu payload survives Baileys codec and routes actions to its own command",async()=>{
-    const lib=require("@whiskeysockets/baileys");
+    const lib=require("gitplog");
     const {menuContent,verifyMenuWire,parseMenuAction,sendDraftMenu}=require("../src/utils/aiDraftMenu");
     const content=menuContent("buildfixture",menuFixture);
     const decoded=verifyMenuWire(content,lib.proto.Message);
@@ -448,7 +448,7 @@ test("named draft previews deliver multiple messages in order and bind interacti
 test("preview transport sends separate messages and a codec verified menu only to the authorized chat",async()=>{
     const {deliverPreviewMessages}=require("../src/utils/aiConsoleRouter");
     const {menuContent,verifyMenuWire,parsePreviewAction}=require("../src/utils/aiDraftMenu");
-    const lib=require("@whiskeysockets/baileys");
+    const lib=require("gitplog");
     const token="a".repeat(32),calls=[];
     const c=ctx("",{sock:{sendMessage:async(to,payload)=>{assert.equal(to,chat);calls.push(payload.text);}}});
     const messages=[{type:"text",text:"Primeira"},{type:"menu",menu:menuFixture,token,command:"buildfixture"},{type:"text",text:"Segunda"}];
@@ -612,7 +612,7 @@ test("list planner covers every row with an independent action case",async()=>{
     assert.throws(()=>validateCases([{args:[],expectedMenu:{...listFixture,rows:[{id:"../admin",label:"A",description:""},{id:"b",label:"B",description:""}]}}]),/invalid_test_cases/);
 });
 test("selectable list survives the installed Baileys codec and uses opaque row IDs",async()=>{
-    const lib=require("@whiskeysockets/baileys");
+    const lib=require("gitplog");
     const {menuContent,verifyMenuWire,parsePreviewAction,sendDraftMenu}=require("../src/utils/aiDraftMenu");
     const previewToken="b".repeat(32);
     assert.throws(()=>menuContent("buildfixture",listFixture,{previewToken}),/menu_image_missing/);
@@ -662,7 +662,7 @@ test("saved list preview routes every selectable row back to isolated draft",asy
 test("native list delivery is visible even if relay acknowledges without rendering",async()=>{
     const {deliverPreviewMessages}=require("../src/utils/aiConsoleRouter");
     const {menuContent,verifyMenuWire}=require("../src/utils/aiDraftMenu");
-    const lib=require("@whiskeysockets/baileys"),token="a".repeat(32),events=[];
+    const lib=require("gitplog"),token="a".repeat(32),events=[];
     const c=ctx("",{sock:{sendMessage:async(to,m)=>{assert.equal(to,chat);events.push({text:m.text});}}});
     const message={type:"menu",menu:listFixture,command:"buildfixture",token};
     const sendMenu=async(c,menu,options)=>{
@@ -693,7 +693,7 @@ test("native list delivery is visible even if relay acknowledges without renderi
 
 
 test("list uses the same single-card carousel builder as the existing menu, with private and group relay nodes",()=>{
-    const lib=require("@whiskeysockets/baileys");
+    const lib=require("gitplog");
     const reference=require("../src/utils/sendMenuReferencia.funcionando");
     const {menuContent,verifyMenuWire}=require("../src/utils/aiDraftMenu");
     const c=menuContent("buildfixture",listFixture,{previewToken:"c".repeat(32),media:listMediaFixture});
@@ -789,7 +789,7 @@ test("media transport only uses approved fixtures or generated UTF-8 buffers and
 test("expanded media transport preserves actual binary format for video, generated sticker and audio document",async()=>{
     const {sendDraftMedia,readFixture,makeSticker,isMp3}=require("../src/utils/aiDraftMedia");
     const {validateMedia,encodeTest,decodeTest}=require("../src/utils/aiCommandTest");
-    const lib=require("@whiskeysockets/baileys"),sharp=require("sharp");
+    const lib=require("gitplog"),sharp=require("sharp");
     const mp3=await readFixture("menu-audio");
     assert.equal(isMp3(mp3),true);
     assert.equal(isMp3(Buffer.from("ID3")),false);

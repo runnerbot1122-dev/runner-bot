@@ -1,6 +1,6 @@
 const fs = require("fs");
 const path = require("path");
-const { proto, generateWAMessageFromContent, prepareWAMessageMedia } = require("@whiskeysockets/baileys");
+const { proto, generateWAMessageFromContent, prepareWAMessageMedia } = require("gitplog");
 const fonteNYX = require("./fonteNYX");
 const sendNYX = require("./sendNYX");
 

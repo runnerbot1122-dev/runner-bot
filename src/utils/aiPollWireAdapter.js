@@ -76,7 +76,7 @@ function scalar(tag,value){return Buffer.concat([varint(tag*8),varint(value)]);}
 async function encodeOfflinePoll(args,{baileys,now=Date.now,timestampUnit}={}){
     const p=validateAdvancedPoll(args,{now});
     if(Object.hasOwn(p,"endDate")&&!["seconds","milliseconds"].includes(timestampUnit))throw Error("timestamp_unit_required");
-    const lib=baileys||require("@whiskeysockets/baileys");
+    const lib=baileys||require("gitplog");
     const codec=lib.proto.Message;
     const raw=await lib.generateWAMessageContent({poll:{name:p.name,values:p.values,selectableCount:p.selectableCount}},{});
     const original=Buffer.from(codec.encode(normalizeOfflineBase(lib,raw)).finish());
