@@ -54,6 +54,29 @@ async function main(){
   const bundled=await require("../src/utils/soundStickerKit").getSoundStickerKit();
   assert.equal(bundled.stickerAudioReady(),true);
   console.log("GITPLOG_SOUND_KIT_BINDING_OK");
+  const identity=require("../src/utils/aiPollSdkVersion");
+  assert.equal(identity.sdkVersion(sdk),"1.1.1");
+  assert.equal(identity.exactOfficialFactory(selected.factory),false);
+  console.log("GITPLOG_IDENTITY_OK");
+  const rich=require("../src/utils/aiRichEngineV2");
+  const table=require("../src/utils/aiNativeTableTransport");
+  const status=[];
+  for(const variant of ["classic","unified","hybrid","classic3"]){
+   try{rich.prepare(rich.fixture(),{baileys:sdk,variant});status.push({variant,status:"encoded"});}
+   catch(e){status.push({variant,status:"not_verified",code:String(e?.message||"unknown").slice(0,100)});}
+  }
+  for(const variant of ["classic","unified"]){
+   try{table.prepareNativeTable(rich.fixture(),{baileys:sdk,chat:"123@g.us",userJid:"555@s.whatsapp.net",variant});status.push({variant:"native_"+variant,status:"encoded"});}
+   catch(e){status.push({variant:"native_"+variant,status:"not_verified",code:String(e?.message||"unknown").slice(0,100)});}
+  }
+  console.log("GITPLOG_RICH_CODEC_MATRIX",JSON.stringify(status));
+  console.log("GITPLOG_RICH_HELPER",typeof socket.sendRichAIResponse==="function"?"PRESENT":"ABSENT");
+  // Measure the real unmodified poll codec before adapting legacy experiments.
+  const poll=sdk.proto.Message.PollCreationMessage;
+  const original={name:"Synthetic",selectableOptionsCount:1,options:[{optionName:"A"},{optionName:"B"}],endTime:1800000000000,hideParticipantName:false,allowAddOption:true};
+  const got=poll.decode(poll.encode(poll.fromObject(original)).finish());
+  console.log("GITPLOG_NATIVE_POLL_FIELDS",JSON.stringify({endTime:String(got.endTime??""),hideParticipantName:Object.hasOwn(got,"hideParticipantName")?got.hideParticipantName:null,allowAddOption:Object.hasOwn(got,"allowAddOption")?got.allowAddOption:null}));
+  assert.ok(status.every(x=>x.status==="encoded"),"one or more rich variants not verified");
  }finally{try{socket?.end?.();}finally{await fs.rm(dir,{recursive:true,force:true});}}
 }
 main().then(()=>process.exit(0),e=>{console.error("SINGLE_GITPLOG_PROBE_FAILED",e?.code||e?.message||"REVIEW_REQUIRED");

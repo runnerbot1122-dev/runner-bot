@@ -68,7 +68,7 @@ jobs:
           suite=$?
           set -e
           echo "SINGLE_SDK_PROBE_EXIT $probe"
-          grep -E 'SINGLE_GITPLOG_(RUNTIME_OK|PROBE_FAILED)|GITPLOG_(SOUND|NATIVE_SOUND|PROBE_STACK)|^[[:space:]]+at ' "$MIGRATION_WORK/probe.log" || true
+          grep -E 'SINGLE_GITPLOG_(RUNTIME_OK|PROBE_FAILED)|GITPLOG_(SOUND|NATIVE_SOUND|PROBE_STACK|IDENTITY|RICH|NATIVE_POLL)|^[[:space:]]+at ' "$MIGRATION_WORK/probe.log" || true
           python3 - "$MIGRATION_WORK" "$probe" "$suite" <<'PY'
           import json,pathlib,re,sys
           work=pathlib.Path(sys.argv[1])
