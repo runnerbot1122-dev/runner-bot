@@ -9,7 +9,11 @@ function outputSettings(options){return ["code","document"].includes(options?.pr
 function completeText(value,provider,finish,options){
     if(!["code","structured","document"].includes(options?.profile))return cleanText(value);
     const stops={gemini:["STOP"],claude:["end_turn","stop_sequence"],groq:["stop"],openrouter:["stop"],nvidia:["stop"]};
-    if(!stops[provider]?.includes(finish))throw new AIProviderError("Resposta incompleta",{provider,code:"incomplete_response"});
+    if(!stops[provider]?.includes(finish)){
+        const error=new AIProviderError("Resposta incompleta",{provider,code:"incomplete_response"});
+        error.finishLimited=["MAX_TOKENS","length","max_tokens"].includes(finish);
+        throw error;
+    }
     if(typeof value!=="string"||!value.trim())return "";
     if(value.length>outputSettings(options).chars||value.includes("\u0000"))throw new AIProviderError("Resposta excede o formato",{provider,code:"output_limit"});
     return value.trim();
@@ -175,9 +179,8 @@ async function askWithFallback(primary, messages, fallback = [], options) {
             return await ask(provider, messages, options);
         } catch (error) {
             errors.push(error);
-            if (error.code === "unauthorized" || error.code === "rate_limit" || error.code === "timeout" || error.code === "upstream_error") {
-                console.warn(`[IA] ${provider} indisponível (${error.code}).`);
-            }
+            const safe=require("./aiResponseRecovery").safeCode(error);
+            console.warn("[IA:provider] "+JSON.stringify({provider,code:safe,profile:options?.profile||"text"}));
         }
     }
     const last = errors[errors.length - 1] || new AIProviderError("Nenhum provedor disponível");

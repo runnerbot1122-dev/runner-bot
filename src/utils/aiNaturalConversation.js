@@ -147,7 +147,10 @@ async function answerWithPresence(ctx,provider){
                 multimodal.complete(task,"code",ctx.text,result.text,delivery);
             }catch(error){
                 if(error?.code==="ai_reply_submission_uncertain"){console.warn("[IA:code] submission_uncertain");return;}
-                await sendText(ctx,{text:"Não consegui gerar uma resposta de código completa agora. Tenta pedir uma parte menor ou usar outro modelo."});
+                const recovery=require("./aiResponseRecovery");
+                console.warn("[IA:code] "+JSON.stringify({codes:recovery.failureCodes(error)}));
+                const text=recovery.recoveryText(error,{kind:"code",question:ctx.text});
+                if(text)await sendText(ctx,{text});
             }
             return;
         }
@@ -183,9 +186,10 @@ async function answerWithPresence(ctx,provider){
         if(result.contextSafe===true&&!result.diagnostic&&!result.toolDelivered)multimodal.complete(task,"text",ctx.text,result.text,delivery);
     }catch(error){
         if(error?.code==="ai_reply_submission_uncertain"){console.warn("[IA:reply] submission_uncertain");return;}
-        console.error("[IA:chatbot]",error.code||"internal_error");
-        const text=error.code==="busy"?"Já tô respondendo sua mensagem anterior.":"Não consegui responder agr. Tenta de novo mais tarde.";
-        await ctx.sock.sendMessage(ctx.chat,{text},{quoted:ctx.message});
+        const recovery=require("./aiResponseRecovery");
+        console.error("[IA:chatbot]",JSON.stringify({codes:recovery.failureCodes(error)}));
+        const text=recovery.recoveryText(error,{question:ctx.text});
+        if(text)await sendText(ctx,{text});
     }
 }
 const route=createRouter({settings,allow,botName:getBotName,getMode,answer,sendSticker});

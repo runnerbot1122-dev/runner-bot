@@ -75,3 +75,37 @@ test("local speech revision sends full reference with code output profile, not t
  const review=await answerLocalVoice(c,"esse site ficou bom?",task,"gemini",{system:()=>"persona",ask:async(p,m,f,o)=>{assert.equal(o,undefined);const payload=JSON.parse(m[1].content);assert.equal(payload.contexto_citado,"");assert.equal(JSON.parse(payload.contexto_recente).resposta,text);return {text:"Avaliação"};}});
  assert.equal(review.text,"Avaliação");
 });
+
+test("explicit code creation quoted against a non-code bot message stays on the full code route",async()=>{
+ const c=ctx("crie um site de barbearia com planos, pode criar tudo apartir da sua vontade em html");
+ c.message.message={extendedTextMessage:{text:c.text,contextInfo:{stanzaId:"OLD",participant:"555@s.whatsapp.net",quotedMessage:{conversation:"O que você quer que eu faça?"}}}};
+ assert.equal(wantsCode(c,null),true);
+ await answerCode(c,null,"gemini",{system:()=>"persona",ask:async(p,m,f,o)=>{
+  assert.equal(o.profile,"code");assert.equal(JSON.parse(m[1].content).pedido_atual,c.text);assert.equal(JSON.parse(m[1].content).referencia,"");
+  return {text:"<!doctype html><html><body>Barbearia</body></html>"};
+ }});
+ assert.equal(wantsCode({...c,naturalOwnerVerified:false},null),false);
+ assert.equal(wantsCode({...c,text:"crie um site diferente"},null),false);
+ c.message.message.extendedTextMessage.contextInfo.expiration=60;
+ assert.equal(wantsCode(c,null),false);
+});
+test("code generation retries once with a compact complete deliverable only on output limits",async()=>{
+ const c=ctx("crie um site em html");let attempts=0;
+ const response=await answerCode(c,null,"gemini",{system:()=>"persona",ask:async(p,m,f,o)=>{
+  assert.equal(o.profile,"code");
+  if(++attempts===1)throw Object.assign(Error("limit"),{code:"incomplete_response",finishLimited:true});
+  assert.match(m[0].content,/versão mínima funcional/);return {text:"<html>ok</html>"};
+ }});
+ assert.equal(attempts,2);assert.equal(response.text,"<html>ok</html>");
+ for(const error of [{code:"unauthorized"},{code:"incomplete_response",finishLimited:false}]){
+  attempts=0;await assert.rejects(answerCode(c,null,"gemini",{system:()=>"persona",ask:async()=>{attempts++;throw Object.assign(Error("fixture"),error);}}));assert.equal(attempts,1);
+ }
+});
+test("local recovery does not expose provider errors, promise execution, or replay uncertain sends",()=>{
+ const {recoveryText,failureCodes}=require("../src/utils/aiResponseRecovery");
+ const error=Object.assign(Error("secret fixture"),{code:"not_configured",attempts:[{code:"rate_limit"},{code:"secret-value"}]});
+ assert.deepEqual(failureCodes(error),["rate_limit","internal_error","not_configured"]);
+ const response=recoveryText(error,{kind:"code",question:"crie um site de barbearia em HTML"});
+ assert.match(response,/HTML e CSS/);assert.doesNotMatch(response,/secret|Tenta de novo mais tarde/);
+ assert.equal(recoveryText({code:"ai_reply_submission_uncertain"}),null);
+});
