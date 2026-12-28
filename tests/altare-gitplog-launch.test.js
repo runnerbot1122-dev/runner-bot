@@ -95,7 +95,7 @@ test("native recovery identifies only a known failing npm package without disclo
 });
 test("native recovery never bypasses other packages or unclassified errors",()=>{
  const {installDependencies}=require("../scripts/altare-gitplog-launch.cjs");
- for(const pkg of [undefined,"sharp","whatsapp-rust-bridge"]){
+ for(const pkg of ["sharp","whatsapp-rust-bridge"]){
   let calls=0;const error=Object.assign(Error("PREFLIGHT_NPM_CI_NATIVE_DEPENDENCY"),{nativePackage:pkg});
   assert.throws(()=>installDependencies("/fixture","/old",()=>{calls++;throw error;}),e=>e===error);
   assert.equal(calls,1);
@@ -120,4 +120,36 @@ test("canvas recovery checks identical locks, transfers only the native binary a
   lock.packages["node_modules/other"]={hasInstallScript:true};fs.writeFileSync(path.join(stage,"package-lock.json"),JSON.stringify(lock));
   assert.throws(()=>recoverCanvas(stage,old,()=>assert.fail("unexpected command")),/CANVAS_LIFECYCLE_MISMATCH/);
  }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
+
+test("unclassified native failure isolates lifecycle scripts and only recovers confirmed canvas build failure",()=>{
+ const {installDependencies}=require("../scripts/altare-gitplog-launch.cjs");
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),"native-isolation-"));
+ try{
+  const lock={packages:{"node_modules/canvas":{version:"3.2.3",integrity:"sha512-PzE5nJZPz72YUAfo8oTp0u3fqqY7IzlTubneAihqDYAUcBk7ryeCmBbdJBEdaH0bptSOe2VT2Zwcb3UaFyaSWw==",resolved:"https://registry.npmjs.org/canvas/-/canvas-3.2.3.tgz",hasInstallScript:true},"node_modules/es5-ext":{hasInstallScript:true},"node_modules/protobufjs":{hasInstallScript:true},"node_modules/fsevents":{hasInstallScript:true,optional:true,os:["darwin"]}}};
+  fs.writeFileSync(path.join(root,"package-lock.json"),JSON.stringify(lock));
+  for(const failCanvas of [false,true]){
+   const calls=[],logs=[],recovered=[];
+   installDependencies(root,"/old",(cwd,cmd,args)=>{
+    calls.push(args.slice(0,2));
+    if(calls.length===1)throw Error("PREFLIGHT_NPM_CI_NATIVE_DEPENDENCY");
+    if(args[0]==="rebuild"&&args[1]==="canvas"&&failCanvas)throw Error("PREFLIGHT_NPM_REBUILD_CANVAS_NATIVE_DEPENDENCY");
+   },{log:x=>logs.push(x),recover:(stage,source)=>recovered.push([stage,source])});
+   assert.deepEqual(calls,[["ci","--foreground-scripts"],["ci","--ignore-scripts"],["rebuild","es5-ext"],["rebuild","protobufjs"],["rebuild","canvas"]]);
+   assert.equal(recovered.length,failCanvas?1:0);
+   assert.ok(logs.includes("[GITPLOG] NATIVE_INSTALL_ISOLATION OK"));
+  }
+  let calls=0;
+  assert.throws(()=>installDependencies(root,"/old",(cwd,cmd,args)=>{
+   calls++;if(calls===1)throw Error("PREFLIGHT_NPM_CI_NATIVE_DEPENDENCY");
+   if(args[0]==="rebuild"&&args[1]==="es5-ext")throw Error("PREFLIGHT_NPM_REBUILD_ES5_EXT_NONZERO_EXIT");
+  },{log(){},recover:()=>assert.fail("unexpected recovery")}),/PREFLIGHT_NPM_REBUILD_ES5_EXT_NONZERO_EXIT/);
+  assert.equal(calls,3);
+  lock.packages["node_modules/unreviewed"]={hasInstallScript:true};fs.writeFileSync(path.join(root,"package-lock.json"),JSON.stringify(lock));
+  calls=0;assert.throws(()=>installDependencies(root,"/old",()=>{calls++;throw Error("PREFLIGHT_NPM_CI_NATIVE_DEPENDENCY");},{log(){}}),/UNREVIEWED_INSTALL_LIFECYCLE/);assert.equal(calls,1);
+ }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
+test("native smoke probe exercises actual installed canvas, sharp and Gitplog without connecting",()=>{
+ const {smokeNativeDependencies}=require("../scripts/altare-gitplog-launch.cjs");
+ smokeNativeDependencies(path.resolve(__dirname,".."));
 });
