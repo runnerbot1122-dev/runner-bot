@@ -65,8 +65,8 @@ async function geminiPlan(messages,declarations){
     if(!response.ok)throw Object.assign(Error("Gemini unavailable"),{code:response.status===429?"rate_limit":"provider_error"});
     return parseGemini(await response.json());
 }
-function createAgent({registry,plan=geminiPlan,botName=getBotName,naturalDiagnostics,portablePlan,portableLedger,portableRepairPlan,portablePreviews}){
-    const portable=portablePlan&&require("./aiPortableAgent").createPortableAgent({registry,plan:portablePlan,repairPlan:portableRepairPlan,ledger:portableLedger,previews:portablePreviews});
+function createAgent({registry,plan=geminiPlan,botName=getBotName,naturalDiagnostics,portablePlan,portableLedger,portableRepairPlan,portablePreviews,portableClarifications=require("./aiClarification").createClarificationStore()}){
+    const portable=portablePlan&&require("./aiPortableAgent").createPortableAgent({registry,plan:portablePlan,repairPlan:portableRepairPlan,ledger:portableLedger,previews:portablePreviews,clarifications:portableClarifications});
     const orchestrate=createOrchestrator({registry,directCall,botName});
     return async ({ctx,messages,provider,fallback,voiceTranscript})=>{
         if(ctx.isOwner!==true)return fallback();
@@ -75,6 +75,12 @@ function createAgent({registry,plan=geminiPlan,botName=getBotName,naturalDiagnos
             const name=botName();
             if(!require("./aiSpokenCommand").resolveSpoken(ctx,voiceTranscript,name))return fallback();
             return portable({ctx,messages:[],provider,declarations:registry.list(ctx),fallback,voiceTranscript,spokenBotName:name});
+        }
+        if(portable&&require("./aiPortableAgent").directOwner(ctx)){
+            const clarification=require("./aiClarification");
+            if(clarification.shouldRoute(ctx,portableClarifications,botName()))return portable({ctx,messages,provider,declarations:registry.list(ctx),fallback,clarificationBotName:botName()});
+            // A different direct request supersedes an unresolved question.
+            if(clarification.eligible(ctx))portableClarifications.finish(ctx);
         }
         if(portable&&(require("./aiOperationalMemory").operationalIntent(ctx.text)||require("./aiPlanPreview").previewIntent(ctx.text)||require("./aiTaskRecovery").recognizesResume(ctx.text)))return portable({ctx,messages,provider,declarations:registry.list(ctx),fallback});
         if(typeof naturalDiagnostics==="function"&&!(portable&&require("./aiResultFollowup").resultFollowup(ctx.text))){
@@ -116,7 +122,7 @@ let agent;
 function runAgent(options){
     if(!agent){
         const registry=getRegistry();
-        agent=createAgent({registry,portablePlan:require("./aiPortableAgent").planWithTextProvider,portableLedger:require("./aiPortableAgent").taskLedger,portablePreviews:require("./aiPlanPreview").previewStore,portableRepairPlan:require("./aiPortableAgent").planWithTextProvider,naturalDiagnostics:process.env.BOT_DEV_ORCHESTRATOR==="true"?createNaturalDiagnostics({registry,botName:getBotName,selectTools:process.env.BOT_DEV_ORCHESTRATOR_AI==="true"&&process.env.GEMINI_API_KEY?selectWithGemini:undefined}):undefined});
+        agent=createAgent({registry,portablePlan:require("./aiPortableAgent").planWithTextProvider,portableLedger:require("./aiPortableAgent").taskLedger,portablePreviews:require("./aiPlanPreview").previewStore,portableClarifications:require("./aiClarification").clarificationStore,portableRepairPlan:require("./aiPortableAgent").planWithTextProvider,naturalDiagnostics:process.env.BOT_DEV_ORCHESTRATOR==="true"?createNaturalDiagnostics({registry,botName:getBotName,selectTools:process.env.BOT_DEV_ORCHESTRATOR_AI==="true"&&process.env.GEMINI_API_KEY?selectWithGemini:undefined}):undefined});
     }
     return agent(options);
 }
