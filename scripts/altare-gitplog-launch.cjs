@@ -52,6 +52,8 @@ function commandStage(cmd,args){
   return "GIT_"+(op||"unknown").replace(/-/g,"_").toUpperCase();
  }
  if(cmd==="npm"&&args[0]==="ci")return "NPM_CI";
+ if(cmd==="npm"&&args[0]==="rebuild")return "NPM_REBUILD";
+ if(args[0]==="-e")return "NATIVE_SMOKE";
  if(args[0]==="scripts/prepare-gitplog-migration.cjs")return "LOCK_CHECK";
  if(args[0]==="scripts/gitplog-auth-roundtrip.cjs")return "SYNTHETIC_AUTH";
  if(args[0]==="--check")return "CONFIG_SYNTAX";
@@ -94,6 +96,13 @@ function failureReason(result){
  for(const [pattern,reason] of patterns)if(pattern.test(output))return reason;
  return "NONZERO_EXIT";
 }
+function nativeFailurePackage(result){
+ const output=String(result.stderr||"")+"\n"+String(result.stdout||"");
+ // Only recognize a failing package directory from npm/gyp's explicit path or cwd.
+ const matches=[...output.matchAll(/(?:^|\n)\s*(?:npm\s+(?:ERR!\s+|error\s+)?path\s+|(?:npm\s+(?:ERR!\s+|error\s+)?)?gyp\s+ERR!\s+cwd\s+)[^\r\n]*\/node_modules\/(canvas|sharp|whatsapp-rust-bridge)(?:\/[^\r\n]*)?\s*(?=\r?\n|$)/gi)];
+ const names=[...new Set(matches.map(x=>x[1].toLowerCase()))];
+ return names.length===1?names[0]:null;
+}
 function run(dir,cmd,args,{timeout=180000,capture=false,invoke=spawnSync,log=console.log}={}){
  const env=Object.fromEntries(["PATH","HOME","USER","LANG","LC_ALL","TMPDIR"].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
  Object.assign(env,{CI:"true",GIT_TERMINAL_PROMPT:"0",GIT_CONFIG_NOSYSTEM:"1",GIT_CONFIG_GLOBAL:"/dev/null"});
@@ -103,7 +112,12 @@ function run(dir,cmd,args,{timeout=180000,capture=false,invoke=spawnSync,log=con
  if(result.status!==0||result.error){
   const reason=failureReason(result);
   log("[GITPLOG] STEP "+stage+" FAILED reason="+reason+" exit="+(Number.isInteger(result.status)?result.status:"none"));
-  throw Error("PREFLIGHT_"+stage+"_"+reason);
+  const error=Error("PREFLIGHT_"+stage+"_"+reason);
+  if(stage==="NPM_CI"&&reason==="NATIVE_DEPENDENCY"){
+   const pkg=nativeFailurePackage(result);
+   if(pkg){log("[GITPLOG] NATIVE_PACKAGE "+pkg);error.nativePackage=pkg;}
+  }
+  throw error;
  }
  log("[GITPLOG] STEP "+stage+" OK");
  return capture?String(result.stdout||"").trim():undefined;
@@ -181,6 +195,61 @@ function recordActivation(root){
 function assertMigrationContinuity(root,installed){
  if(migrationRecord(root)&&!installed)throw Error("MIGRATED_SESSION_MISSING");
 }
+const CANVAS_INTEGRITY="sha512-PzE5nJZPz72YUAfo8oTp0u3fqqY7IzlTubneAihqDYAUcBk7ryeCmBbdJBEdaH0bptSOe2VT2Zwcb3UaFyaSWw==";
+function verifyCanvasLock(root){
+ const lock=JSON.parse(fs.readFileSync(path.join(root,"package-lock.json"),"utf8"));
+ const entry=lock.packages?.["node_modules/canvas"];
+ if(entry?.version!=="3.2.3"||entry.integrity!==CANVAS_INTEGRITY||entry.resolved!=="https://registry.npmjs.org/canvas/-/canvas-3.2.3.tgz")throw Error("CANVAS_LOCK_MISMATCH");
+ return lock;
+}
+function canvasNative(root){
+ let p=root;assertDirectory(p);
+ for(const part of ["node_modules","canvas","build","Release"]){p=path.join(p,part);assertDirectory(p);}
+ return p;
+}
+function readNativeBinary(file){
+ const fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);
+ try{
+  const s=fs.fstatSync(fd);
+  if(!s.isFile()||s.size<4||s.size>64*1024*1024)throw Error("CANVAS_BINARY_INVALID");
+  const b=fs.readFileSync(fd);
+  if(b.length!==s.size||b[0]!==0x7f||b.subarray(1,4).toString()!=="ELF")throw Error("CANVAS_BINARY_INVALID");
+  return b;
+ }finally{fs.closeSync(fd);}
+}
+function recoverCanvas(stage,oldDir,execute=run){
+ const lock=verifyCanvasLock(stage);verifyCanvasLock(oldDir);
+ const lifecycle=Object.entries(lock.packages).filter(([name,v])=>v.hasInstallScript&&!v.optional).map(([name])=>name).sort();
+ if(JSON.stringify(lifecycle)!==JSON.stringify(["node_modules/canvas","node_modules/es5-ext","node_modules/protobufjs"]))throw Error("CANVAS_LIFECYCLE_MISMATCH");
+ const oldCanvas=path.join(oldDir,"node_modules/canvas");
+ assertDirectory(oldCanvas);
+ const installed=JSON.parse(fs.readFileSync(path.join(oldCanvas,"package.json"),"utf8"));
+ if(installed.name!=="canvas"||installed.version!=="3.2.3")throw Error("CANVAS_INSTALLED_MISMATCH");
+ const binary=readNativeBinary(path.join(canvasNative(oldDir),"canvas.node"));
+ // Only the canvas binary is transferred; no SDK or node_modules tree is reused.
+ const smoke="const c=require('canvas');const p=c.createCanvas(2,2);p.getContext('2d').fillRect(0,0,1,1);if(!p.toBuffer('image/png').length)process.exit(1);";
+ execute(oldDir,process.execPath,["-e",smoke]);
+ execute(stage,"npm",["ci","--ignore-scripts","--no-audit","--no-fund"],{timeout:600000});
+ verifyCanvasLock(stage);
+ const dest=path.join(stage,"node_modules/canvas");assertDirectory(dest);
+ const fresh=JSON.parse(fs.readFileSync(path.join(dest,"package.json"),"utf8"));
+ if(fresh.name!=="canvas"||fresh.version!=="3.2.3")throw Error("CANVAS_INSTALLED_MISMATCH");
+ const build=path.join(dest,"build");fs.mkdirSync(build,{recursive:true});assertDirectory(build);
+ const release=path.join(build,"Release");fs.mkdirSync(release,{recursive:true});assertDirectory(release);
+ fs.writeFileSync(path.join(release,"canvas.node"),binary,{flag:"wx",mode:0o700});
+ // Restore the other nonoptional lifecycle scripts explicitly.
+ execute(stage,"npm",["rebuild","es5-ext","protobufjs","--no-audit","--no-fund"],{timeout:180000});
+ execute(stage,process.execPath,["-e",smoke]);
+ console.log("[GITPLOG] CANVAS_NATIVE_REUSE_OK version=3.2.3");
+}
+function installDependencies(stage,oldDir,execute=run){
+ try{execute(stage,"npm",["ci","--no-audit","--no-fund"],{timeout:600000});}
+ catch(error){
+  if(error.message!=="PREFLIGHT_NPM_CI_NATIVE_DEPENDENCY"||error.nativePackage!=="canvas")throw error;
+  console.log("[GITPLOG] CANVAS_NATIVE_RECOVERY START");
+  recoverCanvas(stage,oldDir,execute);
+ }
+}
 function prepareInstall({root=__dirname,execute=run,ensureStopped=assertStopped,verifyAuth=checkAuthCopy}={}){
  const dir=path.join(root,"runner-gitplog-a6350f2"),oldDir=path.join(root,"runner-candidate-5702786");
  assertMigrationContinuity(root,fs.existsSync(dir));
@@ -203,7 +272,7 @@ function prepareInstall({root=__dirname,execute=run,ensureStopped=assertStopped,
   if(execute(stage,"git",["rev-parse","FETCH_HEAD"],{capture:true})!==TARGET)throw Error("FETCH_MISMATCH");
   execute(stage,"git",["-c","core.hooksPath=/dev/null","checkout","--detach",TARGET]);
   execute(stage,process.execPath,["scripts/prepare-gitplog-migration.cjs","check-lock","."]);
-  execute(stage,"npm",["ci","--no-audit","--no-fund"],{timeout:600000});
+  installDependencies(stage,oldDir,execute);
   execute(stage,process.execPath,["scripts/prepare-gitplog-migration.cjs","check-lock","."]);
   execute(stage,process.execPath,["scripts/gitplog-auth-roundtrip.cjs"]);
   ensureStopped(oldDir);
@@ -346,4 +415,4 @@ if(require.main===module){
  catch{console.error("[GITPLOG] MIGRATION_LOCKED");process.exit(1);}
  main(release).catch(e=>{release();const message=String(e.code||e.message||"UNKNOWN");console.error("[GITPLOG] LAUNCH_FAILED "+(/^[A-Z0-9_]{1,80}$/.test(message)?message:"VERIFICATION_FAILED"));process.exitCode=1;});
 }
-module.exports={TARGET,applyGitplogProfile,acquireLock,inventory,copyAuth,applyLocalVoicePolicy,summarizeAiRuntime,prepareInstall,recordActivation,assertMigrationContinuity,checkAuthCopy,run,commandStage,failureReason};
+module.exports={TARGET,applyGitplogProfile,acquireLock,inventory,copyAuth,applyLocalVoicePolicy,summarizeAiRuntime,prepareInstall,recordActivation,assertMigrationContinuity,checkAuthCopy,run,commandStage,failureReason,nativeFailurePackage,installDependencies,recoverCanvas};

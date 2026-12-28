@@ -82,3 +82,42 @@ test("launcher diagnostics expose only reviewed stage and error class, never raw
  assert.ok(!logs.join("\n").includes(secret));
  assert.equal(run("/fixture","git",["rev-parse","HEAD"],{capture:true,log,invoke:()=>({status:0,stdout:"abc\n"})}),"abc");
 });
+
+test("native recovery identifies only a known failing npm package without disclosing paths",()=>{
+ const {nativeFailurePackage,run}=require("../scripts/altare-gitplog-launch.cjs");
+ const stderr="npm error path /private/fixture-secret/node_modules/canvas\nnpm error gyp ERR! cwd /private/fixture-secret/node_modules/canvas\n";
+ assert.equal(nativeFailurePackage({stderr}),"canvas");
+ assert.equal(nativeFailurePackage({stderr:"npm error prebuild-install failed"}),null);
+ assert.equal(nativeFailurePackage({stderr:stderr+"npm error path /private/node_modules/sharp\n"}),null);
+ const logs=[];
+ assert.throws(()=>run("/fixture","npm",["ci"],{log:x=>logs.push(x),invoke:()=>({status:1,stderr})}),e=>e.nativePackage==="canvas"&&e.message==="PREFLIGHT_NPM_CI_NATIVE_DEPENDENCY");
+ assert.ok(logs.includes("[GITPLOG] NATIVE_PACKAGE canvas"));assert.ok(!logs.join("\n").includes("fixture-secret"));
+});
+test("native recovery never bypasses other packages or unclassified errors",()=>{
+ const {installDependencies}=require("../scripts/altare-gitplog-launch.cjs");
+ for(const pkg of [undefined,"sharp","whatsapp-rust-bridge"]){
+  let calls=0;const error=Object.assign(Error("PREFLIGHT_NPM_CI_NATIVE_DEPENDENCY"),{nativePackage:pkg});
+  assert.throws(()=>installDependencies("/fixture","/old",()=>{calls++;throw error;}),e=>e===error);
+  assert.equal(calls,1);
+ }
+});
+test("canvas recovery checks identical locks, transfers only the native binary and replays other lifecycle scripts",()=>{
+ const {recoverCanvas}=require("../scripts/altare-gitplog-launch.cjs");
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),"canvas-recovery-"));
+ try{
+  const old=path.join(root,"old"),stage=path.join(root,"stage");
+  const lock={packages:{"node_modules/canvas":{version:"3.2.3",integrity:"sha512-PzE5nJZPz72YUAfo8oTp0u3fqqY7IzlTubneAihqDYAUcBk7ryeCmBbdJBEdaH0bptSOe2VT2Zwcb3UaFyaSWw==",resolved:"https://registry.npmjs.org/canvas/-/canvas-3.2.3.tgz",hasInstallScript:true},"node_modules/es5-ext":{hasInstallScript:true},"node_modules/protobufjs":{hasInstallScript:true}}};
+  for(const p of [old,stage]){fs.mkdirSync(path.join(p,"node_modules/canvas"),{recursive:true});fs.writeFileSync(path.join(p,"package-lock.json"),JSON.stringify(lock));fs.writeFileSync(path.join(p,"node_modules/canvas/package.json"),JSON.stringify({name:"canvas",version:"3.2.3"}));}
+  const source=path.join(old,"node_modules/canvas/build/Release");fs.mkdirSync(source,{recursive:true});const bytes=Buffer.from([0x7f,0x45,0x4c,0x46,0,1]);fs.writeFileSync(path.join(source,"canvas.node"),bytes);
+  fs.writeFileSync(path.join(source,"other.node"),"must not be copied");
+  const calls=[];recoverCanvas(stage,old,(cwd,cmd,args)=>calls.push({cwd,cmd,args}));
+  const target=path.join(stage,"node_modules/canvas/build/Release");
+  assert.deepEqual(fs.readFileSync(path.join(target,"canvas.node")),bytes);
+  assert.deepEqual(fs.readdirSync(target),["canvas.node"]);
+  assert.ok(calls.some(x=>x.cmd==="npm"&&x.args.includes("--ignore-scripts")));
+  assert.ok(calls.some(x=>x.cmd==="npm"&&x.args.slice(0,3).join(" ")==="rebuild es5-ext protobufjs"));
+  assert.equal(calls.filter(x=>x.args[0]==="-e").length,2);
+  lock.packages["node_modules/other"]={hasInstallScript:true};fs.writeFileSync(path.join(stage,"package-lock.json"),JSON.stringify(lock));
+  assert.throws(()=>recoverCanvas(stage,old,()=>assert.fail("unexpected command")),/CANVAS_LIFECYCLE_MISMATCH/);
+ }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
