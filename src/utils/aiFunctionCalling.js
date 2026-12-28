@@ -87,6 +87,9 @@ function createAgent({registry,plan=geminiPlan,botName=getBotName,naturalDiagnos
             // A different direct request supersedes an unresolved question.
             if(clarification.eligible(ctx))portableClarifications.finish(ctx);
         }
+        // Acknowledged clarification, explicit diagnostics and verified voice
+        // keep priority. Social-only text needs no structured planner.
+        if(portable&&require("./aiPortableAgent").directOwner(ctx)&&require("./aiReasoningProfile").isSocialTurn(ctx.text,botName()))return fallback();
         if(portable&&(require("./aiOperationalMemory").operationalIntent(ctx.text)||require("./aiPlanPreview").previewIntent(ctx.text)||require("./aiTaskRecovery").recognizesResume(ctx.text)))return portable({ctx,messages,provider,declarations:registry.list(ctx),fallback});
         if(portable&&require("./aiPortableAgent").directOwner(ctx)&&!require("./aiResultFollowup").resultFollowup(ctx.text)){
             const sequence=require("./aiNativeCommandSequence").resolveSequence(ctx,registry,botName(),{directCall,resolveIntent:require("./aiSemanticRouter").resolveIntent});
