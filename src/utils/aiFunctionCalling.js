@@ -77,7 +77,7 @@ function createAgent({registry,plan=geminiPlan,botName=getBotName,naturalDiagnos
             if(!spoken.resolveSpoken(ctx,voiceTranscript,name)&&!spoken.spokenTaskStatus(ctx,voiceTranscript,name))return fallback();
             return portable({ctx,messages:[],provider,declarations:registry.list(ctx),fallback,voiceTranscript,spokenBotName:name});
         }
-        if(portable&&typeof selfDiagnostics==="function"){
+        if(portable&&typeof selfDiagnostics==="function"&&require("./aiSelfDiagnostics").intent(ctx.text,botName())){
             const report=selfDiagnostics(ctx,{ledger:portableLedger,declarations:registry.list(ctx),botName:botName()});
             if(report)return report;
         }
