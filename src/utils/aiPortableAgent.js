@@ -66,9 +66,9 @@ async function planWithTextProvider({messages,declarations,provider,repair,obser
  }
  return parsed?{...parsed,provider:result.provider}:null;
 }
-function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledger=createTaskLedger(),previews=require("./aiPlanPreview").createPreviewStore()}){
+function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledger=createTaskLedger(),previews=require("./aiPlanPreview").createPreviewStore(),clarifications=require("./aiClarification").createClarificationStore()}){
  const busy=new Set();
- return async ({ctx,messages,provider,declarations,fallback,explicitRequest,voiceTranscript,spokenBotName})=>{
+ return async ({ctx,messages,provider,declarations,fallback,explicitRequest,voiceTranscript,spokenBotName,clarificationBotName})=>{
   const spoken=require("./aiSpokenCommand");
   const voicePlan=typeof voiceTranscript==="string"?spoken.resolveSpoken(ctx,voiceTranscript,spokenBotName):null;
   const authorized=()=>voicePlan?spoken.verifiedVoice(ctx):directOwner(ctx)||(explicitRequest?.name==="make_sticker"&&verifiedStickerRequest(ctx));
@@ -84,6 +84,11 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledg
   if(busy.has(scope)||busy.size>=4)return {text:"Já estou processando uma solicitação. Tenta novamente quando terminar.",provider:"local"};
   busy.add(scope);
   try{
+   if(directOwner(ctx)){
+    const clarification=require("./aiClarification").resolve(ctx,registry,declarations,clarifications,clarificationBotName);
+    if(clarification?.reply)return clarification.reply;
+    if(clarification?.call)explicitRequest=clarification.call;
+   }
    const preview=require("./aiPlanPreview");
    const intent=directOwner(ctx)?preview.previewIntent(ctx.text):null;
    let savedPlan=null;

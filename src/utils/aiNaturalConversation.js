@@ -34,6 +34,12 @@ async function answerWithPresence(ctx,provider){
             await sendText(ctx,{text:status.taskSummary(intake.taskLedger.latest(ctx))});
             return;
         }
+        if(intake.directOwner(ctx)&&require("./aiClarification").shouldRoute(ctx,require("./aiClarification").clarificationStore,getBotName())){
+            const result=await require("./aiFunctionCalling").runAgent({ctx,messages:[],provider,fallback:async()=>({text:"Não consegui resolver a solicitação.",provider:"local",diagnostic:true})});
+            if(!result.toolDelivered)await sendText(ctx,{text:result.text});
+            return;
+        }
+        if(intake.directOwner(ctx))require("./aiClarification").clarificationStore.finish(ctx);
         if(intake.directOwner(ctx)&&(require("./aiOperationalMemory").operationalIntent(ctx.text)||require("./aiTaskRecovery").recognizesResume(ctx.text)||require("./aiPlanPreview").previewIntent(ctx.text)||require("./aiCommandDiscovery").request(ctx.text,getBotName()))){
             const result=await require("./aiFunctionCalling").runAgent({ctx,messages:[],provider,fallback:async()=>({text:"Nenhuma ferramenta disponível para esse pedido.",provider:"local",diagnostic:true})});
             if(!result.toolDelivered)await sendText(ctx,{text:result.text});
