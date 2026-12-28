@@ -2,14 +2,13 @@
 // Local speech recognition followed by a text-only, data-only model request.
 // No raw audio, transcript persistence, tool dispatch, or arbitrary message lookup.
 const {normalizeJid}=require("./aiChatbot");
+const {contextNode}=require("./aiOrdinaryContext");
 const {allowedOwnerChat}=require("./aiOwnerChatAccess");
 const {serializeReferencedHistory,serializeHistory,resolveTypedHistory}=require("./aiMultimodalContext");
 const bounded=(v,max)=>typeof v==="string"?v.replace(/\u0000/g,"").trim().slice(0,max):"";
 function quotedBotText(ctx){
  if(ctx?.naturalOwnerVerified!==true||!allowedOwnerChat(ctx))return "";
- const m=ctx.message?.message;
- if(!m||m.ephemeralMessage||m.viewOnceMessage||m.viewOnceMessageV2||m.viewOnceMessageV2Extension)return "";
- const info=m.audioMessage?.contextInfo||m.extendedTextMessage?.contextInfo;
+ const info=contextNode(ctx.message?.message,{textOnly:true});
  const own=[ctx.sock?.user?.id,ctx.sock?.user?.lid,ctx.sock?.user?.jid].map(normalizeJid).filter(Boolean);
  if(!info||!(/^[A-Za-z0-9_-]{1,128}$/.test(info.stanzaId||""))||!own.includes(normalizeJid(info.participant))||info.remoteJid&&info.remoteJid!==ctx.chat||info.expiration||info.ephemeralSettingTimestamp)return "";
  const q=info.quotedMessage;
