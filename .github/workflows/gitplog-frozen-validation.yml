@@ -31,14 +31,15 @@ jobs:
           git -C "$work/app" config user.email fixture@example.invalid
           git -C "$work/app" -c core.hooksPath=/dev/null add -- package.json package-lock.json src scripts tests packages figurinha-com-som index.js pairing-server.js
           git -C "$work/app" -c core.hooksPath=/dev/null commit -qm 'Frozen application fixture'
-          printf 'FROM node:24-bookworm\nRUN apt-get update && apt-get install -y --no-install-recommends ffmpeg python3 && rm -rf /var/lib/apt/lists/*\n' > "$work/Dockerfile"
+          printf 'FROM node:24-bookworm\nRUN apt-get update && apt-get install -y --no-install-recommends ffmpeg python3 && rm -rf /var/lib/apt/lists/*\nRUN npm install -g npm@12.2.3 --ignore-scripts\n' > "$work/Dockerfile"
           docker build -f "$work/Dockerfile" -t frozen-gitplog:local "$work"
           echo "FROZEN_WORK=$work" >> "$GITHUB_ENV"
       - name: Install the committed lock
         run: |
           set -euo pipefail
           common=(--rm --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 5g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache -v "$FROZEN_WORK/app:/audit" -w /audit frozen-gitplog:local)
-          docker run "${common[@]}" npm ci --no-audit --no-fund
+          docker run "${common[@]}" npm --version
+          docker run "${common[@]}" node -e 'require("./scripts/altare-gitplog-launch.cjs").installDependencies(process.cwd(),"/nonexistent-legacy-checkout")'
           cmp package-lock.json "$FROZEN_WORK/app/package-lock.json"
           node scripts/prepare-gitplog-migration.cjs check-lock "$FROZEN_WORK/app"
       - name: Validate frozen code without network

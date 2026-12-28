@@ -67,7 +67,7 @@ function failureOutput(result){
 function npmErrorCode(result){
  const output=failureOutput(result);
  const matches=[...output.matchAll(/(?:^|\n)\s*(?:\d+\s+)?(?:npm\s+)?(?:ERR!|error)\s+code\s+([A-Z][A-Z0-9_]{1,30}|\d{1,3})\b/gi)];
- const known=new Set(["1","2","128","129","130","137","E404","E403","E401","ETARGET","EUSAGE","ERESOLVE","EINTEGRITY","EBADPLATFORM","EBADENGINE","ENOENT","EACCES","EPERM","ENOSPC","EDQUOT","EAI_AGAIN","ENOTFOUND","ECONNRESET","ECONNREFUSED","ETIMEDOUT","ERR_SOCKET_TIMEOUT","UNKNOWN"]);
+ const known=new Set(["1","2","128","129","130","137","E404","E403","E401","EALLOWGIT","EALLOWREMOTE","EALLOWSCRIPTS","ETARGET","EUSAGE","ERESOLVE","EINTEGRITY","EBADPLATFORM","EBADENGINE","ENOENT","EACCES","EPERM","ENOSPC","EDQUOT","EAI_AGAIN","ENOTFOUND","ECONNRESET","ECONNREFUSED","ETIMEDOUT","ERR_SOCKET_TIMEOUT","UNKNOWN"]);
  const value=matches.at(-1)?.[1]?.toUpperCase();
  return known.has(value)?value:"UNKNOWN";
 }
@@ -80,6 +80,24 @@ function npmTransportEnv(env){
   GIT_CONFIG_KEY_0:key,GIT_CONFIG_VALUE_0:"ssh://git@github.com/zqdevelopers/zq_baileys_helper.git",
   GIT_CONFIG_KEY_1:key,GIT_CONFIG_VALUE_1:"git@github.com:zqdevelopers/zq_baileys_helper.git"
  });
+}
+// Explicit npm 12 project policy, restricted to the reviewed frozen dependency graph.
+function createNpmInstallPolicy(dir){
+ const manifest=JSON.parse(fs.readFileSync(path.join(dir,"package.json"),"utf8"));
+ const lock=JSON.parse(fs.readFileSync(path.join(dir,"package-lock.json"),"utf8"));
+ const dep="github:zqdevelopers/zq_baileys_helper",resolved="git+ssh://git@github.com/zqdevelopers/zq_baileys_helper.git#3c82153fdc1c07eef2f342fb3c80b8b32839e4ee";
+ const git=Object.entries(lock.packages||{}).filter(([name,v])=>/^(?:git(?:\+[^:]+)?:|github:|gitlab:|bitbucket:|ssh:)/i.test(v.resolved||""));
+ if(manifest.dependencies?.zqbaileys_helper!==dep||lock.packages?.[""]?.dependencies?.zqbaileys_helper!==dep||git.length!==1||git[0][0]!=="node_modules/zqbaileys_helper"||git[0][1].resolved!==resolved||git[0][1].version!=="1.0.6")throw Error("UNREVIEWED_GIT_DEPENDENCY");
+ const approved={"node_modules/canvas":"3.2.3","node_modules/es5-ext":"0.10.64","node_modules/protobufjs":"7.6.6"};
+ const required=Object.entries(lock.packages).filter(([name,v])=>v.hasInstallScript&&!v.optional);
+ if(required.length!==3||required.some(([name,v])=>approved[name]!==v.version))throw Error("UNREVIEWED_INSTALL_LIFECYCLE");
+ if(Object.entries(lock.packages).some(([name,v])=>v.hasInstallScript&&v.optional&&(name!=="node_modules/fsevents"||JSON.stringify(v.os)!=='["darwin"]'||v.version!=="2.3.3")))throw Error("UNREVIEWED_INSTALL_LIFECYCLE");
+ // .npmrc is local to this disposable checkout, never a global policy.
+ // The original project, lockfile and manifest remain unchanged.
+ const file=path.join(dir,".npmrc");
+ const text="allow-git=root\nallow-scripts=canvas@3.2.3,es5-ext@0.10.64,protobufjs@7.6.6\n";
+ fs.writeFileSync(file,text,{flag:"wx",mode:0o600});
+ return ()=>fs.unlinkSync(file);
 }
 function readNpmDebug(dir){
  if(!dir)return "";
@@ -113,6 +131,9 @@ function failureReason(result){
  if(result.signal==="SIGTERM")return "SIGTERM";
  const output=failureOutput(result);
  const patterns=[
+  [/EALLOWGIT|Fetching packages of type "git" have been disabled/i,"NPM_GIT_POLICY"],
+  [/EALLOWREMOTE/i,"NPM_REMOTE_POLICY"],
+  [/EALLOWSCRIPTS/i,"NPM_SCRIPT_POLICY"],
   [/ENOSPC|no space left on device/i,"DISK_FULL"],
   [/EDQUOT|disk quota exceeded/i,"DISK_QUOTA"],
   [/EAI_AGAIN|ENOTFOUND|could not resolve host|temporary failure in name resolution/i,"DNS"],
@@ -155,7 +176,7 @@ function run(dir,cmd,args,{timeout=180000,capture=false,invoke=spawnSync,log=con
  Object.assign(env,{CI:"true",GIT_TERMINAL_PROMPT:"0",GIT_CONFIG_NOSYSTEM:"1",GIT_CONFIG_GLOBAL:"/dev/null"});
  const stage=commandStage(cmd,args);
  log("[GITPLOG] STEP "+stage+" START");
- let debugDir,result;
+ let debugDir,result,releasePolicy;
  if(cmd==="npm"){
   npmTransportEnv(env);
   if(invoke===spawnSync){
@@ -166,11 +187,15 @@ function run(dir,cmd,args,{timeout=180000,capture=false,invoke=spawnSync,log=con
   }
  }
  try{
+  if(cmd==="npm"&&["ci","rebuild"].includes(args[0])&&invoke===spawnSync){
+   releasePolicy=createNpmInstallPolicy(dir);
+   log("[GITPLOG] NPM_POLICY root_git=approved scripts=3");
+  }
   result=invoke(cmd,args,{cwd:dir,env,timeout,encoding:"utf8",maxBuffer:8*1024*1024,stdio:["ignore","pipe","pipe"]});
   if(debugDir&&(result.status!==0||result.error)){
    try{result.debug=readNpmDebug(debugDir);}catch{}
   }
- }finally{if(debugDir)fs.rmSync(debugDir,{recursive:true,force:true});}
+ }finally{if(releasePolicy)releasePolicy();if(debugDir)fs.rmSync(debugDir,{recursive:true,force:true});}
 
  if(result.status!==0||result.error){
   const reason=failureReason(result);
@@ -525,4 +550,4 @@ if(require.main===module){
  catch{console.error("[GITPLOG] MIGRATION_LOCKED");process.exit(1);}
  main(release).catch(e=>{release();const message=String(e.code||e.message||"UNKNOWN");console.error("[GITPLOG] LAUNCH_FAILED "+(/^[A-Z0-9_]{1,80}$/.test(message)?message:"VERIFICATION_FAILED"));process.exitCode=1;});
 }
-module.exports={TARGET,applyGitplogProfile,acquireLock,inventory,copyAuth,applyLocalVoicePolicy,summarizeAiRuntime,prepareInstall,recordActivation,assertMigrationContinuity,checkAuthCopy,run,commandStage,failureReason,nativeFailurePackage,installDependencies,recoverCanvas,assertReviewedLifecycles,smokeNativeDependencies,npmErrorCode,npmTransportEnv,npmDiagnosticLines};
+module.exports={TARGET,applyGitplogProfile,acquireLock,inventory,copyAuth,applyLocalVoicePolicy,summarizeAiRuntime,prepareInstall,recordActivation,assertMigrationContinuity,checkAuthCopy,run,commandStage,failureReason,nativeFailurePackage,installDependencies,recoverCanvas,assertReviewedLifecycles,smokeNativeDependencies,npmErrorCode,npmTransportEnv,npmDiagnosticLines,createNpmInstallPolicy};

@@ -206,3 +206,26 @@ test("unknown npm exit retries once with isolated cache, removes only that cache
   }
  }finally{fs.rmSync(root,{recursive:true,force:true});}
 });
+
+test("npm 12 EALLOWGIT is recognized and scoped project policy only admits reviewed dependency and scripts",()=>{
+ const {createNpmInstallPolicy,npmErrorCode,failureReason,installDependencies}=require("../scripts/altare-gitplog-launch.cjs");
+ const error={debug:'517 error code EALLOWGIT\n518 error Fetching packages of type "git" have been disabled'};
+ assert.equal(npmErrorCode(error),"EALLOWGIT");assert.equal(failureReason(error),"NPM_GIT_POLICY");
+ let attempts=0;assert.throws(()=>installDependencies("/fixture","/old",()=>{attempts++;throw Error("PREFLIGHT_NPM_CI_NPM_GIT_POLICY");}),/NPM_GIT_POLICY/);assert.equal(attempts,1);
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),"gitplog-npm-policy-"));
+ try{
+  const manifest={dependencies:{zqbaileys_helper:"github:zqdevelopers/zq_baileys_helper"}};
+  const lock={packages:{"":{dependencies:manifest.dependencies},"node_modules/zqbaileys_helper":{version:"1.0.6",resolved:"git+ssh://git@github.com/zqdevelopers/zq_baileys_helper.git#3c82153fdc1c07eef2f342fb3c80b8b32839e4ee"},"node_modules/canvas":{version:"3.2.3",hasInstallScript:true},"node_modules/es5-ext":{version:"0.10.64",hasInstallScript:true},"node_modules/protobufjs":{version:"7.6.6",hasInstallScript:true}}};
+  const p=path.join(root,"package.json"),l=path.join(root,"package-lock.json"),rc=path.join(root,".npmrc");
+  fs.writeFileSync(p,JSON.stringify(manifest));fs.writeFileSync(l,JSON.stringify(lock));
+  const before=fs.readFileSync(l,"utf8");
+  const release=createNpmInstallPolicy(root);
+  assert.equal(fs.readFileSync(rc,"utf8"),"allow-git=root\nallow-scripts=canvas@3.2.3,es5-ext@0.10.64,protobufjs@7.6.6\n");
+  assert.equal(fs.statSync(rc).mode&0o777,0o600);
+  assert.throws(()=>createNpmInstallPolicy(root),{code:"EEXIST"});release();assert.ok(!fs.existsSync(rc));assert.equal(fs.readFileSync(l,"utf8"),before);
+  lock.packages["node_modules/other"]={resolved:"git+https://github.com/example/other.git#123"};fs.writeFileSync(l,JSON.stringify(lock));
+  assert.throws(()=>createNpmInstallPolicy(root),/UNREVIEWED_GIT_DEPENDENCY/);assert.ok(!fs.existsSync(rc));
+  delete lock.packages["node_modules/other"];lock.packages["node_modules/canvas"].version="9.9.9";fs.writeFileSync(l,JSON.stringify(lock));
+  assert.throws(()=>createNpmInstallPolicy(root),/UNREVIEWED_INSTALL_LIFECYCLE/);
+ }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
