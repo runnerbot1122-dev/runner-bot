@@ -61,6 +61,8 @@ function eligible(ctx){
 function bounded(value,max){
     return typeof value==="string"?value.replace(/\u0000/g,"").trim().slice(0,max):"";
 }
+// Expiry is internal bookkeeping, never part of the exposed context snapshot.
+function snapshot({turnExpires,...entry}){return entry;}
 function createMultimodalContext({now=Date.now}={}){
     const records=new Map();
     function prune(){
@@ -83,16 +85,16 @@ function createMultimodalContext({now=Date.now}={}){
             record={expires:now()+TTL,turns:[],references:[]};
             records.set(key,record);
         }
-        const history=record.turns.map(x=>({...x}));
+        const history=record.turns.map(snapshot);
         const quote=quotedBotId(ctx);
         const stripped=strippedOwnQuote(ctx);
         // Exact references have their own bounded index; ordinary prompts
         // still receive at most three recent turns, never the full index.
         const reply=quote?record.references.findLast(t=>t.replyId===quote&&t.replyExpires>now()):null;
         const source=stripped?record.references.findLast(t=>t.sourceId===stripped&&t.sourceExpires>now()):null;
-        return {key,record,history,references:record.references.map(t=>({...t})),referenced:reply?{...reply}:source?{...source}:null,referencedSource:Boolean(source),unresolvedOwnQuote:Boolean(stripped&&!source),source:sourceFor(ctx),chat:ctx.chat};
+        return {key,record,history,references:record.references.map(snapshot),referenced:reply?snapshot(reply):source?snapshot(source):null,referencedSource:Boolean(source),unresolvedOwnQuote:Boolean(stripped&&!source),source:sourceFor(ctx),chat:ctx.chat};
     }
-    function complete(task,kind,prompt,answer,delivery,artifact,{contextual=false}={}){
+    function complete(task,kind,prompt,answer,delivery,artifact,{contextual=false,anchored=false}={}){
         if(!task||!KINDS.has(kind)||records.get(task.key)!==task.record||task.record.expires<=now())return false;
         const text=kind==="artifact"&&typeof answer==="string"&&answer.length<=12000&&!answer.includes("\u0000")?answer:bounded(answer,["code","artifact"].includes(kind)?12000:kind==="document"||kind==="text"?4000:1000);
         if(!text)return false;
@@ -106,7 +108,7 @@ function createMultimodalContext({now=Date.now}={}){
             try{metadata=require("./aiTableArtifact").rememberTable(artifact,text)||{};}
             catch{return false;}
         }
-        const turn={kind,query,answer:text,turnExpires:now()+TTL,...(kind==="text"&&contextual===true&&delivered?{contextual:true}:{}),...reply,...original,...metadata};
+        const turn={kind,query,answer:text,turnExpires:now()+TTL,...(kind==="text"&&contextual===true&&delivered?{contextual:anchored?"anchored":"continuation"}:{}),...reply,...original,...metadata};
         task.record.turns=[...task.record.turns.filter(entry=>entry.turnExpires>now()),turn].slice(-MAX_TURNS);
         if(delivered){
             // Do not extend older references when the conversation continues.
@@ -173,6 +175,8 @@ function historyForRequest(task,text){
     if(!selected.types.length)return task.history||[];
     return selected.missing.length?[]:selected.entries;
 }
+function explicitContext(task,text){return Boolean(task?.referenced||explicitReferences(text).length);}
+const SHORT_CONTINUATION=/^(?:pross|prossiga|prossegue|continua|continue|continuar|retoma|retome|manda mais|mais detalhes|explica melhor)[.!?\s]*$/iu;
 function isFollowup(task,text){
     if(typeof text!=="string"||!text.trim()||text.length>1200||!task)return false;
     if(task.referenced)return true;
@@ -182,7 +186,7 @@ function isFollowup(task,text){
     // A new ordinary text topic closes implicit media continuation. Exact
     // quoted and explicit typed references above are still independently valid.
     if(!latest||(latest.kind==="text"&&!latest.contextual))return false;
-    return FOLLOWUP.test(text.trim())||(latest.kind==="selection"&&SELECTION_FOLLOWUP.test(text.trim()));
+    return SHORT_CONTINUATION.test(text.trim())||FOLLOWUP.test(text.trim())||(latest.kind==="selection"&&SELECTION_FOLLOWUP.test(text.trim()));
 }
 // New attachments receive prior descriptions only when the user references
 // an earlier item or explicitly requests a comparison. Never cache raw media.
@@ -200,7 +204,7 @@ async function answerFollowup(task,text,{ask=(messages)=>require("./aiProviders"
     if(!task.referenced&&!explicitReferences(text).length&&!COMPARE.test(text)){
         // Use only the active context chain, not earlier unrelated turns.
         let start=selected.length-1;
-        while(start>0&&selected[start].kind==="text"&&selected[start].contextual){
+        while(start>0&&selected[start].kind==="text"&&selected[start].contextual==="continuation"){
             if(selected[start-1].kind==="text"&&!selected[start-1].contextual)break;
             start--;
         }
@@ -214,4 +218,4 @@ function missingMediaReference(task,text){
     if(!task?.unresolvedOwnQuote||typeof text!=="string"||text.length>1200)return false;
     return /\b(?:imagem|foto|print|screenshot|v[ií]deo|[aá]udio|pdf|documento|arquivo|m[ií]dia)\b/iu.test(text)||require("./aiMultimodalIntent").mediaQuestion(text);
 }
-module.exports={createMultimodalContext,serializeHistory,serializeReferencedHistory,isFollowup,answerFollowup,mediaHistory,missingMediaReference,typedReference,typedReferences,resolveTypedHistory,historyForRequest,context,TTL,MAX_CONTEXT,MAX_REFERENCES};
+module.exports={createMultimodalContext,serializeHistory,serializeReferencedHistory,isFollowup,answerFollowup,mediaHistory,missingMediaReference,typedReference,typedReferences,resolveTypedHistory,historyForRequest,explicitContext,context,TTL,MAX_CONTEXT,MAX_REFERENCES};
