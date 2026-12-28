@@ -30,7 +30,10 @@ test("independent official schema verifies exact envelope and title contract by 
     const parsed=modern.decode(modernBytes);
     assert.equal(parsed.botForwardedMessage.message.richResponseMessage.submessages[0].tableMetadata.title,spec.title);
     const oldRoundTrip=modern.decode(legacy.encode(legacy.decode(modernBytes)).finish());
-    const native=sdkVersion(sdk)==="7.2.1";
+    const version=sdkVersion(sdk);
+    // Gitplog 1.1.1 implements the reviewed native envelope and title.
+    // The independently pinned official decoder must still verify both fields.
+    const native=["7.2.1","1.1.1"].includes(version);
     if(native)assert.deepEqual(modern.toObject(oldRoundTrip),modern.toObject(parsed));
     else assert.equal(oldRoundTrip.botForwardedMessage,null);
     const titled={richResponseMessage:{messageType:1,submessages:[{messageType:4,tableMetadata:{title:spec.title,rows:[{items:spec.headers,isHeading:true}]}}]}};
