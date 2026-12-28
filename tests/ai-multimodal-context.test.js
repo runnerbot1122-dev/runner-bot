@@ -194,3 +194,43 @@ test("explicit media type references recover the correct delivered summary despi
  const other=store.begin({...owner,sessionId:"other"});
  assert.equal(isFollowup(other,"Qual era o prazo daquele PDF?"),false);
 });
+
+test("explicit comparison resolves two distinct earlier media descriptions after history eviction and never substitutes unrelated turns",async()=>{
+ const {typedReferences,historyForRequest,mediaHistory}=require("../src/utils/aiMultimodalContext");
+ const store=createMultimodalContext(),owner=ctx();
+ const sent=id=>({key:{id,fromMe:true,remoteJid:owner.chat}});
+ store.complete(store.begin(owner),"image","Analise","Imagem: fundo azul.",sent("IMG_COMPARE"));
+ store.complete(store.begin(owner),"document","Resuma","PDF: fundo vermelho.",sent("PDF_COMPARE"));
+ for(let i=0;i<3;i++)store.complete(store.begin(owner),"text","Outro assunto","Resposta irrelevante "+i);
+ const task=store.begin(owner),question="Compare aquele PDF com essa imagem";
+ assert.deepEqual(typedReferences(question),["document","image"]);
+ assert.deepEqual(historyForRequest(task,question).map(t=>t.kind),["document","image"]);
+ assert.equal(isFollowup(task,question),true);
+ assert.match(mediaHistory(task,question),/fundo azul/);
+ const answer=await answerFollowup(task,question,{ask:async m=>{
+  assert.match(m[1].content,/fundo azul/);assert.match(m[1].content,/fundo vermelho/);
+  assert.doesNotMatch(m[1].content,/irrelevante|IMG_COMPARE|PDF_COMPARE/);
+  return {text:"As cores diferem."};
+ }});
+ assert.equal(answer.text,"As cores diferem.");
+ const missing=await answerFollowup(task,"Compare aquele PDF com o vídeo anterior",{ask:()=>assert.fail("missing reference must not invoke model")});
+ assert.match(missing.text,/Reenvia o arquivo/);
+ assert.deepEqual(historyForRequest(store.begin({...owner,sessionId:"other"}),question),[]);
+});
+test("local spoken comparison uses the same typed media resolution without forwarding unrelated history",async()=>{
+ const {answerLocalVoice}=require("../src/utils/aiLocalVoiceReply");
+ const store=createMultimodalContext(),owner=ctx();
+ const sent=id=>({key:{id,fromMe:true,remoteJid:owner.chat}});
+ store.complete(store.begin(owner),"document","Resuma","Prazo de janeiro.",sent("DOC_VOICE"));
+ store.complete(store.begin(owner),"image","Analise","Prazo de fevereiro.",sent("IMG_VOICE"));
+ for(let i=0;i<3;i++)store.complete(store.begin(owner),"text","Outro","Irrelevante "+i);
+ const task=store.begin(owner);
+ const result=await answerLocalVoice(owner,"Compare aquele PDF com essa imagem",task,"gemini",{system:()=>"Fixture",ask:async(p,m)=>{
+  assert.match(m[1].content,/Prazo de janeiro/);assert.match(m[1].content,/Prazo de fevereiro/);
+  assert.doesNotMatch(m[1].content,/Irrelevante|DOC_VOICE|IMG_VOICE/);
+  return {text:"Os prazos diferem."};
+ }});
+ assert.equal(result.text,"Os prazos diferem.");
+ const missing=await answerLocalVoice(owner,"Compare aquele PDF com o vídeo anterior",task,"gemini",{system:()=>"Fixture",ask:()=>assert.fail("missing media")});
+ assert.match(missing.text,/Reenvia o arquivo/);
+});
