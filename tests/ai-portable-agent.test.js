@@ -34,8 +34,8 @@ test("portable plain answer and invalid output preserve conversational fallback"
  assert.deepEqual(parsePlan(JSON.stringify({steps:[menu,ping]})),{steps:[menu,ping]});
  assert.equal(parsePlan(JSON.stringify({steps:[menu,menu]})),null);
  assert.equal(parsePlan(JSON.stringify({steps:[{...menu,extra:true}]})),null);
- assert.equal((await fixture(async()=>({answer:"tudo certo",provider:"openrouter"})).ask("oi tudo bem")).text,"tudo certo");
- assert.equal((await fixture(async()=>null).ask("oi tudo bem")).text,"conversa normal");
+ assert.equal((await fixture(async()=>({answer:"tudo certo",provider:"openrouter"})).ask("Como funciona um chatbot?")).text,"tudo certo");
+ assert.equal((await fixture(async()=>null).ask("Como funciona um chatbot?")).text,"conversa normal");
 });
 test("ordinary verified text replies can recover the exact quoted bot HTML",()=>{
  const {quotedBotText}=require("../src/utils/aiLocalVoiceReply");
@@ -133,4 +133,21 @@ test("native sequence never elevates quoted or unverified text and excludes nega
   const registry={catalog:()=>[],validateRequest:()=>assert.fail("not a native sequence")};
   assert.equal(resolveSequence(ctx(text),registry,"Bot Alpha",{directCall,resolveIntent}),null);
  }
+});
+
+test("social-only turns bypass tool planning while retaining the normal conversation responder",async()=>{
+ const f=fixture(()=>assert.fail("no structured planner for a greeting"));
+ for(const text of ["Oi!","Bom dia","valeu","Bot Alpha, tudo bem?","KKKKK","obrigado"]){
+  assert.equal((await f.ask(text)).text,"conversa normal");
+ }
+ assert.equal(f.calls.length,0);
+});
+test("short continuation, explicit commands and technical requests are not classified as social",async()=>{
+ const {isSocialTurn}=require("../src/utils/aiReasoningProfile");
+ for(const text of ["ok","sim","prossiga","ping","oi, execute ping","bom dia, mostre o menu","obrigado, mas faça o cálculo","oi\nmenu","oi? menu","não execute ping","como funciona o bot?"]){
+  assert.equal(isSocialTurn(text,"Bot Alpha"),false,text);
+ }
+ let plans=0;const f=fixture(async()=>{plans++;return {answer:"Resposta técnica"};});
+ assert.equal((await f.ask("Como funciona o bot?")).text,"Resposta técnica");
+ assert.equal(plans,1);
 });
