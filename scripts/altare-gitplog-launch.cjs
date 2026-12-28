@@ -8,17 +8,34 @@ const oldDir=path.join(__dirname,"runner-candidate-5702786");
 const relativeAuth="src/sessions/local-session-nova";
 const CHECKER="\"use strict\";\nconst assert=require(\"node:assert/strict\"),sdk=require(\"gitplog\");\nasync function check(dir){\n assert.throws(()=>require.resolve(\"@whiskeysockets/baileys\"),{code:\"MODULE_NOT_FOUND\"});\n const {state,saveCreds}=await sdk.useMultiFileAuthState(dir);\n assert.equal(state.creds.registered,true);\n for(const k of [\"noiseKey\",\"signedIdentityKey\",\"signedPreKey\",\"me\"])assert.ok(state.creds[k]);\n await saveCreds();\n const reopened=await sdk.useMultiFileAuthState(dir);\n assert.deepEqual(reopened.state.creds,state.creds);\n}\nif(require.main===module)check(process.argv[2]).catch(()=>{console.error(\"AUTH_COMPATIBILITY_FAILED\");process.exitCode=1;});\nmodule.exports={check};\n";
 const REPO="https://github.com/runnerbot1122-dev/runner-bot.git";
+const AUTH_MAX_FILES=100000,AUTH_MAX_BYTES=512*1024*1024;
+function authInventorySummary(dir){
+ const st=fs.lstatSync(dir);
+ if(!st.isDirectory()||st.isSymbolicLink())throw Error("AUTH_DIRECTORY_INVALID");
+ const entries=fs.readdirSync(dir,{withFileTypes:true});
+ const creds=entries.find(e=>e.name==="creds.json");
+ const count=entries.length;
+ return {count,hasCreds:Boolean(creds?.isFile()&&!creds.isSymbolicLink()),directories:entries.filter(e=>e.isDirectory()).length,jsonFiles:entries.filter(e=>e.isFile()&&e.name.endsWith(".json")).length};
+}
+function validateAuthInventory(dir,{log=console.log}={}){
+ const s=authInventorySummary(dir);
+ log("[GITPLOG] AUTH_INVENTORY files="+s.count+" json="+s.jsonFiles+" directories="+s.directories+" creds_present="+s.hasCreds);
+ if(!s.hasCreds)throw Error("AUTH_CREDS_MISSING");
+ if(s.count>AUTH_MAX_FILES)throw Error("AUTH_FILE_COUNT_LIMIT");
+ return s;
+}
 function inventory(dir){
  const st=fs.lstatSync(dir);
  if(!st.isDirectory()||st.isSymbolicLink())throw Error("AUTH_DIRECTORY_INVALID");
  const entries=fs.readdirSync(dir).sort();
- if(entries.length<1||entries.length>20000||!entries.includes("creds.json"))throw Error("AUTH_INVENTORY_INVALID");
+ if(!entries.includes("creds.json"))throw Error("AUTH_CREDS_MISSING");
+ if(entries.length>AUTH_MAX_FILES)throw Error("AUTH_FILE_COUNT_LIMIT");
  let total=0;
  return entries.map(name=>{
   if(!/^[a-zA-Z0-9_@.+-]+\.json$/.test(name))throw Error("AUTH_FILENAME_INVALID");
   const file=path.join(dir,name),s=fs.lstatSync(file);
   if(!s.isFile()||s.isSymbolicLink()||s.size<1||s.size>8*1024*1024)throw Error("AUTH_FILE_INVALID");
-  total+=s.size;if(total>128*1024*1024)throw Error("AUTH_SIZE_LIMIT");
+  total+=s.size;if(total>AUTH_MAX_BYTES)throw Error("AUTH_SIZE_LIMIT");
   const fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);
   try{
    const b=fs.readFileSync(fd);
@@ -111,7 +128,7 @@ function readNpmDebug(dir){
 // private paths, URLs with credentials, or arbitrary long tokens are printed.
 function npmDiagnosticLines(result){
  const output=failureOutput(result);
- const selected=output.split(/\r?\n/).filter(line=>/(?:^|\s)(?:npm\s+)?(?:ERR!|error)\s|verbose\s+(?:stack|exit|code)|http\s+fetch.*failed|info\s+using\s+(?:npm|node)@|Exit handler never called|cb\(\) never called/i.test(line));
+ const selected=output.split(/\r?\n/).filter(line=>/^\s*(?:npm\s+(?:ERR!|error)\s|\d+\s+error\s|\d+\s+verbose\s+(?:stack|exit|code)|\d+\s+http\s+fetch.*failed|\d+\s+info\s+using\s+(?:npm|node)@)|Exit handler never called|cb\(\) never called/i.test(line));
  const scrub=line=>line
   .replace(/https?:\/\/[^\s"'<>]+/gi,url=>{try{const u=new URL(url);return "[url:"+(["registry.npmjs.org","github.com","codeload.github.com","api.github.com"].includes(u.hostname)?u.hostname:"redacted")+"]";}catch{return "[url]";}})
   .replace(/(?:[A-Za-z]:)?\/(?:home|root|tmp|var|usr|opt|mnt|app|private)\/[^\s"'<>]+/g,"[path]")
@@ -390,10 +407,11 @@ function prepareInstall({root=__dirname,execute=run,ensureStopped=assertStopped,
   if(execute(dir,"git",["rev-parse","HEAD"],{capture:true})!==TARGET)throw Error("FETCH_MISMATCH");
   execute(dir,process.execPath,["scripts/prepare-gitplog-migration.cjs","check-lock","."]);
   if(execute(dir,"git",["status","--porcelain","--","package.json","package-lock.json","src","scripts","index.js","pairing-server.js"],{capture:true}).split("\n").some(line=>line&&!line.endsWith("src/config/config.js")))throw Error("LOCAL_CHANGES_PRESENT");
-  const auth=authDirectory(dir);verifyAuth(dir,auth);
+  const auth=authDirectory(dir);validateAuthInventory(auth);verifyAuth(dir,auth);
   return;
  }
  const source=authDirectory(oldDir);
+ validateAuthInventory(source);
  const stage=fs.mkdtempSync(path.join(root,".runner-gitplog-install-"));
  let installed=false;
  try{
@@ -550,4 +568,4 @@ if(require.main===module){
  catch{console.error("[GITPLOG] MIGRATION_LOCKED");process.exit(1);}
  main(release).catch(e=>{release();const message=String(e.code||e.message||"UNKNOWN");console.error("[GITPLOG] LAUNCH_FAILED "+(/^[A-Z0-9_]{1,80}$/.test(message)?message:"VERIFICATION_FAILED"));process.exitCode=1;});
 }
-module.exports={TARGET,applyGitplogProfile,acquireLock,inventory,copyAuth,applyLocalVoicePolicy,summarizeAiRuntime,prepareInstall,recordActivation,assertMigrationContinuity,checkAuthCopy,run,commandStage,failureReason,nativeFailurePackage,installDependencies,recoverCanvas,assertReviewedLifecycles,smokeNativeDependencies,npmErrorCode,npmTransportEnv,npmDiagnosticLines,createNpmInstallPolicy};
+module.exports={TARGET,applyGitplogProfile,acquireLock,inventory,copyAuth,applyLocalVoicePolicy,summarizeAiRuntime,prepareInstall,recordActivation,assertMigrationContinuity,checkAuthCopy,run,commandStage,failureReason,nativeFailurePackage,installDependencies,recoverCanvas,assertReviewedLifecycles,smokeNativeDependencies,npmErrorCode,npmTransportEnv,npmDiagnosticLines,createNpmInstallPolicy,authInventorySummary,validateAuthInventory};

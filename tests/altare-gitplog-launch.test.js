@@ -229,3 +229,19 @@ test("npm 12 EALLOWGIT is recognized and scoped project policy only admits revie
   assert.throws(()=>createNpmInstallPolicy(root),/UNREVIEWED_INSTALL_LIFECYCLE/);
  }finally{fs.rmSync(root,{recursive:true,force:true});}
 });
+
+test("auth inventory distinguishes absent credentials and counts without revealing session filenames",()=>{
+ const {authInventorySummary,validateAuthInventory}=require("../scripts/altare-gitplog-launch.cjs");
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),"gitplog-auth-inventory-"));
+ try{
+  const logs=[],log=x=>logs.push(x);
+  fs.writeFileSync(path.join(root,"session-private-fixture.json"),"{}");
+  assert.throws(()=>validateAuthInventory(root,{log}),/AUTH_CREDS_MISSING/);
+  assert.ok(!logs.join("\n").includes("session-private-fixture"));
+  fs.writeFileSync(path.join(root,"creds.json"),'{"registered":true}');
+  assert.deepEqual(authInventorySummary(root),{count:2,hasCreds:true,directories:0,jsonFiles:2});
+  assert.equal(validateAuthInventory(root,{log}).hasCreds,true);
+  fs.unlinkSync(path.join(root,"creds.json"));fs.symlinkSync(path.join(root,"session-private-fixture.json"),path.join(root,"creds.json"));
+  assert.throws(()=>validateAuthInventory(root,{log}),/AUTH_CREDS_MISSING/);
+ }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
