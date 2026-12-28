@@ -277,3 +277,33 @@ test("older descriptions expire individually even when newer turns keep the scop
  assert.equal(task.references.length,0);
  assert.deepEqual(require("../src/utils/aiMultimodalContext").historyForRequest(task,"Sobre essa imagem"),[]);
 });
+
+test("short Portuguese continuation preserves the active subject and never resurrects expired context",()=>{
+ let time=100;const store=createMultimodalContext({now:()=>time}),owner=ctx();
+ store.complete(store.begin(owner),"image","Analise","Descrição");
+ for(const text of ["pross","prossiga!","continua","retoma","manda mais","explica melhor"]){
+  assert.equal(isFollowup(store.begin(owner),text),true,text);
+ }
+ assert.equal(isFollowup(store.begin(owner),"prossiga com o deploy"),false);
+ assert.ok(!Object.hasOwn(store.begin(owner).history[0],"turnExpires"));
+ assert.ok(Object.values(store.begin(owner).history[0]).every(v=>typeof v==="string"));
+ time+=TTL;
+ assert.equal(isFollowup(store.begin(owner),"pross"),false);
+});
+test("explicit reference continuation is anchored instead of incorporating an unrelated preceding attachment",async()=>{
+ const {explicitContext}=require("../src/utils/aiMultimodalContext");
+ const store=createMultimodalContext(),owner=ctx();
+ const sent=id=>({key:{id,remoteJid:owner.chat,fromMe:true}});
+ store.complete(store.begin(owner),"image","Analise","Imagem inicial",sent("IMG_ANCHOR"));
+ store.complete(store.begin(owner),"document","Resuma","PDF irrelevante",sent("DOC_OTHER"));
+ const task=store.begin(owner);
+ assert.equal(explicitContext(task,"Sobre essa imagem"),true);
+ store.complete(task,"text","Sobre essa imagem","Detalhe confirmado da imagem",sent("ANCHOR_REPLY"),undefined,{contextual:true,anchored:true});
+ const next=store.begin(owner);
+ assert.equal(isFollowup(next,"pross"),true);
+ await answerFollowup(next,"pross",{ask:async m=>{
+  assert.match(m[1].content,/Detalhe confirmado da imagem/);
+  assert.doesNotMatch(m[1].content,/PDF irrelevante/);
+  return {text:"Continuação"};
+ }});
+});
