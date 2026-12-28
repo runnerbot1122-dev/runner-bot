@@ -275,3 +275,27 @@ test("invalid auth inventory fails before fetching or installing any dependencie
   assert.throws(()=>prepareInstall({root,ensureStopped(){},execute(){assert.fail("must not run installer");}}),/AUTH_FILE_INVALID/);
  }finally{fs.rmSync(root,{recursive:true,force:true});}
 });
+
+test("menu-only upgrade keeps activated session and dependency lock, refuses out-of-scope changes",()=>{
+ const {upgradeExistingMenu,MENU_REVISION,MENU_UPDATE_PATHS,recordActivation,inventory}=require("../scripts/altare-gitplog-launch.cjs");
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),"gitplog-menu-upgrade-"));
+ try{
+  const app=path.join(root,"runner-gitplog-a6350f2"),auth=path.join(app,"src/sessions/local-session-nova");
+  fs.mkdirSync(auth,{recursive:true});fs.writeFileSync(path.join(auth,"creds.json"),'{"registered":true,"fixture":"latest"}');
+  const before=inventory(auth);
+  let current=TARGET,scope=MENU_UPDATE_PATHS.join("\n"),local="",calls=[];
+  const options={root,ensureStopped(){},execute(cwd,cmd,args){
+   assert.equal(cwd,app);assert.notEqual(cmd,"npm");calls.push(args);
+   if(args[0]==="rev-parse")return args[1]==="FETCH_HEAD"?MENU_REVISION:current;
+   if(args[0]==="diff")return scope;
+   if(args[0]==="status")return local;
+   if(args.includes("checkout")){assert.ok(!args.includes("--force"));current=MENU_REVISION;}
+  }};
+  assert.throws(()=>upgradeExistingMenu(options),/MENU_UPDATE_REQUIRES_MIGRATED_SESSION/);
+  recordActivation(root);
+  scope+="\npackage-lock.json";assert.throws(()=>upgradeExistingMenu(options),/MENU_UPDATE_SCOPE_MISMATCH/);assert.equal(current,TARGET);
+  scope=MENU_UPDATE_PATHS.join("\n");local=" M src/utils/gitplogMenuCard.js";assert.throws(()=>upgradeExistingMenu(options),/MENU_UPDATE_LOCAL_CHANGES/);assert.equal(current,TARGET);
+  local="";upgradeExistingMenu(options);assert.equal(current,MENU_REVISION);assert.deepEqual(inventory(auth),before);
+  const count=calls.length;upgradeExistingMenu(options);assert.equal(calls.length,count+1);assert.deepEqual(inventory(auth),before);
+ }finally{fs.rmSync(root,{recursive:true,force:true});}
+});

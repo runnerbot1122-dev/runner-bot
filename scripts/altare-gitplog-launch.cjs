@@ -71,7 +71,7 @@ function copyAuth(source,dest){
 // Never print raw subprocess output: git/npm and auth errors can contain secrets.
 function commandStage(cmd,args){
  if(cmd==="git"){
-  const op=args.find(x=>["init","fetch","checkout","rev-parse","status"].includes(x));
+  const op=args.find(x=>["init","fetch","checkout","rev-parse","status","diff"].includes(x));
   return "GIT_"+(op||"unknown").replace(/-/g,"_").toUpperCase();
  }
  if(cmd==="npm"&&args[0]==="--version")return "NPM_VERSION";
@@ -403,19 +403,57 @@ function smokeNativeDependencies(stage,execute=run){
  const script="(async()=>{const c=require('canvas'),p=c.createCanvas(2,2);p.getContext('2d').fillRect(0,0,1,1);if(!p.toBuffer('image/png').length)throw Error('CANVAS_SMOKE');const sharp=require('sharp');const image=await sharp({create:{width:2,height:2,channels:3,background:'#123456'}}).png().toBuffer();if(!image.length)throw Error('SHARP_SMOKE');const sdk=require('gitplog');if(typeof sdk.useMultiFileAuthState!=='function'||typeof(sdk.default||sdk.makeWASocket)!=='function')throw Error('GITPLOG_SMOKE');})().catch(e=>{console.error(e.code||e.message);process.exitCode=1;});";
  execute(stage,process.execPath,["-e",script],{timeout:30000});
 }
-function prepareInstall({root=__dirname,execute=run,ensureStopped=assertStopped,verifyAuth=checkAuthCopy}={}){
+
+// The migration identity stays pinned to TARGET; the runtime revision can
+// advance only across a specifically reviewed code-only diff.
+const MENU_REVISION="ce76cb79c58398470aa3cb3e038fa5078295bd92";
+const MENU_UPDATE_PATHS=Object.freeze([
+ ".github/workflows/gitplog-frozen-validation.yml",
+ "docs/gitplog-integration-status.md",
+ "packages/runner-baileys/gitplog-menu.js",
+ "scripts/altare-gitplog-launch.cjs",
+ "src/commands/menu/menu.js",
+ "src/utils/gitplogMenuCard.js",
+ "tests/altare-gitplog-launch.test.js",
+ "tests/gitplog-menu-card.test.js"
+].sort());
+function upgradeExistingMenu({root=__dirname,execute=run,ensureStopped=assertStopped}={}){
+ const app=path.join(root,"runner-gitplog-a6350f2");
+ if(!migrationRecord(root)||!fs.existsSync(app))throw Error("MENU_UPDATE_REQUIRES_MIGRATED_SESSION");
+ assertDirectory(app);ensureStopped(app);ensureStopped(path.join(root,"runner-candidate-5702786"));
+ const auth=authDirectory(app);
+ validateAuthInventory(auth);
+ const current=execute(app,"git",["rev-parse","HEAD"],{capture:true});
+ if(current===MENU_REVISION)return;
+ if(current!==TARGET)throw Error("MENU_UPDATE_BASE_MISMATCH");
+ execute(app,"git",["-c","core.hooksPath=/dev/null","fetch","--depth=1",REPO,MENU_REVISION]);
+ if(execute(app,"git",["rev-parse","FETCH_HEAD"],{capture:true})!==MENU_REVISION)throw Error("MENU_UPDATE_FETCH_MISMATCH");
+ const diff=execute(app,"git",["diff","--name-only","--no-renames",TARGET,MENU_REVISION,"--"],{capture:true}).split("\n").filter(Boolean).sort();
+ if(JSON.stringify(diff)!==JSON.stringify(MENU_UPDATE_PATHS))throw Error("MENU_UPDATE_SCOPE_MISMATCH");
+ if(execute(app,"git",["status","--porcelain","--untracked-files=all","--",...MENU_UPDATE_PATHS],{capture:true}))throw Error("MENU_UPDATE_LOCAL_CHANGES");
+ ensureStopped(app);
+ // Normal checkout refuses conflicting local changes. No force, clean,
+ // reset, reinstall, session copy, or old-auth fallback is permitted.
+ execute(app,"git",["-c","core.hooksPath=/dev/null","checkout","--detach",MENU_REVISION]);
+ if(execute(app,"git",["rev-parse","HEAD"],{capture:true})!==MENU_REVISION)throw Error("MENU_UPDATE_HEAD_MISMATCH");
+ execute(app,process.execPath,["scripts/prepare-gitplog-migration.cjs","check-lock","."]);
+ for(const name of ["packages/runner-baileys/gitplog-menu.js","src/commands/menu/menu.js","src/utils/gitplogMenuCard.js"])execute(app,process.execPath,["--check",name]);
+ console.log("[GITPLOG] MENU_UPDATE_OK "+MENU_REVISION);
+}
+function prepareInstall({root=__dirname,execute=run,ensureStopped=assertStopped,verifyAuth=checkAuthCopy,runtimeRevision=TARGET}={}){
  const dir=path.join(root,"runner-gitplog-a6350f2"),oldDir=path.join(root,"runner-candidate-5702786");
  assertMigrationContinuity(root,fs.existsSync(dir));
  if(Number(process.versions.node.split(".")[0])<24)throw Error("NODE_24_REQUIRED");
  ensureStopped(oldDir);ensureStopped(dir);
  if(fs.existsSync(dir)){
   assertDirectory(dir);
-  if(execute(dir,"git",["rev-parse","HEAD"],{capture:true})!==TARGET)throw Error("FETCH_MISMATCH");
+  if(execute(dir,"git",["rev-parse","HEAD"],{capture:true})!==runtimeRevision)throw Error("FETCH_MISMATCH");
   execute(dir,process.execPath,["scripts/prepare-gitplog-migration.cjs","check-lock","."]);
   if(execute(dir,"git",["status","--porcelain","--","package.json","package-lock.json","src","scripts","index.js","pairing-server.js"],{capture:true}).split("\n").some(line=>line&&!line.endsWith("src/config/config.js")))throw Error("LOCAL_CHANGES_PRESENT");
   const auth=authDirectory(dir);validateAuthInventory(auth);verifyAuth(dir,auth);
   return;
  }
+ if(runtimeRevision!==TARGET)throw Error("MENU_UPDATE_REQUIRES_MIGRATED_SESSION");
  const source=authDirectory(oldDir);
  validateAuthInventory(source);
  console.log("[GITPLOG] AUTH_SOURCE_CHECK START");
@@ -496,7 +534,8 @@ async function main(release){
  console.log("[GITPLOG] ENV node="+process.version+" npm="+(/^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.-]+)?$/.test(npmVersion)?npmVersion:"unknown")+" platform="+process.platform+" arch="+process.arch);
  const disk=fs.statfsSync(__dirname);
  console.log("[GITPLOG] ENV disk_free_mib="+Math.floor(disk.bavail*disk.bsize/1048576)+" memory_total_mib="+Math.floor(os.totalmem()/1048576));
- prepareInstall();
+ upgradeExistingMenu();
+ prepareInstall({runtimeRevision:MENU_REVISION});
  const env=Object.fromEntries(['PATH','HOME','USER','LANG','LC_ALL','TMPDIR'].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
  for(const [k,v] of Object.entries({...vaultConfig,...live}))if(v)env[k]=v;
  // This launcher explicitly opts into the private Storage pilot; a missing or
@@ -582,4 +621,4 @@ if(require.main===module){
  catch{console.error("[GITPLOG] MIGRATION_LOCKED");process.exit(1);}
  main(release).catch(e=>{release();const message=String(e.code||e.message||"UNKNOWN");console.error("[GITPLOG] LAUNCH_FAILED "+(/^[A-Z0-9_]{1,80}$/.test(message)?message:"VERIFICATION_FAILED"));process.exitCode=1;});
 }
-module.exports={TARGET,applyGitplogProfile,acquireLock,inventory,copyAuth,applyLocalVoicePolicy,summarizeAiRuntime,prepareInstall,recordActivation,assertMigrationContinuity,checkAuthCopy,run,commandStage,failureReason,nativeFailurePackage,installDependencies,recoverCanvas,assertReviewedLifecycles,smokeNativeDependencies,npmErrorCode,npmTransportEnv,npmDiagnosticLines,createNpmInstallPolicy,authInventorySummary,validateAuthInventory,safeAuthBasename};
+module.exports={TARGET,applyGitplogProfile,acquireLock,inventory,copyAuth,applyLocalVoicePolicy,summarizeAiRuntime,prepareInstall,recordActivation,assertMigrationContinuity,checkAuthCopy,run,commandStage,failureReason,nativeFailurePackage,installDependencies,recoverCanvas,assertReviewedLifecycles,smokeNativeDependencies,npmErrorCode,npmTransportEnv,npmDiagnosticLines,createNpmInstallPolicy,authInventorySummary,validateAuthInventory,safeAuthBasename,MENU_REVISION,MENU_UPDATE_PATHS,upgradeExistingMenu};
