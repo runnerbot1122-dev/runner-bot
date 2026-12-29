@@ -468,8 +468,12 @@ export const sendSoundSticker = async (sock, jid, { webp, clip, quoted, mentions
 /* ------------------------------------------------------------------ */
 
 /** Pega a figurinha (comum OU com som) de dentro de uma mensagem / mensagem citada. */
-export const stickerOf = (msg) =>
-  msg?.stickerMessage || msg?.audioStickerMessage?.message?.stickerMessage || null;
+export const stickerOf = (msg) => {
+  const direct=msg?.stickerMessage,wrapped=msg?.audioStickerMessage?.message?.stickerMessage;
+  // Gitplog may expose either representation. Prefer the actual audio-bearing
+  // sticker if both are present; never combine keys from different envelopes.
+  return direct?.audioMessage?direct:wrapped?.audioMessage?wrapped:direct||wrapped||null;
+};
 
 /** A figurinha tem som? */
 export const hasSound = (msg) => !!stickerOf(msg)?.audioMessage;
@@ -491,14 +495,16 @@ export const downloadMedia = async (mediaMessage, type) => {
 };
 
 /** Baixa o som de uma figurinha com som → clip (ou null se ela não tiver som). */
-export const getStickerSound = async (stickerMessage) => {
+export const getStickerSound = async (stickerMessage,{download=downloadMedia}={}) => {
   if (!stickerMessage?.audioMessage) return null;
   try {
-    const ogg = await downloadMedia(stickerMessage.audioMessage, 'audio');
-    return ogg.length ? clipFromAudioMessage(stickerMessage.audioMessage, ogg) : null;
-  } catch (e) {
-    console.error('[FIG-SOM] Não consegui baixar o som da figurinha:', e?.message || e);
-    return null;
+    const ogg = await download(stickerMessage.audioMessage, 'audio');
+    if(!Buffer.isBuffer(ogg)||ogg.length<28||ogg.length>1024*1024||ogg.toString("ascii",0,4)!=="OggS"||!ogg.includes(Buffer.from("OpusHead")))throw Error("invalid_audio");
+    return clipFromAudioMessage(stickerMessage.audioMessage, ogg);
+  } catch {
+    // A sound-bearing sticker must not silently become a plain sticker.
+    console.warn("[FIG-SOM] stage=restore_audio code=STICKER_AUDIO_UNAVAILABLE");
+    throw Object.assign(new SoundStickerError("Não consegui recuperar o áudio da figurinha original. Nenhuma figurinha sem som foi enviada."),{code:"STICKER_AUDIO_UNAVAILABLE"});
   }
 };
 
