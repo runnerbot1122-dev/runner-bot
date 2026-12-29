@@ -173,7 +173,7 @@ async function openrouter(messages,options) {
     const data = await request({
         method: "POST",
         url: "https://openrouter.ai/api/v1/chat/completions",
-        data: { model: selectedModel, messages: openAIMessages(messages), temperature: 0.7, max_tokens: options?.conciseRepair===true&&!["code","structured","document"].includes(options?.profile)?2048:outputSettings(options).tokens },
+        data: { model: selectedModel, messages: openAIMessages(messages), temperature: 0.7, max_tokens: options?.conciseRepair===true&&!["code","structured","document"].includes(options?.profile)?2048:outputSettings(options).tokens, ...(options?.conciseRepair===true&&!["code","structured","document"].includes(options?.profile)?{reasoning:{effort:"low",exclude:true}}:{}) },
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "HTTP-Referer": "https://github.com/runnerbot1122-dev/runner-bot", "X-Title": "Runner Bot" }
     }, "openrouter",options?.timeoutMs);
     const text = completeText(data?.choices?.[0]?.message?.content,"openrouter",data?.choices?.[0]?.finish_reason,options);
