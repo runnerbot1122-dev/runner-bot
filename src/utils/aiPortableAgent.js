@@ -76,11 +76,16 @@ async function planWithTextProvider({messages,declarations,provider,repair,obser
 }
 function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledger=createTaskLedger(),previews=require("./aiPlanPreview").createPreviewStore(),clarifications=require("./aiClarification").createClarificationStore()}){
  const busy=new Set();
- return async ({ctx,messages,provider,declarations,fallback,explicitRequest,explicitSequence,voiceTranscript,spokenBotName,clarificationBotName,localQueryBotName})=>{
+ return async ({ctx,messages,provider,declarations,fallback,explicitRequest,explicitSequence,voiceTranscript,spokenBotName,clarificationBotName,localQueryBotName,quotedSequenceBotName})=>{
   const spoken=require("./aiSpokenCommand");
   if(typeof voiceTranscript==="string"&&spoken.spokenTaskStatus(ctx,voiceTranscript,spokenBotName))return {text:taskSummary(ledger.latest(ctx)),provider:"local",diagnostic:true};
   const voicePlan=typeof voiceTranscript==="string"?spoken.resolveSpoken(ctx,voiceTranscript,spokenBotName):null;
-  const authorized=()=>voicePlan?spoken.verifiedVoice(ctx):directOwner(ctx)||(explicitRequest?.name==="make_sticker"&&verifiedStickerRequest(ctx));
+  const quotedSequenceAuthorized=()=>{
+   if(typeof quotedSequenceBotName!=="string"||!explicitSequence||explicitRequest||voiceTranscript!==undefined)return false;
+   const result=require("./aiNativeCommandSequence").resolveQuotedSequence(ctx,registry,quotedSequenceBotName,{directCall:require("./aiFunctionCalling").directCall,resolveIntent:require("./aiSemanticRouter").resolveIntent});
+   return Boolean(result?.steps&&JSON.stringify(result.steps)===JSON.stringify(explicitSequence));
+  };
+  const authorized=()=>voicePlan?spoken.verifiedVoice(ctx):directOwner(ctx)||(explicitRequest?.name==="make_sticker"&&verifiedStickerRequest(ctx))||quotedSequenceAuthorized();
   if(typeof voiceTranscript==="string"&&!voicePlan)return fallback();
   if(!authorized())return fallback();
   const stats=()=>ledger.observations(ctx,declarations.map(t=>t.name));
@@ -88,7 +93,7 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledg
   if(reportKind)return {text:operational.report(stats(),reportKind),provider:"local",diagnostic:true};
   const review=require("./aiExecutionReview");
   if(directOwner(ctx)&&review.reviewIntent(ctx.text,localQueryBotName))return {text:review.reviewTask(ledger.latest(ctx)),provider:"local",diagnostic:true};
-  if(isTaskStatus(ctx.text,localQueryBotName))return {text:taskSummary(ledger.latest(ctx)),provider:"local",diagnostic:true};
+  if(directOwner(ctx)&&isTaskStatus(ctx.text,localQueryBotName))return {text:taskSummary(ledger.latest(ctx)),provider:"local",diagnostic:true};
   const previous=ledger.lookup(ctx);
   if(previous)return {text:taskSummary(previous),provider:"local",diagnostic:true};
   const scope=require("./aiMemory").scopeFor(ctx).key;
