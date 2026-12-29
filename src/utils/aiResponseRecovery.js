@@ -38,11 +38,7 @@ function socialRecovery(error,question,style,botName=""){
  else reply=formal?"Olá.":"Opa!";
  return reply+(formal?" O serviço de IA está indisponível para respostas completas neste momento.":" A IA não conseguiu gerar uma resposta completa agora, mas esta resposta é local.");
 }
-function recoveryText(error,{kind="conversation",question="",style,botName=""}={}){
- if(kind==="conversation"){
-  const social=socialRecovery(error,question,style,botName);
-  if(social)return social;
- }
+function recoveryText(error,{kind="conversation",question="",style}={}){
  return tone(baseRecoveryText(error,{kind,question}),style);
 }
 function baseRecoveryText(error,{kind="conversation",question=""}={}){
@@ -94,4 +90,4 @@ function baseMediaRecoveryText(error,kind){
  else reason="Não obtive um resultado válido para esse pedido.";
  return reason+(kind==="artifact"?" Ainda não tenho o documento completo para entregar.":" Ainda não tenho uma análise completa "+(kind==="image"?"da ":"do ")+media.label+".")+" "+media.alternative;
 }
-module.exports={safeCode,failureCodes,recoveryText,mediaRecoveryText,recoveryStyle};
+module.exports={safeCode,failureCodes,recoveryText,mediaRecoveryText,recoveryStyle,socialRecovery};
