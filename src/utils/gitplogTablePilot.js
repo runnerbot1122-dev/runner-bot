@@ -21,12 +21,16 @@ function exactGitplogFactory(factory){
  }catch{}
  return false;
 }
-function createPilot({verifyFactory=exactGitplogFactory,authorize=allowedOwnerChat,reportDeliveryApproved=()=>false}={}){
+function liveTableApproved(ctx,env=process.env){
+ if(ctx?.sessionId!==require("./gitplogBootMode").SESSION)return false;
+ try{return require("./gitplogBootMode").assertLiveSdkMode(env)==="gitplog";}catch{return false;}
+}
+function createPilot({verifyFactory=exactGitplogFactory,authorize=allowedOwnerChat,reportDeliveryApproved=()=>false,liveBindingApproved=()=>false}={}){
  const bindings=new WeakMap();
  function bind({socket,factory,sessionId,managed,env=process.env}){
-  if(!socket||typeof socket!=="object"||managed||env.RUNNER_GITPLOG_TABLE_PILOT!=="true"||
-   typeof sessionId!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(sessionId)||
-   env.RUNNER_GITPLOG_PILOT_SESSION!==sessionId||!verifyFactory(factory))return null;
+  const explicitPilot=env.RUNNER_GITPLOG_TABLE_PILOT==="true"&&env.RUNNER_GITPLOG_PILOT_SESSION===sessionId;
+  if(!socket||typeof socket!=="object"||managed||(!explicitPilot&&!liveBindingApproved({sessionId},env))||
+   typeof sessionId!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(sessionId)||!verifyFactory(factory))return null;
   const adapter=createGitplogTableAdapter(socket,{enabled:true});
   if(!adapter.capabilities.available||bindings.has(socket))return null;
   const state={sessionId,adapter,open:false,closed:false,used:false};
@@ -74,5 +78,5 @@ function createPilot({verifyFactory=exactGitplogFactory,authorize=allowedOwnerCh
  }
  return Object.freeze({bind,run,has,prepareReport});
 }
-const pilot=createPilot();
-module.exports={createPilot,pilot,exactGitplogFactory};
+const pilot=createPilot({reportDeliveryApproved:liveTableApproved,liveBindingApproved:liveTableApproved});
+module.exports={createPilot,pilot,exactGitplogFactory,liveTableApproved};
