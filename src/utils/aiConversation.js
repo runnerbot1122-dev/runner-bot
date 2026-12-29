@@ -28,7 +28,7 @@ function setPersistentMemory(ctx, enabled){
     if(enabled)memory.enable(scope);else memory.disable(scope);
     clearInteractiveHistory(ctx);
 }
-async function askConversation({chat,sender,sessionId,sock,provider,text,fallback=[],agentContext=null}){
+async function askConversation({chat,sender,sessionId,sock,provider,text,fallback=[],agentContext=null,deliverResult=null}){
     const scope=scopeFor({chat,sender,sessionId,sock});
     const task=memory.begin(scope,{allowDegraded:true});
     if(task.degraded)console.warn("[IA:memory] history_unavailable");
@@ -51,6 +51,9 @@ async function askConversation({chat,sender,sessionId,sock,provider,text,fallbac
             }
         };
         const result=agentContext ? await require("./aiFunctionCalling").runAgent({ctx:{...agentContext,text},messages,provider,fallback:respond}) : await respond();
+        // Natural/continuous routing can hold the memory transaction until submission.
+        // A failed or partial send must not become an assistant turn in history.
+        if(typeof deliverResult==="function"&&await deliverResult(result)!==true)return result;
         // Keep raw administrative metrics out of provider-bound conversation history.
         try{memory.complete(task,text,result.diagnostic?"Consulta local respondida; resultados operacionais não armazenados no histórico.":result.text);}
         catch{console.warn("[IA:memory] history_write_failed");}
@@ -66,8 +69,16 @@ async function processContinuousMessage(ctx) {
     const recovery=require("./aiResponseRecovery");
     let messageText;
     try{
-        const result=await askConversation({...ctx,provider:active.provider,text:String(text).trim(),fallback:["openrouter","nvidia"]});
-        messageText=result.text;
+        await askConversation({...ctx,provider:active.provider,text:String(text).trim(),fallback:["openrouter","nvidia"],deliverResult:async result=>{
+            if(typeof result.text!=="string"||!result.text.trim())return false;
+            try{
+                await replyNYX({sock,chat,message,sender},result.text,"bot");
+                return true;
+            }catch(error){
+                console.error("[IA:modoia:delivery]",JSON.stringify({code:recovery.safeCode(error)}));
+                return false;
+            }
+        }});
     }catch(error){
         console.error("[IA:modoia]",JSON.stringify({codes:recovery.failureCodes(error)}));
         messageText=recovery.recoveryText(error,{question:text,style:recovery.recoveryStyle(ctx)});

@@ -132,3 +132,14 @@ test("provider failure still acknowledges exact social turns locally without ano
   assert.equal(recovery.socialRecovery({code},"oi","natural"),null);
  }
 });
+
+test("continuous conversation commits only after the submission finishes successfully",async()=>{
+ const events=[];
+ const success=fixture({ask:async()=>({text:"Resposta"}),send:async()=>{events.push("send");},complete:()=>events.push("commit")});
+ assert.equal(await success.run(),true);
+ assert.deepEqual(events,["send","commit"]);
+ const failure=fixture({ask:async()=>({text:"Resposta"}),send:async()=>{events.push("failed send");throw Object.assign(Error("private fixture"),{code:"ai_reply_submission_uncertain"});},complete:()=>events.push("unexpected commit")});
+ assert.equal(await failure.run(),true);
+ assert.deepEqual(events,["send","commit","failed send"]);
+ assert.deepEqual(failure.deliveries,["Resposta"]);
+});

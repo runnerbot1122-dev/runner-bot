@@ -209,3 +209,29 @@ test("comma-separated explicit transitions use native ordering without model pla
  assert.match(result.text,/3\/3/);
  assert.deepEqual(h.calls.map(c=>c.command),["ping","menu","dado"]);
 });
+
+test("multi-step completion without scalar values reports receipts rather than assuming delivery",async()=>{
+ const h=fixture(async()=>({steps:[menu,ping]}),async()=>({status:"completed"}));
+ const result=await h.ask("quero que você abra o menu e teste a conexão");
+ assert.match(result.text,/Tarefa concluída: 2\/2/);
+ assert.match(result.text,/show_menu — concluída/);
+ assert.match(result.text,/bot_ping — concluída/);
+ assert.match(result.text,/Conclusões registradas pelo executor/);
+ assert.doesNotMatch(result.text,/mensagens acima|recebido|visualizado/);
+ assert.equal(result.diagnostic,true);
+ assert.deepEqual(h.calls.map(c=>c.command),["menu","ping"]);
+});
+test("task response composer distinguishes uncertain and blocked outcomes without exposing raw output",()=>{
+ const {composeTaskResponse}=require("../src/utils/aiTaskResponseComposer");
+ const steps=[dice,ping,menu];
+ const receipts=[{name:"roll_dice",status:"completed",result:{kind:"die",value:3}},{name:"bot_ping",status:"unconfirmed",result:{kind:"number",value:123456},raw:"private-fixture"}];
+ const uncertain=composeTaskResponse(steps,receipts,{canResume:true});
+ assert.match(uncertain,/1\/3/);
+ assert.match(uncertain,/dado: 3/);
+ assert.match(uncertain,/show_menu — pendente/);
+ assert.match(uncertain,/Não vou repeti-la automaticamente/);
+ assert.doesNotMatch(uncertain,/123456|private-fixture|retome a tarefa/);
+ const blocked=composeTaskResponse(steps,[receipts[0],{name:"bot_ping",status:"blocked"}],{canResume:true});
+ assert.match(blocked,/retome a tarefa/);
+ assert.match(blocked,/bloqueada antes da execução/);
+});

@@ -192,7 +192,9 @@ test("explicit media type references recover the correct delivered summary despi
  const missing=await answerFollowup(task,"Sobre o vídeo anterior, qual a duração?",{ask:()=>assert.fail("do not invent missing media")});
  assert.match(missing.text,/Reenvia o arquivo/);
  const other=store.begin({...owner,sessionId:"other"});
- assert.equal(isFollowup(other,"Qual era o prazo daquele PDF?"),false);
+ assert.equal(isFollowup(other,"Qual era o prazo daquele PDF?"),true);
+ const isolated=await answerFollowup(other,"Qual era o prazo daquele PDF?",{ask:()=>assert.fail("another scope must not supply context")});
+ assert.match(isolated.text,/Reenvia o arquivo/);
 });
 
 test("explicit comparison resolves two distinct earlier media descriptions after history eviction and never substitutes unrelated turns",async()=>{
@@ -325,4 +327,25 @@ test("spoken and written continuations use the same active chain without unrelat
  assert.doesNotMatch(written,/PDF irrelevante/);
  assert.doesNotMatch(spoken,/PDF irrelevante/);
  assert.ok(written.includes(spoken));
+});
+
+test("expired and unverified explicit media references do not reach the model",async()=>{
+ let time=100;const store=createMultimodalContext({now:()=>time}),owner=ctx();
+ const question="Qual era o conteúdo daquele PDF?";
+ const ask=()=>assert.fail("unverified or expired description must not reach the model");
+ store.complete(store.begin(owner),"document","Resuma","Conteúdo não confirmado");
+ const unverified=store.begin(owner);
+ assert.equal(isFollowup(unverified,question),true);
+ assert.match((await answerFollowup(unverified,question,{ask})).text,/Reenvia o arquivo/);
+ store.complete(store.begin(owner),"document","Resuma","Conteúdo confirmado",{key:{id:"DOC_VERIFIED",remoteJid:owner.chat,fromMe:true}});
+ assert.equal(await answerFollowup(store.begin(owner),question,{ask:async messages=>{
+  assert.match(messages[1].content,/Conteúdo confirmado/);
+  assert.doesNotMatch(messages[1].content,/Conteúdo não confirmado/);
+  return "fixture";
+ }}),"fixture");
+ time+=TTL+1;
+ const expired=store.begin(owner);
+ assert.equal(isFollowup(expired,question),true);
+ assert.match((await answerFollowup(expired,question,{ask})).text,/Reenvia o arquivo/);
+ assert.equal(isFollowup(expired,"Sobre o PDF, como criar um?"),false);
 });

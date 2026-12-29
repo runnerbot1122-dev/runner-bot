@@ -157,7 +157,8 @@ function resolveTypedHistory(task,text){
     const types=explicitReferences(text);
     const entries=types.map(kind=>{
         const matches=t=>t.kind===kind||kind==="audio"&&t.kind==="voice";
-        return task?.references?.findLast(matches)||task?.history?.findLast(matches)||null;
+        // Only descriptions bound to a verified outgoing message qualify as explicit references.
+        return task?.references?.findLast(matches)||null;
     });
     return {types,entries:entries.filter(Boolean),missing:types.filter((_,i)=>!entries[i])};
 }
@@ -170,11 +171,18 @@ function historyForRequest(task,text){
 }
 function explicitContext(task,text){return Boolean(task?.referenced||explicitReferences(text).length);}
 const SHORT_CONTINUATION=/^(?:pross|prossiga|prossegue|continua|continue|continuar|retoma|retome|manda mais|mais detalhes|explica melhor)[.!?\s]*$/iu;
+// A demonstrative/previous-item reference needs an honest missing-context reply
+// even after expiry or in a different conversation with an empty index.
+function strongPriorReference(text){
+    const s=text.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase();
+    const noun="(?:pdf|documento|imagem|foto|print|screenshot|video|audio|mensagem de voz)";
+    return new RegExp("\\b(?:(?:aquele|aquela|daquele|daquela|naquele|naquela|esse|essa|nesse|nessa|desse|dessa|do ultimo|da ultima|o ultimo|a ultima) "+noun+"|"+noun+" anterior)\\b","u").test(s);
+}
 function isFollowup(task,text){
     if(typeof text!=="string"||!text.trim()||text.length>1200||!task)return false;
     if(task.referenced)return true;
     if(task.unresolvedOwnQuote)return false;
-    if(explicitReferences(text).length&&(task.history?.some(t=>t.kind!=="text")||task.references?.length))return true;
+    if(explicitReferences(text).length&&(strongPriorReference(text)||task.history?.some(t=>t.kind!=="text")||task.references?.length))return true;
     const latest=task.history?.at(-1);
     // A new ordinary text topic closes implicit media continuation. Exact
     // quoted and explicit typed references above are still independently valid.

@@ -189,16 +189,20 @@ async function answerWithPresence(ctx,provider){
         if(await naturalDeveloper(ctx))return;
         // Informational choices use a single isolated model call, never the developer agent.
         if(await require("./aiRichResponse").richResponse(ctx,provider))return;
-        const result=await askConversation({...ctx,provider,text:String(ctx.text).trim().slice(0,4000),fallback:["openrouter","nvidia"],agentContext:ctx});
-        if(result.toolDelivered)return;
-        // Only the already generated ordinary text enters progressive delivery. Tools and rich payloads remain untouched.
-        const payload=result.diagnostic?{text:result.text}:personalize(ctx,result.text);
-        let delivery;
-        if(process.env.BOT_AI_PROGRESSIVE_TEXT==="true"&&!result.diagnostic){
-            delivery=await require("./aiProgressiveDelivery").deliver(ctx,payload.text,{mentions:payload.mentions});
-            if(!delivery.ok)return;
-        }else delivery=await sendText(ctx,payload);
-        if(result.contextSafe===true&&!result.diagnostic&&!result.toolDelivered)rememberDelivered(task,"text",ctx.text,result.text,delivery);
+        await askConversation({...ctx,provider,text:String(ctx.text).trim().slice(0,4000),fallback:["openrouter","nvidia"],agentContext:ctx,deliverResult:async result=>{
+            // Native tools maintain their own receipts, not a fabricated text turn.
+            if(result.toolDelivered)return false;
+            const payload=result.diagnostic?{text:result.text}:personalize(ctx,result.text);
+            let delivery;
+            if(process.env.BOT_AI_PROGRESSIVE_TEXT==="true"&&!result.diagnostic){
+                delivery=await require("./aiProgressiveDelivery").deliver(ctx,payload.text,{mentions:payload.mentions});
+                if(!delivery.ok)return false;
+            }else delivery=await sendText(ctx,payload);
+            const key=delivery?.key;
+            const verified=key?.fromMe===true&&key.remoteJid===ctx.chat&&typeof key.id==="string"&&Boolean(key.id);
+            if(verified&&result.contextSafe===true&&!result.diagnostic)rememberDelivered(task,"text",ctx.text,result.text,delivery);
+            return verified;
+        }});
     }catch(error){
         if(error?.code==="ai_reply_submission_uncertain"){console.warn("[IA:reply] submission_uncertain");return;}
         const recovery=require("./aiResponseRecovery");
