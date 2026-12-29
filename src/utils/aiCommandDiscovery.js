@@ -8,7 +8,9 @@ function request(text,botName=""){
  if(botName&&s.toLowerCase().startsWith(botName.toLowerCase())&&/^[ ,!:\-]/.test(s.slice(botName.length)))s=s.slice(botName.length).replace(/^[ ,!:\-]+/,"");
  s=s.replace(/^por favor[, ]+/iu,"").trim();
  if(/^(?:quais (?:s[aã]o )?(?:os )?comandos (?:que (?:voc[eê]|vc) (?:pode|consegue) executar|dispon[ií]veis (?:no|para o) agent)|(?:liste|mostre|lista|mostra) (?:as )?ferramentas (?:do agent|dispon[ií]veis)|cat[aá]logo (?:do agent|de ferramentas))[?!.]*$/iu.test(s))return {kind:"catalog"};
- const inspect=/^(?:explique (?:o )?comando|ajuda (?:do|sobre o) comando|como (?:usar|funciona) (?:o )?comando)\s+([a-z][a-z0-9_-]{0,39})[?!.]*$/iu.exec(s);
+ // Exact informational questions, not instructions to run the command.
+ const inspect=/^(?:(?:(?:pode(?:ria)?|consegue) (?:me )?)?(?:explique|explicar|me explica|me explique) (?:o )?comando|ajuda (?:do|sobre o) comando|como (?:usar|uso|funciona) (?:o )?comando|(?:para|pra) que serve (?:o )?comando|qual (?:é |e )?a fun[cç][aã]o do comando|o que faz (?:o )?comando)\s+([a-z][a-z0-9_-]{0,39})[?!.]*$/iu.exec(s)
+  || /^(?:o que (?:o )?comando)\s+([a-z][a-z0-9_-]{0,39})\s+faz[?!.]*$/iu.exec(s);
  if(inspect)return {kind:"inspect",alias:inspect[1].toLowerCase()};
  const execute=/^(?:execute|executa|executar|rode|rodar|use|usar|chame)\s+o?\s*comando\s+([a-z][a-z0-9_-]{0,39})(?:\s+(.+))?$/iu.exec(s);
  if(execute)return {kind:"execute",alias:execute[1].toLowerCase(),args:execute[2]||""};
