@@ -3,6 +3,22 @@
 // No model-generated names, shell, arbitrary code or alternate recipient.
 const MAX_STEPS=6;
 const SAFE=new Set(["bot_ping","show_menu","show_ai_menu","show_bot_info","roll_dice","flip_coin","random_joke","random_phrase","random_advice","motivation","calculate","multiplication_table","query_hosting","query_github","check_update","check_code_syntax","inspect_code"]);
+// Only explicit references to the immediately preceding numeric step.
+// No free-form expressions, guessing a value, or selecting an older receipt.
+function dependentArithmetic(part,previousIndex){
+ const s=part.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().trim().replace(/[.!?]+$/u,"").trim();
+ const m=/^(multiplique|divida|some|adicione|subtraia) (?:o |ao |do )?(?:resultado|valor)(?: anterior)? (?:por|de|com|mais|menos|em) ([0-9]{1,9}(?:[.,][0-9]{1,6})?)$/u.exec(s);
+ if(m){
+  // Require natural, unambiguous operand order.
+  const verb=m[1],join=s.slice(s.lastIndexOf(" ",s.lastIndexOf(" ")-1)+1,s.lastIndexOf(" "));
+  if(!((verb==="multiplique"||verb==="divida")&&join==="por"||verb==="some"&&join==="com"||verb==="adicione"&&join==="mais"||verb==="subtraia"&&join==="menos"))return null;
+  const op={multiplique:"*",divida:"/",some:"+",adicione:"+",subtraia:"-"}[verb];
+  return {name:"calculate",arguments:{expression:"$"+previousIndex+op+m[2].replace(",",".")}};
+ }
+ const n=/^(some|adicione|subtraia) ([0-9]{1,9}(?:[.,][0-9]{1,6})?) (ao|do) (?:resultado|valor)(?: anterior)?$/u.exec(s);
+ if(!n|| (n[1]==="subtraia"?n[3]!=="do":n[3]!=="ao"))return null;
+ return {name:"calculate",arguments:{expression:"$"+previousIndex+(n[1]==="subtraia"?"-":"+")+n[2].replace(",",".")}};
+}
 function resolveSequence(ctx,registry,botName,{directCall,resolveIntent,text=ctx?.text}){
  if(typeof text!=="string"||!text.trim()||text.length>1200||/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069`"“”]/u.test(text))return null;
  const normalized=text.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase();
@@ -26,14 +42,17 @@ function resolveSequence(ctx,registry,botName,{directCall,resolveIntent,text=ctx
  // A conversational first clause must still go through the ordinary planner.
  if(!first||!SAFE.has(first.name))return null;
  if(parts.length>MAX_STEPS)return {invalid:true};
- const steps=[first,...parts.slice(1).map(parse)];
+ const steps=[first,...parts.slice(1).map((part,i)=>dependentArithmetic(part,i+1)||parse(part))];
  const seen=new Set();
- for(const step of steps){
+ for(const [index,step] of steps.entries()){
   if(!step||!SAFE.has(step.name))return {invalid:true};
   const key=JSON.stringify([step.name,Object.keys(step.arguments).sort().map(k=>[k,step.arguments[k]])]);
   if(seen.has(key))return {invalid:true};
   seen.add(key);
-  try{registry.validateRequest(ctx,step);}catch{return {invalid:true};}
+  try{
+   const spec=require("./aiPlanDependencies").dependencySpec(step,steps,index);
+   registry.validateRequest(ctx,spec?{name:"calculate",arguments:{expression:"1"}}:step);
+  }catch{return {invalid:true};}
  }
  return {steps};
 }
