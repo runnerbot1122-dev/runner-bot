@@ -104,3 +104,33 @@ test("candidate rich diagnostic refuses historical codec mode before any legacy 
  }
  assert.equal(sent.length,8);
 });
+
+test("live Gitplog profile activates native botinfo table in private and group without duplicate submission",async()=>{
+ const {liveTableApproved}=require("../src/utils/gitplogTablePilot");
+ const {sendRichTable}=require("../src/utils/aiRichTable");
+ const sessionId="local-session-nova",env={RUNNER_SDK:"gitplog",RUNNER_GITPLOG_LIVE:"true",RUNNER_HOST:"altare",RUNNER_ALTARE_LIVE:"true",RUNNER_ALTARE_PAIRING:"false",RUNNER_AUTH_STORE:"local",RUNNER_SETTINGS_STORE:"supabase",RUNNER_GITPLOG_LIVE_SESSION:sessionId,RUNNER_VAULT_SESSION_ID:"fixture"};
+ const factory=()=>{},native=[],fallback=[];
+ const socket={async sendRichAIResponse(...args){native.push(args);},async sendMessage(...args){fallback.push(args);}};
+ const pilot=createPilot({verifyFactory:f=>f===factory,liveBindingApproved:liveTableApproved,reportDeliveryApproved:c=>liveTableApproved(c,env)});
+ const opts={socket,factory,sessionId,managed:null,env};
+ assert.equal(pilot.bind({...opts,env:{...env,RUNNER_GITPLOG_LIVE:"false"}}),null);
+ assert.equal(pilot.bind({...opts,sessionId:"other"}),null);
+ const binding=pilot.bind(opts);assert.ok(binding);
+ const sender="123@s.whatsapp.net",ctx={sessionId,sock:socket,chat:sender,sender,isOwner:true,isGroup:false,message:{key:{id:"one",fromMe:false,remoteJid:sender}}};
+ const input={title:"Botinfo",headers:["Campo","Valor"],rows:[["Nome","Fixture"],["Usuários",0]]};
+ const o={getPilot:()=>pilot,log(){}};
+ assert.equal((await sendRichTable(ctx,input,o)).format,"text");
+ binding.open();
+ assert.deepEqual(await sendRichTable(ctx,input,o),{format:"native",status:"submitted_unverified"});
+ const chat="123-456@g.us",group={...ctx,chat,isGroup:true,message:{key:{id:"two",fromMe:false,remoteJid:chat,participant:sender}}};
+ assert.equal((await sendRichTable(group,input,o)).format,"native");
+ assert.deepEqual(native.map(x=>x[0]),[sender,chat]);
+ assert.deepEqual(native[1][1].table.rows,[["Nome","Fixture"],["Usuários","0"]]);
+ assert.equal(pilot.prepareReport({...group,isOwner:false},input),null);
+ assert.equal(pilot.prepareReport({...group,aiToolCall:true},input),null);
+ socket.sendRichAIResponse=async()=>{throw Error("must not use replacement");};
+ await assert.rejects(sendRichTable(group,input,o),/GITPLOG_TRANSPORT_UNAVAILABLE/);
+ assert.equal(fallback.length,1);assert.equal(native.length,2);
+ binding.close();
+ assert.equal(pilot.prepareReport(group,input),null);
+});

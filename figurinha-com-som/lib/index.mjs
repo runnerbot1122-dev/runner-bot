@@ -174,7 +174,8 @@ export async function figurinha(sock, msg, { args = '', packname = '', author = 
         return { ok: true, tipo: 'video-com-som' };
       } catch (e) {
         if (e?.code === 'GITPLOG_STICKER_SUBMISSION_UNCERTAIN') throw new SoundStickerError(e.message);
-        if (encoderSettings.debug) console.log('[FIG-SOM] vídeo sem som utilizável:', e.message);
+        console.warn('[FIG-SOM] stage=video_sound code=STICKER_AUDIO_PREPARATION_FAILED');
+        throw new SoundStickerError('O vídeo contém áudio, mas não consegui preparar a figurinha com som. Nenhuma figurinha sem som foi enviada.');
       }
     }
     const contextInfo = obterContextoCanal();

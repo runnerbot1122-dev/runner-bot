@@ -44,7 +44,7 @@ function createFlow({
         logger?.warn?.("[PLAY] stage=" + stage + " code=" + code + " status=" + status);
     }
 
-    function message(error) {
+    function message(error, stage) {
         if (error?.code === "PLAY_BUSY") {
             return "⏳ A busca de músicas está ocupada. Tente novamente em alguns segundos.";
         }
@@ -60,6 +60,10 @@ function createFlow({
         if (error?.status === 429) {
             return "⏳ Limite de processamento atingido. Tente novamente mais tarde.";
         }
+        if (stage === "menu") return "Encontrei a faixa, mas não consegui confirmar o envio do menu. Confira a conversa antes de repetir.";
+        if (stage === "download") return "A pesquisa funcionou, mas a API não entregou o arquivo de áudio.";
+        if (stage === "delivery") return "O arquivo foi recebido, mas não consegui confirmar o envio pelo WhatsApp. Confira a conversa antes de repetir.";
+        if (stage === "search") return "Não consegui concluir a pesquisa na API de mídia.";
         return "❌ Não consegui concluir a operação de mídia agora.";
     }
 
@@ -72,9 +76,11 @@ function createFlow({
             return reply(ctx, "❌ Contexto inválido.");
         }
 
+        let stage = "search_notice";
         try {
             await reply(ctx, "🔎 Buscando sua música aguarde...");
 
+            stage = "search";
             const resultados = await searchTracks(query);
             if (!resultados.length) {
                 return reply(ctx, "Nenhum resultado encontrado, me desculpe 😕.");
@@ -110,6 +116,7 @@ function createFlow({
                 expires: now() + ttlMs
             });
 
+            stage = "menu";
             try {
                 await render(ctx, track, types, token, resultados.length);
             } catch (error) {
@@ -117,8 +124,8 @@ function createFlow({
                 throw error;
             }
         } catch (error) {
-            diagnostic("search", error);
-            await reply(ctx, message(error));
+            diagnostic(stage, error);
+            await reply(ctx, message(error, stage));
         }
     }
 
@@ -144,10 +151,13 @@ function createFlow({
 
         menus.delete(token);
         active++;
+        let stage = "download_notice";
         try {
             await reply(ctx, "⏳ Preparando a mídia...");
 
+            stage = "download";
             const arquivo = await downloadTrack(menu.track.externalLink || menu.track.link);
+            if (!Buffer.isBuffer(arquivo?.buffer) || !arquivo.buffer.length) throw Object.assign(Error("Invalid media payload"), {code:"PLAY_MP3_INVALID"});
             const titulo = String(arquivo.title || menu.track.title || "runner-media");
             const nomeSeguro = titulo
                 .replace(/[\\/:*?"<>|\r\n\x00-\x1f]/g, "_")
@@ -182,14 +192,15 @@ function createFlow({
                         ctx.message
                     );
                 } catch (error) {
-                    console.warn("[PLAY THUMBNAIL] Não consegui enviar a capa da faixa:", error);
+                    diagnostic("thumbnail", error);
                 }
             }
 
+            stage = "delivery";
             await send(ctx.sock, ctx.chat, payload, ctx.message);
         } catch (error) {
-            diagnostic("delivery", error);
-            await reply(ctx, message(error));
+            diagnostic(stage, error);
+            await reply(ctx, message(error, stage));
         } finally {
             active--;
         }

@@ -52,3 +52,39 @@ test("active flow invalidates failed render and reports sanitized errors",async(
  assert.equal(f.calls.length,1);assert.equal(f.sent.length,0);assert.equal(f.logs.length,1);
  assert.match(f.logs[0],/code=RENDER_FAILED/);assert.doesNotMatch(f.logs[0],/private fixture detail/);
 });
+
+test("play distinguishes API search and interactive menu failure without leaking upstream error",async()=>{
+ const err=Object.assign(Error("private fixture"),{code:"FIXTURE_FAILURE",status:503});
+ const f=setup({searchTracks:async()=>{throw err;}});
+ await f.flow.search(f.ctx,()=>assert.fail("no render"));
+ assert.match(f.logs[0],/stage=search code=FIXTURE_FAILURE status=503/);
+ assert.match(f.replies.at(-1),/pesquisa na API/);
+ const g=setup();
+ await g.flow.search(g.ctx,async()=>{throw err;});
+ assert.match(g.logs[0],/stage=menu code=FIXTURE_FAILURE status=503/);
+ assert.match(g.replies.at(-1),/envio do menu/);
+ assert.doesNotMatch([...f.logs,...g.logs,...f.replies,...g.replies].join("\n"),/private fixture/);
+});
+test("play distinguishes API download and uncertain WhatsApp delivery and never resends",async()=>{
+ const err=Object.assign(Error("private fixture"),{code:"FIXTURE_FAILURE"});
+ const f=setup({downloadTrack:async()=>{throw err;}});
+ await f.flow.search(f.ctx,f.render);await f.flow.choose(f.pick(),f.send);
+ assert.match(f.logs[0],/stage=download/);assert.match(f.replies.at(-1),/API não entregou/);assert.equal(f.sent.length,0);
+ const g=setup();await g.flow.search(g.ctx,g.render);
+ const pick=g.pick();let sends=0;const send=async()=>{sends++;throw err;};
+ await g.flow.choose(pick,send);await g.flow.choose(pick,send);
+ assert.equal(sends,1);assert.match(g.logs[0],/stage=delivery/);
+ assert.ok(g.replies.some(x=>/não consegui confirmar o envio pelo WhatsApp/.test(x)));
+ const h=setup({downloadTrack:async()=>({buffer:Buffer.alloc(0)})});
+ await h.flow.search(h.ctx,h.render);await h.flow.choose(h.pick(),h.send);
+ assert.match(h.logs[0],/stage=download code=PLAY_MP3_INVALID/);assert.equal(h.sent.length,0);
+});
+test("thumbnail failure has its own sanitized diagnostic and does not prevent a single media submission",async()=>{
+ const f=setup({downloadTrack:async()=>({buffer:bytes,thumbnailUrl:"https://example.invalid/fixture.jpg"})});
+ await f.flow.search(f.ctx,f.render);let images=0;
+ await f.flow.choose(f.pick("audio"),async(sock,chat,payload,quoted)=>{
+  if(payload.image){images++;throw Object.assign(Error("private fixture"),{code:"THUMBNAIL_FAILED"});}
+  return f.send(sock,chat,payload,quoted);
+ });
+ assert.equal(images,1);assert.equal(f.sent.length,1);assert.match(f.logs[0],/stage=thumbnail code=THUMBNAIL_FAILED/);assert.doesNotMatch(f.logs.join("\n"),/private fixture/);
+});
