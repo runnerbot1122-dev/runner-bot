@@ -25,18 +25,21 @@ function tone(text,style){
 function socialRecovery(error,question,style,botName=""){
  const list=failureCodes(error);
  if(list.includes("ai_reply_submission_uncertain")||list.includes("busy")||!list.some(c=>["rate_limit","timeout","upstream_error","not_configured","unauthorized","model_not_found","empty_response","incomplete_response","output_limit"].includes(c)))return null;
- if(!require("./aiReasoningProfile").isSocialTurn(question,botName))return null;
- const norm=s=>String(s||"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().trim();
- let s=norm(question),name=norm(botName);
- if(name&&s.startsWith(name)&&/^[ ,!:]/.test(s.slice(name.length)))s=s.slice(name.length).replace(/^[ ,!:]+/,"");
- s=s.replace(/[.!?]+$/,"").trim();
+ const social=require("./aiReasoningProfile").socialProfile(question,botName);
+ if(!social)return null;
  const formal=style==="profissional"||style==="frio";
+ const light=style==="adaptativo"||style==="divertido"||style==="sarcastico";
  let reply;
- if(/^(?:valeu|obrigad[oa]|muito obrigad[oa]|vlw|tmj|tamo junto)$/.test(s))reply=formal?"De nada.":"De nada!";
- else if(/^(?:bom dia|boa tarde|boa noite)$/.test(s))reply=s[0].toUpperCase()+s.slice(1)+"!";
- else if(/^(?:kkkk+|haha(?:ha)*)$/.test(s))reply=formal?"Entendi.":"KKK";
- else reply=formal?"Olá.":"Opa!";
- return reply+(formal?" O serviço de IA está indisponível para respostas completas neste momento.":" A IA não conseguiu gerar uma resposta completa agora, mas esta resposta é local.");
+ switch(social.kind){
+  case "thanks":reply=formal?"De nada.":light?"Valeu!":"De nada!";break;
+  case "time_greeting":reply=social.value[0].toUpperCase()+social.value.slice(1)+"!";break;
+  case "laughter":reply=formal?"Entendi.":"KKK";break;
+  case "presence":reply=formal?"Estou respondendo pelo modo local.":"Tô por aqui!";break;
+  case "check_in":reply=formal?"Olá. Estou respondendo pelo modo local.":"Opa! Tô por aqui.";break;
+  default:reply=formal?"Olá.":"Opa!";
+ }
+ // Keep the limitation clear, but do not ask the user to repeat a greeting.
+ return reply+(formal?" O serviço de IA não retornou uma resposta completa.":" A IA não respondeu; esta resposta é local.");
 }
 function recoveryText(error,{kind="conversation",question="",style}={}){
  return tone(baseRecoveryText(error,{kind,question}),style);
