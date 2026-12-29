@@ -41,3 +41,22 @@ test("failed or invalid audio restoration cannot silently produce a plain sticke
   await assert.rejects(kit.getStickerSound(sticker,{download}),error=>error instanceof kit.SoundStickerError&&error.code==="STICKER_AUDIO_UNAVAILABLE");
  }
 });
+
+test("sound sticker animation flag follows genuine RIFF animation chunks and reports only audio metadata presence",async()=>{
+ const {animatedWebp,summarizeSubmittedSound}=require("../packages/runner-baileys/gitplog-sound-sticker");
+ const chunk=Buffer.concat([Buffer.from("ANIM"),Buffer.from([6,0,0,0]),Buffer.alloc(6)]);
+ const animated=Buffer.concat([Buffer.from("RIFF"),Buffer.alloc(4),Buffer.from("WEBP"),chunk]);
+ animated.writeUInt32LE(animated.length-8,4);
+ assert.equal(animatedWebp(animated),true);
+ assert.equal(animatedWebp(webp),false);
+ assert.equal(animatedWebp(Buffer.from("RIFF0000WEBPfakeANIM")),false);
+ const audioMessage={seconds:1,mediaKey:Buffer.from("private-fixture"),directPath:"/private-fixture"};
+ const msg={message:{stickerMessage:{isAnimated:true,audioMessage}}};
+ const result=summarizeSubmittedSound(msg);
+ assert.deepEqual(result,{shape:"direct",audioPresent:true,audioMediaKeyPresent:true,audioLocationPresent:true,audioSeconds:1,animated:true});
+ assert.doesNotMatch(JSON.stringify(result),/private-fixture/);
+ assert.equal(summarizeSubmittedSound({}).shape,"unobserved");
+ let calls=0;
+ await sendNativeSoundSticker({async sendMessage(jid,content){calls++;assert.equal(content.isAnimated,true);return msg;}},"123@g.us",{...fixture(),webp:animated});
+ assert.equal(calls,1);
+});
