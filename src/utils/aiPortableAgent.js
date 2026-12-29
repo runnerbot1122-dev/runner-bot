@@ -110,7 +110,7 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledg
    }
    if(intent){
     const reply=text=>({text,provider:"local",diagnostic:true});
-    if(intent.kind==="prepare")return await preview.preparePreview(ctx,intent.goal,{registry,declarations,plan,provider,store:previews,observations:stats()});
+    if(intent.kind==="prepare")return await preview.preparePreview(ctx,intent.goal,{registry,declarations,plan,provider,store:previews,observations:stats(),botName:localQueryBotName});
     if(intent.kind==="cancel"){previews.clear(ctx);return reply("Prévia descartada. Nenhuma operação foi executada.");}
     if(intent.kind==="show"){const saved=previews.get(ctx);return reply(saved?preview.describe(saved):"Não há prévia de plano pendente neste chat.");}
     savedPlan=previews.take(ctx);
