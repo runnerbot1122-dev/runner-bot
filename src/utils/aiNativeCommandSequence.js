@@ -21,7 +21,7 @@ function resolveSequence(ctx,registry,botName,{directCall,resolveIntent,text=ctx
  const normalized=text.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase();
  if(/\b(?:nao|nunca|jamais|exemplo|simulacao|simule|finja|hipotetico)\b/u.test(normalized))return null;
  // Explicit ordering only; do not split free prose on a plain "e".
- const parts=text.trim().split(/(?:,?\s+e\s+(?:depois|ent[aã]o)\s+|,\s*(?:depois|ent[aã]o)\s+)/iu);
+ const parts=text.trim().split(/(?:,?\s+e\s+(?:depois|ent[aã]o|em seguida|na sequ[eê]ncia)\s+|,\s*(?:depois|ent[aã]o|em seguida|na sequ[eê]ncia|por fim)\s+)/iu);
  if(parts.length<2)return null;
  const discovery=require("./aiCommandDiscovery");
  const catalog=registry.catalog(ctx);
