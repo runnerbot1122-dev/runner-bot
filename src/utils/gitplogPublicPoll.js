@@ -113,5 +113,11 @@ function createPublicPollRegistry({authorize=allowedOwnerChat,verifyFactory=exac
  }
  return Object.freeze({bind,has,verifyFor,capabilitiesFor,prepare,prepareImage,commandAvailable,prepareCommand});
 }
-const registry=createPublicPollRegistry();
-module.exports={createPublicPollRegistry,registry};
+// The migrated live session can submit owner-requested text polls using
+// the already verified public SDK path. Candidate sessions remain closed.
+function liveTextPollApproved(ctx,env=process.env){
+ if(ctx?.sessionId!==require("./gitplogBootMode").SESSION)return false;
+ try{return require("./gitplogBootMode").assertLiveSdkMode(env)==="gitplog";}catch{return false;}
+}
+const registry=createPublicPollRegistry({commandDeliveryApproved:liveTextPollApproved});
+module.exports={createPublicPollRegistry,registry,liveTextPollApproved};
