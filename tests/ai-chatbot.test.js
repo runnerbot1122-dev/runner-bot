@@ -138,3 +138,30 @@ test("natural developer requires verified exact owner, correct group opt-in and 
     const pv={...ctx,chat:sender,isGroup:false,message:{key:{id:"pv",remoteJid:sender,fromMe:false}}};
     assert.equal(await run(pv),true);assert.equal(calls.length,2);assert.equal(calls[1].chat,sender);
 });
+
+test("private verified owner receives bounded feedback for a new throttled message but not duplicates",async()=>{
+ let time=100000,answers=0,notices=0;const allow=createLimiter(()=>time);
+ const route=createRouter({settings:{get:()=>config("owner")},allow,botName:()=>"Bot Alpha",getMode:()=>null,answer:async()=>{answers++;},sendSticker:async()=>assert.fail("unexpected sticker"),onThrottle:async()=>{notices++;}});
+ const make=id=>({...owner,chat:owner.sender,isGroup:false,naturalOwnerVerified:true,message:{key:{id,remoteJid:owner.sender,fromMe:false},message:{conversation:"oi"}}});
+ await route(make("one"));time+=1000;await route(make("two"));await route(make("two"));await route(make("three"));
+ assert.equal(answers,1);assert.equal(notices,1);
+ time+=8000;await route(make("two"));assert.equal(answers,1);assert.equal(notices,1);
+ await route(make("four"));assert.equal(answers,2);
+});
+test("throttle feedback does not widen group or unverified owner access",async()=>{
+ let time=100000,answers=0,notices=0;const allow=createLimiter(()=>time);
+ const route=createRouter({settings:{get:()=>config("owner")},allow,botName:()=>"Bot Alpha",getMode:()=>null,answer:async()=>{answers++;},sendSticker:async()=>{},onThrottle:async()=>{notices++;}});
+ const base={...owner,chat:owner.sender,isGroup:false,naturalOwnerVerified:false};
+ const make=(c,id)=>({...c,message:{key:{id,remoteJid:c.chat,fromMe:false},message:{conversation:"oi"}}});
+ await route(make(base,"one"));await route(make(base,"two"));
+ await route(make({...owner,isGroup:true,naturalOwnerVerified:true},"three"));await route(make({...owner,isGroup:true,naturalOwnerVerified:true},"four"));
+ assert.equal(answers,2);assert.equal(notices,0);
+});
+test("uncertain throttle feedback is consumed without retry or dispatch",async()=>{
+ let time=100000,answers=0,notices=0;const allow=createLimiter(()=>time);
+ const route=createRouter({settings:{get:()=>config("owner")},allow,botName:()=>"Bot Alpha",getMode:()=>null,answer:async()=>{answers++;},sendSticker:async()=>{},onThrottle:async()=>{notices++;throw Error("fixture");}});
+ const make=id=>({...owner,chat:owner.sender,isGroup:false,naturalOwnerVerified:true,message:{key:{id,remoteJid:owner.sender,fromMe:false},message:{conversation:"oi"}}});
+ await route(make("one"));time+=1000;
+ assert.equal(await route(make("two")),true);assert.equal(await route(make("two")),true);
+ assert.equal(answers,1);assert.equal(notices,1);
+});
