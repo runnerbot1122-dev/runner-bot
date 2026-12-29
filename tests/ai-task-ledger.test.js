@@ -58,3 +58,36 @@ test("clearing task history while a task is running does not interrupt the nativ
  ledger.step(c,started.task,1,"completed");
  assert.equal(ledger.latest(c),null);
 });
+
+test("execution review distinguishes local outcomes from delivery and never repeats operations",async()=>{
+ const {createAgent}=require("../src/utils/aiFunctionCalling");
+ const ledger=createTaskLedger(),c=ctx("pedido");
+ const plan=[{name:"roll_dice",arguments:{}},{name:"show_menu",arguments:{}},{name:"bot_ping",arguments:{}},{name:"show_ai_menu",arguments:{}}];
+ const task=ledger.begin(c,plan).task;
+ ledger.step(c,task,0,"completed",{kind:"die",value:4});
+ ledger.step(c,task,1,"completed");
+ ledger.step(c,task,2,"unconfirmed");
+ const registry={list:()=>[],execute:()=>assert.fail("no dispatch")};
+ const agent=createAgent({registry,portableLedger:ledger,portablePlan:()=>assert.fail("no planning")});
+ const ask=c=>agent({ctx:c,messages:[],provider:"gemini",fallback:async()=>({text:"fallback"})});
+ const review=await ask(ctx("Verifique a última tarefa","review"));
+ assert.equal(review.diagnostic,true);
+ assert.match(review.text,/resultado local registrado \(dado: 4\)/);
+ assert.match(review.text,/show_menu: conclusão registrada pelo executor/);
+ assert.match(review.text,/bot_ping: execução não confirmada/);
+ assert.match(review.text,/show_ai_menu: ainda não confirmada/);
+ assert.match(review.text,/Conclusões registradas: 2\/4/);
+ assert.match(review.text,/não comprovam recebimento/);
+ assert.match((await ask(ctx("status da tarefa","status"))).text,/2\/4/);
+ assert.match((await ask(ctx("Revise a última tarefa","other",{sessionId:"other"}))).text,/Não tenho registros recentes/);
+ assert.equal((await ask(ctx("Revise a última tarefa","unverified",{naturalOwnerVerified:false}))).text,"fallback");
+ assert.equal(ledger.latest(c).steps[2].status,"unconfirmed");
+});
+test("review never labels invalid scalar data as observed evidence",()=>{
+ const {reviewTask,reviewIntent}=require("../src/utils/aiExecutionReview");
+ const text=reviewTask({steps:[{name:"roll_dice",status:"completed",result:{kind:"die",value:99}},{name:"bot_ping",status:"handled_error",result:{kind:"number",value:123}}]});
+ assert.match(text,/Resultados locais validados pelo formato: 0/);
+ assert.doesNotMatch(text,/99|123/);
+ assert.equal(reviewIntent("não revise a última tarefa"),false);
+ assert.equal(reviewIntent("exemplo: verifique a última tarefa"),false);
+});
