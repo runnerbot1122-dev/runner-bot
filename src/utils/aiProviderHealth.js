@@ -6,9 +6,14 @@ const KNOWN=new Set(["gemini","groq","claude","openrouter","nvidia"]);
 function createProviderHealth({now=Date.now}={}){
  const entries=new Map();
  function failure(provider,error){
-  const duration=Object.hasOwn(COOLDOWN,error?.code)?COOLDOWN[error.code]:0;
+  let duration=Object.hasOwn(COOLDOWN,error?.code)?COOLDOWN[error.code]:0;
   if(!KNOWN.has(provider)||!duration)return;
-  entries.set(provider,now()+duration);
+  // A provider can advertise a longer rate-limit window. Bound the advisory
+  // hint, preserve every eligible provider, and never shorten a live hint.
+  const seconds=error?.retryAfterSeconds;
+  if(error.code==="rate_limit"&&typeof seconds==="number"&&Number.isFinite(seconds)&&seconds>0)
+   duration=Math.max(duration,Math.min(120000,Math.ceil(seconds*1000)));
+  entries.set(provider,Math.max(entries.get(provider)||0,now()+duration));
  }
  function success(provider){entries.delete(provider);}
  function order(chain){
