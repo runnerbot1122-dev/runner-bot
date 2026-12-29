@@ -93,12 +93,37 @@ function createLimiter(now=Date.now){
         trim(seen,t-300000);trim(lastSender,t-60000);trim(lastChat,t-60000);
         if(seen.has(id))return false;
         seen.set(id,t);
-        if(t-(lastSender.get(sender)??-Infinity)<(action==="sticker"?15000:8000)||t-(lastChat.get(chat)??-Infinity)<3000)return false;
+        // AI requests have no fixed sender/chat cooldown. The sticker-only
+        // reaction remains separately rate-limited to avoid group sticker loops.
+        if(action==="ai")return true;
+        if(t-(lastSender.get(sender)??-Infinity)<15000||t-(lastChat.get(chat)??-Infinity)<3000)return false;
         lastSender.set(sender,t);lastChat.set(chat,t);return true;
     };
 }
+// Serialize actual conversational work per session/chat/sender, without a
+// timer or a persistent queue. Capacity protects the process, not a user quota.
+function createConversationQueue({maxPerScope=16,maxTotal=64}={}){
+    const scopes=new Map();let total=0;
+    return async function enqueue(ctx,work){
+        const scope=chatKey(ctx)+":"+normalizeJid(ctx.sender);
+        const id=ctx.message?.key?.id;
+        let state=scopes.get(scope);
+        if(state?.ids.has(id))return true;
+        if(total>=maxTotal||(state?.ids.size||0)>=maxPerScope)throw Object.assign(Error("Conversation capacity exceeded"),{code:"ai_queue_full"});
+        if(!state){state={tail:Promise.resolve(),ids:new Set()};scopes.set(scope,state);}
+        state.ids.add(id);total++;
+        const operation=state.tail.then(work);
+        state.tail=operation.catch(()=>{});
+        try{return await operation;}
+        finally{
+            state.ids.delete(id);total--;
+            if(!state.ids.size&&scopes.get(scope)===state)scopes.delete(scope);
+        }
+    };
+}
+const conversationQueue=createConversationQueue();
 const settings=createSettingsStore(),allow=createLimiter();
-function createRouter({settings,allow,botName,getMode,answer,sendSticker}){
+function createRouter({settings,allow,botName,getMode,answer,sendSticker,queue=conversationQueue,onCapacity}){
     return async ctx=>{
         if(ctx.isCommand||ctx.isInternal||!validChat(ctx.chat))return false;
         const config=settings.get(ctx);
@@ -107,8 +132,19 @@ function createRouter({settings,allow,botName,getMode,answer,sendSticker}){
         if(action==="ignore")return false;
         if(!allow(ctx,action))return true;
         if(action==="sticker")await sendSticker(ctx,config.sticker);
-        else await answer(ctx,active?.provider||"gemini");
+        else {
+            try{
+                await queue(ctx,async()=>{
+                    // Respect a mode change that occurs while a request is waiting.
+                    const latest=settings.get(ctx),current=getMode(ctx);
+                    if(decide(ctx,latest,botName(),!!current)==="ai")await answer(ctx,current?.provider||"gemini");
+                });
+            }catch(error){
+                if(error?.code!=="ai_queue_full")throw error;
+                if(typeof onCapacity==="function")try{await onCapacity(ctx);}catch{console.warn("[IA:chatbot] capacity_reply_uncertain");}
+            }
+        }
         return true;
     };
 }
-module.exports={MODES,STICKERS,normalizeJid,createSettingsStore,addressed,decide,createLimiter,createRouter,settings,allow};
+module.exports={MODES,STICKERS,normalizeJid,createSettingsStore,addressed,decide,createLimiter,createConversationQueue,conversationQueue,createRouter,settings,allow};
