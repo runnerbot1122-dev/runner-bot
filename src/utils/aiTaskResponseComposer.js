@@ -1,0 +1,28 @@
+"use strict";
+// Render only reviewed local receipts. No model call, raw command output,
+// recipient details or assumption that a device received a message.
+const {taskSummary}=require("./aiTaskLedger");
+const {validateResult}=require("./aiToolResult");
+function composeTaskResponse(steps,receipts,{canResume=false}={}){
+ const observed=steps.map((step,i)=>{
+  const receipt=receipts[i];
+  if(!receipt||receipt.name!==step.name)return {name:step.name,status:"pending"};
+  const status=["completed","handled_error","unconfirmed","blocked"].includes(receipt.status)?receipt.status:"unconfirmed";
+  const result=status==="completed"?validateResult(step.name,receipt.result):null;
+  return {name:step.name,status,...(result?{result}:{})};
+ });
+ const done=observed.filter(s=>s.status==="completed").length;
+ const problem=observed.find(s=>s.status!=="completed");
+ const complete=done===observed.length;
+ const summary=taskSummary({state:complete?"completed":"interrupted",steps:observed});
+ if(complete)return summary+"\nConclusões registradas pelo executor.";
+ const reason=problem?.status==="blocked"
+  ?"Parei antes da próxima operação: faltou um resultado válido ou a validação falhou."
+  :problem?.status==="handled_error"
+  ?"O comando informou uma falha. As etapas restantes não foram iniciadas."
+  :problem?.status==="unconfirmed"
+  ?"Não consegui confirmar a execução dessa etapa. Não vou repeti-la automaticamente."
+  :"Ainda não há confirmação das etapas restantes.";
+ return summary+"\n"+reason+(canResume&&problem?.status==="blocked"?"\nVocê pode dizer \"retome a tarefa\" em até 5 minutos, após resolver o impedimento. As etapas concluídas não serão repetidas.":"");
+}
+module.exports={composeTaskResponse};
