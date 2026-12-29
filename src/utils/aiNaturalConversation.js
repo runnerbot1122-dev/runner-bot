@@ -50,7 +50,8 @@ async function answerWithPresence(ctx,provider){
             return;
         }
         if(require("./aiClarification").eligible(ctx))require("./aiClarification").clarificationStore.finish(ctx);
-        if(intake.directOwner(ctx)&&(require("./aiOperationalMemory").operationalIntent(ctx.text)||require("./aiTaskRecovery").recognizesResume(ctx.text)||require("./aiPlanPreview").previewIntent(ctx.text)||require("./aiCommandDiscovery").request(ctx.text,getBotName()))){
+        // Explicit local review and diagnostics must not be consumed by an old media chain.
+        if(intake.directOwner(ctx)&&(require("./aiExecutionReview").reviewIntent(ctx.text)||require("./aiSelfDiagnostics").intent(ctx.text,getBotName())||require("./aiOperationalMemory").operationalIntent(ctx.text)||require("./aiTaskRecovery").recognizesResume(ctx.text)||require("./aiPlanPreview").previewIntent(ctx.text)||require("./aiCommandDiscovery").request(ctx.text,getBotName()))){
             const result=await require("./aiFunctionCalling").runAgent({ctx,messages:[],provider,fallback:async()=>({text:"Nenhuma ferramenta disponível para esse pedido.",provider:"local",diagnostic:true})});
             if(!result.toolDelivered)await sendText(ctx,{text:result.text});
             return;
