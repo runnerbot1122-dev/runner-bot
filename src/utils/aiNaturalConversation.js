@@ -164,7 +164,7 @@ async function answerWithPresence(ctx,provider){
                 if(error?.code==="ai_reply_submission_uncertain"){console.warn("[IA:code] submission_uncertain");return;}
                 const recovery=require("./aiResponseRecovery");
                 console.warn("[IA:code] "+JSON.stringify({codes:recovery.failureCodes(error)}));
-                const text=recovery.recoveryText(error,{kind:"code",question:ctx.text,style:recovery.recoveryStyle(ctx),botName:getBotName()});
+                const text=recovery.recoveryText(error,{kind:"code",question:ctx.text,style:recovery.recoveryStyle(ctx)});
                 if(text)await sendText(ctx,{text});
             }
             return;
@@ -202,7 +202,7 @@ async function answerWithPresence(ctx,provider){
         if(error?.code==="ai_reply_submission_uncertain"){console.warn("[IA:reply] submission_uncertain");return;}
         const recovery=require("./aiResponseRecovery");
         console.error("[IA:chatbot]",JSON.stringify({codes:recovery.failureCodes(error)}));
-        const text=recovery.recoveryText(error,{question:ctx.text,style:recovery.recoveryStyle(ctx),botName:getBotName()});
+        const text=recovery.recoveryText(error,{question:ctx.text,style:recovery.recoveryStyle(ctx)});
         if(text)await sendText(ctx,{text});
     }
 }
