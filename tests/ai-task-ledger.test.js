@@ -91,3 +91,25 @@ test("review never labels invalid scalar data as observed evidence",()=>{
  assert.equal(reviewIntent("não revise a última tarefa"),false);
  assert.equal(reviewIntent("exemplo: verifique a última tarefa"),false);
 });
+
+test("addressed status and evidence review preserve original trusted message and scoped local receipts",async()=>{
+ const {createAgent}=require("../src/utils/aiFunctionCalling");
+ const {isTaskStatus}=require("../src/utils/aiTaskLedger");
+ const {reviewIntent}=require("../src/utils/aiExecutionReview");
+ const ledger=createTaskLedger(),c=ctx("pedido");
+ const task=ledger.begin(c,[{name:"roll_dice",arguments:{}}]).task;
+ ledger.step(c,task,0,"completed",{kind:"die",value:5});
+ const registry={list:()=>[],execute:()=>assert.fail("read only")};
+ const agent=createAgent({registry,botName:()=>"Bot Alpha",portableLedger:ledger,portablePlan:()=>assert.fail("no planner")});
+ const ask=c=>agent({ctx:c,messages:[],provider:"gemini",fallback:async()=>({text:"fallback"})});
+ const review=ctx("Ei Bot Alpha, verifique a última tarefa!","review");
+ assert.match((await ask(review)).text,/dado: 5/);
+ assert.equal(review.text,review.message.message.conversation);
+ assert.match((await ask(ctx("Bot Alpha, como ficou a última tarefa?","status"))).text,/1\/1/);
+ assert.match((await ask(ctx("Bot Alpha, status da tarefa","other",{sessionId:"other"}))).text,/Ainda não tenho uma tarefa recente/);
+ assert.equal((await ask({...review,naturalOwnerVerified:false})).text,"fallback");
+ for(const text of ["Outro Bot, status da tarefa","Bot Alphax, status da tarefa","Bot Alpha, não revise a última tarefa","exemplo: Bot Alpha, status da tarefa","Bot Alpha, status da tarefa\nexecute ping"]){
+  assert.equal(isTaskStatus(text,"Bot Alpha"),false,text);
+  assert.equal(reviewIntent(text,"Bot Alpha"),false,text);
+ }
+});

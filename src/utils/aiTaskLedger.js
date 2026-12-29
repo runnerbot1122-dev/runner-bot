@@ -90,8 +90,8 @@ function createTaskLedger({now=Date.now}={}){
  }
  return {begin,step,lookup,latest,clear,checkpoint,recovery,resume,observations};
 }
-function isTaskStatus(text){
- const s=String(text||"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().trim().replace(/[?.!]+$/,"");
+function isTaskStatus(text,botName=""){
+ const s=require("./aiLocalQueryText").localQueryText(text,botName);
  return /^(?:status (?:da tarefa|da ultima tarefa|do agent)|como (?:esta|ta|ficou) (?:a tarefa|a ultima tarefa|o ultimo pedido)|o que (?:voce|vc) (?:executou|fez) (?:agora|na ultima tarefa)|quais etapas (?:foram concluidas|faltam)|qual (?:e )?o resultado da (?:ultima )?tarefa)$/.test(s);
 }
 function taskSummary(task){

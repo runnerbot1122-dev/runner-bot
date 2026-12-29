@@ -1,8 +1,8 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
 const source=fs.readFileSync(path.join(__dirname,"../src/utils/aiNaturalConversation.js"),"utf8");
-function fixture({image=false,diagnostic=false,uncertain=false,missing=false}={}){
- const deliveries=[],logs=[];let writes=0;
+function fixture({image=false,diagnostic=false,uncertain=false,missing=false,owner=false,text="analise",localQuery=false}={}){
+ const deliveries=[],logs=[];let writes=0,localCalls=0,mediaReads=0;
  const sendText=async(_ctx,payload)=>{
   deliveries.push(payload.text);
   if(uncertain)throw Object.assign(Error("private fixture"),{code:"ai_reply_submission_uncertain"});
@@ -15,11 +15,19 @@ function fixture({image=false,diagnostic=false,uncertain=false,missing=false}={}
   "./aiTypingPresence":{withTyping:(_ctx,fn)=>fn()},
   "./aiReplyPersonalization":{personalize:(_ctx,text)=>({text})},
   "./aiTextReplyDelivery":{sendText},
-  "./aiMultimodalContext":{context:{begin:()=>({}),complete:()=>{writes++;throw Error("private context fixture");}},isFollowup:()=>false,mediaHistory:()=>[],missingMediaReference:()=>missing},
+  "./aiMultimodalContext":{context:{begin:()=>{mediaReads++;return {};},complete:()=>{writes++;throw Error("private context fixture");}},isFollowup:()=>false,mediaHistory:()=>[],missingMediaReference:()=>missing},
   "./aiNaturalDeveloper":{createNaturalDeveloper:()=>async()=>false},
-  "./aiPortableAgent":{directOwner:()=>false},
+  "./aiPortableAgent":{directOwner:()=>owner},
   "./aiTaskLedger":{isTaskStatus:()=>false},
-  "./aiClarification":{eligible:()=>false},
+  "./aiClarification":{eligible:()=>false,shouldRoute:()=>false,clarificationStore:{}},
+  "./aiExecutionReview":require("../src/utils/aiExecutionReview"),
+  "./aiSelfDiagnostics":require("../src/utils/aiSelfDiagnostics"),
+  "./aiOperationalMemory":{operationalIntent:()=>false},
+  "./aiTaskRecovery":{recognizesResume:()=>false},
+  "./aiPlanPreview":{previewIntent:()=>false},
+  "./aiCommandDiscovery":{request:()=>false},
+  "./aiResultFollowup":{resultFollowup:()=>false},
+  "./aiFunctionCalling":{runAgent:async req=>{assert.equal(localQuery,true);assert.equal(req.messages.length,0);localCalls++;return {text:"consulta local",diagnostic:true};}},
   "./aiAddressedMedia":{addressedMediaContext:ctx=>ctx},
   "./aiVision":{selectImage:()=>image,analyzeImage:async()=>({text:"análise da imagem"})},
   "./aiAudio":{selectAudio:()=>false},
@@ -34,8 +42,8 @@ function fixture({image=false,diagnostic=false,uncertain=false,missing=false}={}
  };
  const module={exports:{}};
  vm.runInNewContext(source,{module,process:{env:{}},require:name=>{if(!Object.hasOwn(modules,name))throw Error("unexpected module "+name);return modules[name];},console:{warn:(...args)=>logs.push(args),error:(...args)=>logs.push(args)}});
- const ctx={text:"analise",chat:"123@g.us",sender:"333@s.whatsapp.net",message:{message:{conversation:"analise"}},sock:{sendMessage:()=>assert.fail("unguarded send")}};
- return {run:()=>module.exports.processNaturalMessage(ctx),deliveries,logs,writes:()=>writes};
+ const ctx={text,chat:"123@g.us",sender:"333@s.whatsapp.net",message:{message:{conversation:text}},sock:{sendMessage:()=>assert.fail("unguarded send")}};
+ return {run:()=>module.exports.processNaturalMessage(ctx),deliveries,logs,writes:()=>writes,localCalls:()=>localCalls,mediaReads:()=>mediaReads};
 }
 test("delivered image and ordinary text survive failed context write without duplicate messages",async()=>{
  for(const image of [true,false]){
@@ -56,4 +64,21 @@ test("uncertain diagnostic or missing-media delivery never triggers a second sen
   assert.match(JSON.stringify(f.logs),/submission_uncertain/);
   assert.doesNotMatch(JSON.stringify(f.logs),/private fixture/);
  }
+});
+
+test("explicit execution review and provider diagnostics bypass old multimodal context",async()=>{
+ for(const text of ["Verifique a última tarefa","Ei Bot, revise a última tarefa","Bot, diagnóstico da IA"]){
+  const f=fixture({owner:true,text,localQuery:true,missing:true,image:true});
+  assert.equal(await f.run(),true);
+  assert.deepEqual(f.deliveries,["consulta local"]);
+  assert.equal(f.localCalls(),1);
+  assert.equal(f.mediaReads(),0);
+  assert.equal(f.writes(),0);
+ }
+});
+test("unverified local diagnostic wording does not gain access to local agent",async()=>{
+ const f=fixture({text:"diagnóstico da IA",image:true,owner:false});
+ assert.equal(await f.run(),true);
+ assert.deepEqual(f.deliveries,["análise da imagem"]);
+ assert.equal(f.localCalls(),0);
 });
