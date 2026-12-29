@@ -1,6 +1,34 @@
 "use strict";
 
-const BASE_URL = (process.env.RUNNER_API_URL || "http://51.75.118.149:20071").replace(/\/+$/, "");
+const DEFAULT_BASE_URL = "http://51.75.118.149:20071";
+function apiConfiguration(env=process.env){
+    const base = new URL(env.RUNNER_API_URL || DEFAULT_BASE_URL);
+    const mode = env.RUNNER_API_AUTH_MODE || "";
+    const key = env.RUNNER_API_KEY || "";
+    const headers = {"Accept":"application/json"};
+    if(!["http:","https:"].includes(base.protocol)||base.username||base.password||base.search||base.hash)
+        throw Object.assign(Error("Invalid media API configuration"),{code:"PLAY_API_CONFIG_INVALID"});
+    if(mode||key){
+        if(base.protocol!=="https:"||!["bearer","x-api-key"].includes(mode)||!key||key.length>4096||/[^\x21-\x7e]/.test(key))
+            throw Object.assign(Error("Media API authentication requires explicit HTTPS configuration"),{code:"PLAY_API_CONFIG_INVALID"});
+        if(mode==="bearer") headers.Authorization="Bearer "+key;
+        else headers["x-api-key"]=key;
+    }
+    return {baseUrl:base.toString().replace(/\/+$/,""),headers};
+}
+function apiError(res,stage){
+    const err=Object.assign(Error("Media API "+stage+" failed"),{status:res.status});
+    if(res.status===401){
+        err.code="PLAY_API_UNAUTHORIZED";
+        const scheme=/^\s*([a-z][a-z0-9_-]*)/i.exec(res.headers?.get?.("www-authenticate")||"")?.[1]?.toLowerCase();
+        if(["bearer","basic","digest","apikey"].includes(scheme))err.authScheme=scheme;
+    }
+    return err;
+}
+async function apiRequest(endpoint,query,env=process.env,fetchImpl=globalThis.fetch){
+    const {baseUrl,headers}=apiConfiguration(env);
+    return fetchImpl(baseUrl+endpoint+query,{headers,redirect:"error",signal:AbortSignal.timeout(20000)});
+}
 
 function extrairVideoId(linkOrId) {
     if (!linkOrId) return null;
@@ -28,13 +56,8 @@ function normalizarItem(item) {
 }
 
 async function buscarYoutube(query) {
-    const url = `${BASE_URL}/api/search/yt?q=${encodeURIComponent(query)}`;
-    const res = await fetch(url, { headers: { "Accept": "application/json" } });
-    if (!res.ok) {
-        const err = new Error(`Erro na busca: HTTP ${res.status}`);
-        err.status = res.status;
-        throw err;
-    }
+    const res = await apiRequest("/api/search/yt?q=",encodeURIComponent(query));
+    if (!res.ok) throw apiError(res,"search");
     const json = await res.json();
 
     const rawList =
@@ -53,13 +76,8 @@ async function buscarYoutube(query) {
 }
 
 async function baixarAudio(link) {
-    const url = `${BASE_URL}/api/dl/ytmp3?url=${encodeURIComponent(link)}`;
-    const res = await fetch(url, { headers: { "Accept": "application/json" } });
-    if (!res.ok) {
-        const err = new Error(`Erro no download: HTTP ${res.status}`);
-        err.status = res.status;
-        throw err;
-    }
+    const res = await apiRequest("/api/dl/ytmp3?url=",encodeURIComponent(link));
+    if (!res.ok) throw apiError(res,"download");
     const json = await res.json();
     const data = json?.data || json;
 
@@ -101,4 +119,4 @@ async function baixarAudio(link) {
     };
 }
 
-module.exports = { buscarYoutube, baixarAudio };
+module.exports = { buscarYoutube, baixarAudio, apiConfiguration, apiRequest, apiError };
