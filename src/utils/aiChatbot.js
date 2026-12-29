@@ -86,26 +86,50 @@ function decide(ctx,settings,botName,continuous=false){
     return "ignore";
 }
 function createLimiter(now=Date.now){
-    const seen=new Map(),lastSender=new Map(),lastChat=new Map();
+    const seen=new Map(),lastSender=new Map(),lastChat=new Map(),lastNotice=new Map();
     function trim(map,cutoff){for(const [k,v] of map)if(v<=cutoff)map.delete(k);while(map.size>=4000)map.delete(map.keys().next().value);}
-    return (ctx,action)=>{
+    function classify(ctx,action){
         const t=now(),chat=chatKey(ctx),sender=chat+":"+normalizeJid(ctx.sender),id=chat+":"+ctx.message.key.id;
         trim(seen,t-300000);trim(lastSender,t-60000);trim(lastChat,t-60000);
-        if(seen.has(id))return false;
+        if(seen.has(id))return "duplicate";
         seen.set(id,t);
-        if(t-(lastSender.get(sender)??-Infinity)<(action==="sticker"?15000:8000)||t-(lastChat.get(chat)??-Infinity)<3000)return false;
-        lastSender.set(sender,t);lastChat.set(chat,t);return true;
+        if(t-(lastSender.get(sender)??-Infinity)<(action==="sticker"?15000:8000)||t-(lastChat.get(chat)??-Infinity)<3000)return "throttled";
+        lastSender.set(sender,t);lastChat.set(chat,t);return "accepted";
+    }
+    const allow=(ctx,action)=>classify(ctx,action)==="accepted";
+    // Preserve the boolean contract for existing voice callers.
+    allow.classify=classify;
+    allow.notice=(ctx)=>{
+        const t=now(),chat=chatKey(ctx);
+        trim(lastNotice,t-60000);
+        if(t-(lastNotice.get(chat)??-Infinity)<8000)return false;
+        lastNotice.set(chat,t);return true;
     };
+    return allow;
+}
+function privateThrottleNotice(ctx){
+    const key=ctx?.message?.key;
+    return ctx?.naturalOwnerVerified===true&&ctx.isOwner===true&&ctx.isGroup===false&&
+        /^[0-9]+@(s\.whatsapp\.net|lid)$/.test(ctx.chat)&&ctx.sender===ctx.chat&&
+        key?.fromMe===false&&key.remoteJid===ctx.chat&&!ctx.isInternal&&!ctx.isCommand;
 }
 const settings=createSettingsStore(),allow=createLimiter();
-function createRouter({settings,allow,botName,getMode,answer,sendSticker}){
+function createRouter({settings,allow,botName,getMode,answer,sendSticker,onThrottle}){
     return async ctx=>{
         if(ctx.isCommand||ctx.isInternal||!validChat(ctx.chat))return false;
         const config=settings.get(ctx);
         const active=getMode(ctx);
         const action=decide(ctx,config,botName(),!!active);
         if(action==="ignore")return false;
-        if(!allow(ctx,action))return true;
+        const admission=typeof allow.classify==="function"?allow.classify(ctx,action):allow(ctx,action)?"accepted":"suppressed";
+        if(admission!=="accepted"){
+            if(admission==="throttled"&&action==="ai"&&privateThrottleNotice(ctx)&&typeof onThrottle==="function"&&allow.notice?.(ctx)){
+                // A notice is not a retry, a new task, or evidence of provider failure.
+                // Even an uncertain notice submission must not fall through to another route.
+                try{await onThrottle(ctx);}catch{console.warn("[IA:chatbot] throttle_notice_submission_uncertain");}
+            }
+            return true;
+        }
         if(action==="sticker")await sendSticker(ctx,config.sticker);
         else await answer(ctx,active?.provider||"gemini");
         return true;
