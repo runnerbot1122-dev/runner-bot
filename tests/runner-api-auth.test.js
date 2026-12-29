@@ -25,3 +25,32 @@ test("401 classification records only an allowlisted challenge scheme and HTTP s
  assert.doesNotMatch(err.message+JSON.stringify(err),/private-fixture/);
  assert.equal(apiError(new Response(null,{status:401,headers:{"www-authenticate":"unknown-private-fixture"}}),"search").authScheme,undefined);
 });
+
+test("confirmed apitoken middleware receives one encoded query token on the HTTPS API origin only",async()=>{
+ const env={RUNNER_API_URL:"https://media.example.invalid",RUNNER_API_AUTH_MODE:"apitoken",RUNNER_API_KEY:"fixture+&token"};
+ for(const [endpoint,value,param] of [["/api/search/yt?q=","test & query","q"],["/api/dl/ytmp3?url=","https://example.invalid/media?a=1&b=2","url"]]){
+  await apiRequest(endpoint,encodeURIComponent(value),env,async(url,opts)=>{
+   const parsed=new URL(url);
+   assert.equal(parsed.origin,"https://media.example.invalid");
+   assert.equal(parsed.searchParams.get(param),value);
+   assert.deepEqual(parsed.searchParams.getAll("apitoken"),["fixture+&token"]);
+   assert.deepEqual(opts.headers,{Accept:"application/json"});
+   assert.equal(opts.redirect,"error");return {ok:true};
+  });
+ }
+ assert.throws(()=>apiConfiguration({...env,RUNNER_API_URL:"http://media.example.invalid"}),{code:"PLAY_API_CONFIG_INVALID"});
+ await assert.rejects(apiRequest("/api/search/yt?q=","fixture",env,async(url)=>{throw Error(url);}),e=>{
+  assert.equal(e.code,"PLAY_API_NETWORK");assert.doesNotMatch(e.stack+JSON.stringify(e),/fixture\+|fixture%2B|apitoken=/);return true;
+ });
+});
+test("search consumes the supplied success and no-result envelopes and durationSeconds",async()=>{
+ const {buscarYoutube}=require("../src/utils/runnerApi");
+ const env={RUNNER_API_URL:"https://media.example.invalid",RUNNER_API_AUTH_MODE:"apitoken",RUNNER_API_KEY:"fixture"};
+ const video={title:"Synthetic",url:"https://www.youtube.com/watch?v=abcdefghijk",duration:"1:05",durationSeconds:65,author:"Fixture"};
+ const fetchImpl=async(url)=>{assert.equal(new URL(url).searchParams.get("apitoken"),"fixture");return Response.json({successo:true,data:{total:1,videos:[video]}});};
+ const result=await buscarYoutube("fixture",{env,fetchImpl});
+ assert.equal(result.length,1);assert.equal(result[0].duration_ms,65000);assert.equal(result[0].artist,"Fixture");
+ assert.deepEqual(await buscarYoutube("fixture",{env,fetchImpl:async()=>Response.json({successo:false,mensagem:"Nenhum resultado encontrado para a busca"},{status:404})}),[]);
+ await assert.rejects(buscarYoutube("fixture",{env,fetchImpl:async()=>Response.json({ok:false,msg:"Token inválido"},{status:401})}),{code:"PLAY_API_UNAUTHORIZED",status:401});
+ await assert.rejects(buscarYoutube("fixture",{env,fetchImpl:async()=>Response.json({ok:false},{status:403})}),{status:403});
+});
