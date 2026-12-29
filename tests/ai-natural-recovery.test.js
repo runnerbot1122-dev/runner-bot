@@ -1,16 +1,17 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
 const source=fs.readFileSync(path.join(__dirname,"../src/utils/aiNaturalConversation.js"),"utf8");
-function fixture({image=false,diagnostic=false,uncertain=false,missing=false,owner=false,text="analise",localQuery=false}={}){
- const deliveries=[],logs=[];let writes=0,localCalls=0,mediaReads=0;
+function fixture({image=false,diagnostic=false,uncertain=false,missing=false,owner=false,text="analise",localQuery=false,unverifiedKey=false,progressive=false,partial=false,toolDelivered=false}={}){
+ const deliveries=[],logs=[];let writes=0,localCalls=0,mediaReads=0,commits=0;
  const sendText=async(_ctx,payload)=>{
   deliveries.push(payload.text);
   if(uncertain)throw Object.assign(Error("private fixture"),{code:"ai_reply_submission_uncertain"});
-  return {key:{id:"sent"}};
+  return {key:{id:"sent",fromMe:!unverifiedKey,remoteJid:"123@g.us"}};
  };
  const modules={
   "./aiChatbot":{settings:{},allow:()=>true,createRouter:({answer})=>async ctx=>{await answer(ctx,"gemini");return true;}},
-  "./aiConversation":{getMode:()=>null,askConversation:async()=>({text:"resposta local",diagnostic,contextSafe:!diagnostic})},
+  "./aiConversation":{getMode:()=>null,askConversation:async({deliverResult})=>{const result={text:"resposta local",diagnostic,contextSafe:!diagnostic,toolDelivered};if(await deliverResult(result))commits++;return result;}},
+  "./aiProgressiveDelivery":{deliver:async()=>{deliveries.push("texto progressivo");return {ok:!partial,key:{id:"sent",fromMe:true,remoteJid:"123@g.us"}};}},
   "./botNameStore":{getBotName:()=>"bot"},
   "./aiTypingPresence":{withTyping:(_ctx,fn)=>fn()},
   "./aiReplyPersonalization":{personalize:(_ctx,text)=>({text})},
@@ -41,9 +42,9 @@ function fixture({image=false,diagnostic=false,uncertain=false,missing=false,own
   "./aiResponseRecovery":require("../src/utils/aiResponseRecovery")
  };
  const module={exports:{}};
- vm.runInNewContext(source,{module,process:{env:{}},require:name=>{if(!Object.hasOwn(modules,name))throw Error("unexpected module "+name);return modules[name];},console:{warn:(...args)=>logs.push(args),error:(...args)=>logs.push(args)}});
+ vm.runInNewContext(source,{module,process:{env:{BOT_AI_PROGRESSIVE_TEXT:progressive?"true":"false"}},require:name=>{if(!Object.hasOwn(modules,name))throw Error("unexpected module "+name);return modules[name];},console:{warn:(...args)=>logs.push(args),error:(...args)=>logs.push(args)}});
  const ctx={text,chat:"123@g.us",sender:"333@s.whatsapp.net",message:{message:{conversation:text}},sock:{sendMessage:()=>assert.fail("unguarded send")}};
- return {run:()=>module.exports.processNaturalMessage(ctx),deliveries,logs,writes:()=>writes,localCalls:()=>localCalls,mediaReads:()=>mediaReads};
+ return {run:()=>module.exports.processNaturalMessage(ctx),deliveries,logs,writes:()=>writes,localCalls:()=>localCalls,mediaReads:()=>mediaReads,commits:()=>commits};
 }
 test("delivered image and ordinary text survive failed context write without duplicate messages",async()=>{
  for(const image of [true,false]){
@@ -81,4 +82,19 @@ test("unverified local diagnostic wording does not gain access to local agent",a
  assert.equal(await f.run(),true);
  assert.deepEqual(f.deliveries,["análise da imagem"]);
  assert.equal(f.localCalls(),0);
+});
+
+test("natural conversation does not remember unverified or incomplete text submissions",async()=>{
+ for(const opts of [{uncertain:true},{unverifiedKey:true},{progressive:true,partial:true},{toolDelivered:true}]){
+  const f=fixture(opts);
+  assert.equal(await f.run(),true);
+  assert.equal(f.commits(),0);
+  assert.equal(f.writes(),0);
+  assert.equal(f.deliveries.length,opts.toolDelivered?0:1);
+ }
+ const f=fixture({progressive:true});
+ assert.equal(await f.run(),true);
+ assert.equal(f.commits(),1);
+ assert.equal(f.writes(),1);
+ assert.deepEqual(f.deliveries,["texto progressivo"]);
 });
