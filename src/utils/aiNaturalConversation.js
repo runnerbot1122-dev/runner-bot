@@ -170,6 +170,12 @@ async function answerWithPresence(ctx,provider){
             }
             return;
         }
+        // Explicit utility sequences in a quoted bot reply are independent of the quote.
+        // The agent independently verifies the owner, quote, current body and reviewed tools.
+        if(ctx.message?.message?.extendedTextMessage?.contextInfo?.quotedMessage){
+            const result=await require("./aiFunctionCalling").runAgent({ctx,messages:[],provider,quotedSequenceOnly:true,fallback:()=>null});
+            if(result){if(!result.toolDelivered)await sendText(ctx,{text:result.text});return;}
+        }
         // Contextual media follow-ups are data-only, never routed to developer tools.
         const priorCode=task?.referenced?.kind==="code"?task.referenced:code.recentCode(ctx,task,ctx.text);
         const contextualTask=priorCode?{...task,referenced:priorCode}:task;
