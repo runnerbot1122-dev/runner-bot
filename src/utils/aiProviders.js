@@ -225,6 +225,34 @@ async function askWithFallback(primary, messages, fallback = [], options) {
             console.warn("[IA:provider] "+JSON.stringify({provider,code:safe,profile:options?.profile||"text"}));
         }
     }
+    // One generation-only repair for ordinary text. Do not replay a command,
+    // deliver partial output, or extend the original response deadline.
+    // Try only a provider that actually returned a length-limited response.
+    const candidate=errors.find(error=>error.finishLimited===true||error.code==="output_limit");
+    const remaining=Math.floor(deadline-monotonicNow());
+    if(!["code","structured","document"].includes(options?.profile)&&candidate&&remaining>=5000){
+        const provider=candidate.provider;
+        if(ordered.includes(provider)){
+            const concise=[
+                {role:"system",content:"Produza uma resposta completa e concisa. Priorize a pergunta atual, conclua todas as ideias essenciais em até 1800 caracteres e não afirme ter executado ações que não foram realizadas."},
+                ...messages.map(message=>({...message}))
+            ];
+            // Preserve the original system instruction as the first system message.
+            const instructions=concise.shift().content;
+            const system=concise.find(message=>message.role==="system");
+            if(system)system.content=String(system.content||"")+"\n"+instructions;
+            else concise.unshift({role:"system",content:instructions});
+            try{
+                const response=await ask(provider,concise,{...options,timeoutMs:Math.min(policy.attempt,remaining)});
+                health.success(provider);
+                return response;
+            }catch(error){
+                health.failure(provider,error);
+                errors.push(error);
+                console.warn("[IA:provider] "+JSON.stringify({provider,code:require("./aiResponseRecovery").safeCode(error),profile:"text",repair:"concise"}));
+            }
+        }
+    }
     const last = errors[errors.length - 1] || new AIProviderError("Nenhum provedor disponível");
     last.attempts = errors;
     throw last;
