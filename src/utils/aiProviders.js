@@ -108,7 +108,7 @@ function openAIMessages(messages) {
 async function gemini(messages,options) {
     const apiKey = key("GEMINI_API_KEY");
     if (!apiKey) throw new AIProviderError("GEMINI_API_KEY não configurada", { provider: "gemini", code: "not_configured", retryable: false });
-    const selectedModel = model("GEMINI_MODEL", GEMINI_DEFAULT_MODEL);
+    const selectedModel = model("GEMINI_MODEL", GEMINI_DEFAULT_MODEL).replace(/^models\//,"");
     const system = messages.find((item) => item.role === "system");
     const contents = messages.filter((item) => item.role !== "system").map((item) => ({
         role: item.role === "assistant" ? "model" : "user",
@@ -117,13 +117,13 @@ async function gemini(messages,options) {
     const data = await request({
         method: "POST",
         url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(selectedModel)}:generateContent`,
-        params: { key: apiKey },
         data: {
             ...(system ? { systemInstruction: { parts: [{ text: String(system.content || "") }] } } : {}),
             contents,
             generationConfig: { temperature: 0.7, maxOutputTokens: outputSettings(options).tokens }
         },
-        headers: { Accept: "application/json" }
+        headers: { "x-goog-api-key": apiKey, "Content-Type":"application/json", Accept: "application/json" },
+        maxRedirects:0
     }, "gemini",options?.timeoutMs);
     const text = completeText(data?.candidates?.[0]?.content?.parts?.filter(part=>part.thought!==true).map(part=>part.text||"").join(""),"gemini",data?.candidates?.[0]?.finishReason,options);
     if (!text) throw new AIProviderError("Resposta vazia", { provider: "gemini", code: "empty_response" });
@@ -173,7 +173,7 @@ async function openrouter(messages,options) {
     const data = await request({
         method: "POST",
         url: "https://openrouter.ai/api/v1/chat/completions",
-        data: { model: selectedModel, messages: openAIMessages(messages), temperature: 0.7, max_tokens: outputSettings(options).tokens },
+        data: { model: selectedModel, messages: openAIMessages(messages), temperature: 0.7, max_tokens: options?.conciseRepair===true&&!["code","structured","document"].includes(options?.profile)?2048:outputSettings(options).tokens },
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "HTTP-Referer": "https://github.com/runnerbot1122-dev/runner-bot", "X-Title": "Runner Bot" }
     }, "openrouter",options?.timeoutMs);
     const text = completeText(data?.choices?.[0]?.message?.content,"openrouter",data?.choices?.[0]?.finish_reason,options);
@@ -202,6 +202,16 @@ async function ask(provider, messages, options) {
     return providers[provider](messages,options);
 }
 
+function providerLogDetails(error){
+    const details={};
+    if(Number.isInteger(error?.status)&&error.status>=100&&error.status<=599)details.status=error.status;
+    // Only enumerated machine-readable reasons. Never log error.message,
+    // request URLs, upstream bodies, headers, or API credentials.
+    const reason=require("./aiProviderErrorReason").safeReason?.(error?.providerReason);
+    if(reason)details.reason=reason;
+    if(error?.finishLimited===true)details.finishLimited=true;
+    return details;
+}
 async function askWithFallback(primary, messages, fallback = [], options) {
     const chain = [primary, ...fallback].filter((name, index, list) => name && list.indexOf(name) === index);
     const errors = [];
@@ -222,7 +232,7 @@ async function askWithFallback(primary, messages, fallback = [], options) {
             health.failure(provider,error);
             errors.push(error);
             const safe=require("./aiResponseRecovery").safeCode(error);
-            console.warn("[IA:provider] "+JSON.stringify({provider,code:safe,profile:options?.profile||"text"}));
+            console.warn("[IA:provider] "+JSON.stringify({provider,code:safe,profile:options?.profile||"text",...providerLogDetails(error)}));
         }
     }
     // One generation-only repair for ordinary text. Do not replay a command,
@@ -243,13 +253,13 @@ async function askWithFallback(primary, messages, fallback = [], options) {
             if(system)system.content=String(system.content||"")+"\n"+instructions;
             else concise.unshift({role:"system",content:instructions});
             try{
-                const response=await ask(provider,concise,{...options,timeoutMs:Math.min(policy.attempt,remaining)});
+                const response=await ask(provider,concise,{...options,conciseRepair:true,timeoutMs:Math.min(policy.attempt,remaining)});
                 health.success(provider);
                 return response;
             }catch(error){
                 health.failure(provider,error);
                 errors.push(error);
-                console.warn("[IA:provider] "+JSON.stringify({provider,code:require("./aiResponseRecovery").safeCode(error),profile:"text",repair:"concise"}));
+                console.warn("[IA:provider] "+JSON.stringify({provider,code:require("./aiResponseRecovery").safeCode(error),profile:"text",repair:"concise",...providerLogDetails(error)}));
             }
         }
     }
