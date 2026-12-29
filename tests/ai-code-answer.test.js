@@ -5,7 +5,7 @@ const {wantsCode,answerCode,deliverCode}=require("../src/utils/aiCodeAnswer");
 const {createMultimodalContext,serializeHistory,serializeReferencedHistory}=require("../src/utils/aiMultimodalContext");
 const chat="123@g.us",sender="333@s.whatsapp.net";
 function ctx(text,id="one"){return {chat,sender,isGroup:true,isOwner:true,naturalOwnerVerified:true,sessionId:"code",prefix:"7",text,sock:{user:{id:"555@s.whatsapp.net"}},message:{key:{id,remoteJid:chat,participant:sender,fromMe:false},message:{conversation:text}}};}
-test("code response profile is larger, detects truncation and leaves ordinary text compatibility intact",()=>{
+test("code response profile is larger and both profiles detect explicit truncation",()=>{
  assert.deepEqual(outputSettings(),{tokens:700,chars:4000});
  assert.deepEqual(outputSettings({profile:"code"}),{tokens:4096,chars:12000});
  const text="x".repeat(9000);
@@ -14,7 +14,9 @@ test("code response profile is larger, detects truncation and leaves ordinary te
  assert.equal(completeText(text,"claude","end_turn",{profile:"code"}),text);
  for(const [p,reason] of [["gemini","MAX_TOKENS"],["openrouter","length"],["nvidia",undefined],["claude","max_tokens"]])assert.throws(()=>completeText(text,p,reason,{profile:"code"}),{code:"incomplete_response"});
  assert.throws(()=>completeText("x".repeat(12001),"gemini","STOP",{profile:"code"}),{code:"output_limit"});
- assert.equal(completeText(text,"gemini","MAX_TOKENS").length,4000);
+ assert.throws(()=>completeText(text,"gemini","MAX_TOKENS"),{code:"incomplete_response"});
+ assert.throws(()=>completeText(text,"gemini","STOP"),{code:"output_limit"});
+ assert.equal(completeText("resposta curta","gemini",undefined),"resposta curta");
 });
 test("explicit generation uses code profile and no tools; ordinary or developer requests retain existing routing",async()=>{
  const c=ctx("crie um site em HTML"),text="x".repeat(9000);

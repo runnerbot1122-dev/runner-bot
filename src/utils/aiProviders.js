@@ -16,7 +16,18 @@ const LONG_OUTPUT = Object.freeze({tokens:4096,chars:12000});
 const STRUCTURED_OUTPUT=Object.freeze({tokens:2048,chars:8000});
 function outputSettings(options){return ["code","document"].includes(options?.profile)?LONG_OUTPUT:options?.profile==="structured"?STRUCTURED_OUTPUT:{tokens:MAX_OUTPUT,chars:4000};}
 function completeText(value,provider,finish,options){
-    if(!["code","structured","document"].includes(options?.profile))return cleanText(value);
+    if(!["code","structured","document"].includes(options?.profile)){
+        // Some compatible endpoints omit finish metadata. Keep those working,
+        // but do not silently submit text explicitly cut off by a token limit.
+        if(["MAX_TOKENS","length","max_tokens"].includes(finish)){
+            const error=new AIProviderError("Resposta incompleta",{provider,code:"incomplete_response"});
+            error.finishLimited=true;
+            throw error;
+        }
+        if(typeof value==="string"&&value.replace(/\u0000/g,"").trim().length>outputSettings(options).chars)
+            throw new AIProviderError("Resposta excede o formato",{provider,code:"output_limit"});
+        return cleanText(value);
+    }
     const stops={gemini:["STOP"],claude:["end_turn","stop_sequence"],groq:["stop"],openrouter:["stop"],nvidia:["stop"]};
     if(!stops[provider]?.includes(finish)){
         const error=new AIProviderError("Resposta incompleta",{provider,code:"incomplete_response"});
@@ -212,6 +223,34 @@ async function askWithFallback(primary, messages, fallback = [], options) {
             errors.push(error);
             const safe=require("./aiResponseRecovery").safeCode(error);
             console.warn("[IA:provider] "+JSON.stringify({provider,code:safe,profile:options?.profile||"text"}));
+        }
+    }
+    // One generation-only repair for ordinary text. Do not replay a command,
+    // deliver partial output, or extend the original response deadline.
+    // Try only a provider that actually returned a length-limited response.
+    const candidate=errors.find(error=>error.finishLimited===true||error.code==="output_limit");
+    const remaining=Math.floor(deadline-monotonicNow());
+    if(!["code","structured","document"].includes(options?.profile)&&candidate&&remaining>=5000){
+        const provider=candidate.provider;
+        if(ordered.includes(provider)){
+            const concise=[
+                {role:"system",content:"Produza uma resposta completa e concisa. Priorize a pergunta atual, conclua todas as ideias essenciais em até 1800 caracteres e não afirme ter executado ações que não foram realizadas."},
+                ...messages.map(message=>({...message}))
+            ];
+            // Preserve the original system instruction as the first system message.
+            const instructions=concise.shift().content;
+            const system=concise.find(message=>message.role==="system");
+            if(system)system.content=String(system.content||"")+"\n"+instructions;
+            else concise.unshift({role:"system",content:instructions});
+            try{
+                const response=await ask(provider,concise,{...options,timeoutMs:Math.min(policy.attempt,remaining)});
+                health.success(provider);
+                return response;
+            }catch(error){
+                health.failure(provider,error);
+                errors.push(error);
+                console.warn("[IA:provider] "+JSON.stringify({provider,code:require("./aiResponseRecovery").safeCode(error),profile:"text",repair:"concise"}));
+            }
         }
     }
     const last = errors[errors.length - 1] || new AIProviderError("Nenhum provedor disponível");

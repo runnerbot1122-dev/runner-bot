@@ -124,3 +124,70 @@ test("invalid Retry-After hints retain default cooldown and success restores pre
  assert.deepEqual(health.order(["gemini"]),["gemini"]);
  health.success("gemini");assert.deepEqual(health.order(chain),chain);
 });
+
+test("ordinary text rejects explicit truncation and oversize instead of silently clipping",()=>{
+ const {completeText}=require("../src/utils/aiProviders");
+ for(const [provider,reason] of [["gemini","MAX_TOKENS"],["groq","length"],["openrouter","length"],["nvidia","length"],["claude","max_tokens"]]){
+  assert.throws(()=>completeText("Resposta interrompida",provider,reason),error=>error.code==="incomplete_response"&&error.finishLimited===true);
+ }
+ assert.throws(()=>completeText("a".repeat(4001),"gemini","STOP"),{code:"output_limit"});
+ assert.equal(completeText("a".repeat(4000),"gemini","STOP").length,4000);
+ assert.equal(completeText("  resposta completa  ","openrouter","stop"),"resposta completa");
+ assert.equal(completeText("compatível","openrouter",undefined),"compatível");
+});
+test("truncated provider response is replaced before delivery by a complete fallback",async()=>{
+ const calls=[],health=createProviderHealth();
+ const source=fs.readFileSync(path.join(__dirname,"../src/utils/aiProviders.js"),"utf8");
+ const modules={
+  axios:async cfg=>{
+   const provider=cfg.url.includes("googleapis.com")?"gemini":cfg.url.includes("openrouter.ai")?"openrouter":"nvidia";
+   calls.push(provider);
+   if(provider==="gemini")return {data:{candidates:[{content:{parts:[{text:"Resposta cortada"}]},finishReason:"MAX_TOKENS"}]}};
+   if(provider==="openrouter")return {data:{choices:[{message:{content:"a".repeat(4001)},finish_reason:"stop"}]}};
+   return {data:{choices:[{message:{content:"Resposta completa."},finish_reason:"stop"}]}};
+  },
+  "./aiProviderErrorReason":{providerReason:()=>null},
+  "./aiResponseRecovery":require("../src/utils/aiResponseRecovery"),
+  "./aiProviderHealth":{health}
+ };
+ const module={exports:{}};
+ vm.runInNewContext(source,{module,process:{env:{GEMINI_API_KEY:"fixture",OPENROUTER_API_KEY:"fixture",NVIDIA_API_KEY:"fixture"}},console:{warn:()=>{}},require:name=>{if(!Object.hasOwn(modules,name))throw Error(name);return modules[name];}});
+ const result=await module.exports.askWithFallback("gemini",[{role:"user",content:"fixture"}],["openrouter","nvidia"]);
+ assert.equal(result.provider,"nvidia");assert.equal(result.text,"Resposta completa.");
+ assert.deepEqual(calls,["gemini","openrouter","nvidia"]);
+ assert.deepEqual(health.cooldowns(),[]);
+});
+
+function conciseFixture({elapsed=1000,finish="MAX_TOKENS",recover=true}={}){
+ let t=0;const calls=[],health=createProviderHealth({now:()=>t});
+ const source=fs.readFileSync(path.join(__dirname,"../src/utils/aiProviders.js"),"utf8");
+ const modules={
+  axios:async cfg=>{
+   calls.push(cfg);t+=elapsed;
+   const gemini=cfg.url.includes("googleapis.com");
+   if(gemini)return {data:{candidates:[{content:{parts:[{text:calls.length>2&&recover?"Resposta concisa.":"Texto incompleto"}]},finishReason:calls.length>2&&recover?"STOP":finish}]}};
+   throw {response:{status:503,data:{error:{message:"fixture"}}}};
+  },
+  "./aiProviderErrorReason":{providerReason:()=>null},
+  "./aiResponseRecovery":require("../src/utils/aiResponseRecovery"),
+  "./aiProviderHealth":{health}
+ };
+ const module={exports:{}};
+ vm.runInNewContext(source,{module,performance:{now:()=>t},process:{env:{GEMINI_API_KEY:"fixture",OPENROUTER_API_KEY:"fixture"}},console:{warn:()=>{}},require:name=>{if(!Object.hasOwn(modules,name))throw Error(name);return modules[name];}});
+ const messages=[{role:"system",content:"Instrução original."},{role:"user",content:"Pedido original."}];
+ return {calls,messages,ask:profile=>module.exports.askWithFallback("gemini",messages,["openrouter"],{profile})};
+}
+test("one concise generation repair preserves original request and never exceeds the existing deadline",async()=>{
+ const f=conciseFixture();
+ const result=await f.ask("text");
+ assert.equal(result.text,"Resposta concisa.");assert.equal(f.calls.length,3);
+ assert.match(f.calls[2].data.systemInstruction.parts[0].text,/Instrução original.*\nProduza uma resposta completa/s);
+ assert.equal(f.calls[2].data.contents[0].parts[0].text,"Pedido original.");
+ assert.equal(f.messages[0].content,"Instrução original.");
+ assert.ok(f.calls[2].timeout<=20000);
+});
+test("concise repair is not repeated or used for structured responses or exhausted deadlines",async()=>{
+ const failed=conciseFixture({recover:false});await assert.rejects(failed.ask("text"),{code:"incomplete_response"});assert.equal(failed.calls.length,3);
+ const structured=conciseFixture();await assert.rejects(structured.ask("structured"),{code:"upstream_error"});assert.equal(structured.calls.length,2);
+ const exhausted=conciseFixture({elapsed:21000});await assert.rejects(exhausted.ask("text"),{code:"upstream_error"});assert.equal(exhausted.calls.length,2);
+});
