@@ -211,7 +211,7 @@ async function answerWithPresence(ctx,provider){
         if(text)await sendText(ctx,{text});
     }
 }
-const route=createRouter({settings,allow,botName:getBotName,getMode,answer,sendSticker});
+const route=createRouter({settings,allow,botName:getBotName,getMode,answer,sendSticker,onThrottle:ctx=>sendText(ctx,{text:"Recebi sua mensagem, mas o intervalo entre pedidos foi muito curto. Não iniciei esse pedido. Envie novamente daqui a alguns segundos."})});
 async function processNaturalMessage(ctx){
     try{return await route(ctx);}
     catch(error){console.error("[IA:chatbot]",error.code||"internal_error");return false;}
