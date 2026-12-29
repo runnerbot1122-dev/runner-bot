@@ -441,7 +441,7 @@ function upgradeExistingMenu({root=__dirname,execute=run,ensureStopped=assertSto
  console.log("[GITPLOG] MENU_UPDATE_OK "+MENU_REVISION);
 }
 
-const AI_REVISION="b62cd1d890c48714a92a28744afa2a56c5b45713";
+const AI_REVISION="281bead68258b86f9291a1360052dccdae09b200";
 const AI_UPDATE_PATHS=Object.freeze({
   "a6350f273cbd46d586ce6b4efde6799a1f4ffdcc": [
     ".github/workflows/ai-terminal-v2.yml",
@@ -562,6 +562,22 @@ const AI_UPDATE_PATHS=Object.freeze({
     "tests/ai-task-ledger.test.js",
     "tests/ai-voice-context-boundary.test.js",
     "tests/ai-voice-conversation.test.js",
+    "tests/altare-gitplog-launch.test.js"
+  ],
+  "b62cd1d890c48714a92a28744afa2a56c5b45713": [
+    "scripts/altare-gitplog-launch.cjs",
+    "src/utils/aiConversation.js",
+    "src/utils/aiFunctionCalling.js",
+    "src/utils/aiLocalVoiceReply.js",
+    "src/utils/aiMultimodalContext.js",
+    "src/utils/aiNativeCommandSequence.js",
+    "src/utils/aiNaturalConversation.js",
+    "src/utils/aiPersonality.js",
+    "src/utils/aiPortableAgent.js",
+    "src/utils/aiProviders.js",
+    "tests/ai-natural-recovery.test.js",
+    "tests/ai-plan-dependencies.test.js",
+    "tests/ai-provider-health.test.js",
     "tests/altare-gitplog-launch.test.js"
   ]
 });
