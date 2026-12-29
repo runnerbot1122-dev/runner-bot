@@ -41,10 +41,13 @@ function createFlow({
     function diagnostic(stage, error) {
         const code = typeof error?.code === "string" && /^[A-Z0-9_]{1,60}$/.test(error.code) ? error.code : "UNKNOWN";
         const status = Number.isInteger(error?.status) && error.status >= 100 && error.status <= 599 ? error.status : "-";
-        logger?.warn?.("[PLAY] stage=" + stage + " code=" + code + " status=" + status);
+        const scheme = error?.code === "PLAY_API_UNAUTHORIZED" && ["bearer","basic","digest","apikey"].includes(error.authScheme) ? " auth=" + error.authScheme : "";
+        logger?.warn?.("[PLAY] stage=" + stage + " code=" + code + " status=" + status + scheme);
     }
 
     function message(error, stage) {
+        if(error?.status === 401) return "A API de mídia recusou a autenticação (HTTP 401). O endereço ou as credenciais do serviço precisam ser conferidos.";
+        if(error?.code === "PLAY_API_CONFIG_INVALID") return "A configuração de autenticação da API de mídia está incompleta ou inválida.";
         if (error?.code === "PLAY_BUSY") {
             return "⏳ A busca de músicas está ocupada. Tente novamente em alguns segundos.";
         }
