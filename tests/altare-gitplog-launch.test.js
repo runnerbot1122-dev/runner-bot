@@ -299,3 +299,35 @@ test("menu-only upgrade keeps activated session and dependency lock, refuses out
   const count=calls.length;upgradeExistingMenu(options);assert.equal(calls.length,count+1);assert.deepEqual(inventory(auth),before);
  }finally{fs.rmSync(root,{recursive:true,force:true});}
 });
+
+test("AI release updates only the activated Gitplog checkout with exact reviewed diffs and preserves live auth",()=>{
+ const {AI_REVISION,AI_UPDATE_PATHS,upgradeExistingAi,recordActivation,inventory}=require("../scripts/altare-gitplog-launch.cjs");
+ for(const [base,paths] of Object.entries(AI_UPDATE_PATHS)){
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),"gitplog-ai-release-"));
+  try{
+   const app=path.join(root,"runner-gitplog-a6350f2"),auth=path.join(app,"src/sessions/local-session-nova");
+   fs.mkdirSync(auth,{recursive:true});fs.writeFileSync(path.join(auth,"creds.json"),'{"registered":true,"fixture":"current"}');
+   const before=inventory(auth),calls=[];let current=base,changed=paths,dirty="",badFetch=false,fail=false;
+   const options={root,ensureStopped(){},verifyAuth(cwd,dir){assert.equal(cwd,app);assert.equal(dir,auth);},execute(cwd,cmd,args){
+    assert.equal(cwd,app);assert.notEqual(cmd,"npm");calls.push(args);
+    if(args[0]==="rev-parse")return args[1]==="FETCH_HEAD"?(badFetch?base:AI_REVISION):current;
+    if(args[0]==="status")return dirty;
+    if(args[0]==="diff")return changed.join("\n");
+    if(args.includes("checkout")){assert.ok(!args.includes("--force"));current=args.at(-1);}
+    if(args[0]==="--check"&&fail)throw Error("fixture");
+   }};
+   assert.throws(()=>upgradeExistingAi(options),/AI_UPDATE_REQUIRES_MIGRATED_SESSION/);
+   recordActivation(root);
+   assert.ok(!paths.some(p=>/^(?:package(?:-lock)?\.json|src\/sessions\/|src\/config\/|src\/database\/storage\/)/.test(p)));
+   changed=[...paths,"package-lock.json"];assert.throws(()=>upgradeExistingAi(options),/AI_UPDATE_SCOPE_MISMATCH/);assert.equal(current,base);
+   changed=paths;dirty=" M src/utils/aiChatbot.js";assert.throws(()=>upgradeExistingAi(options),/AI_UPDATE_LOCAL_CHANGES/);assert.equal(current,base);
+   dirty="";badFetch=true;assert.throws(()=>upgradeExistingAi(options),/AI_UPDATE_FETCH_MISMATCH/);assert.equal(current,base);
+   badFetch=false;fail=true;assert.throws(()=>upgradeExistingAi(options),/AI_UPDATE_CHECK_FAILED_ROLLED_BACK/);assert.equal(current,base);
+   fail=false;upgradeExistingAi(options);assert.equal(current,AI_REVISION);assert.deepEqual(inventory(auth),before);
+   assert.ok(calls.some(a=>a[0]==="--check"&&a[1]==="src/utils/aiProviders.js"));
+   assert.ok(calls.some(a=>a.includes("check-lock")));
+   const count=calls.length;upgradeExistingAi(options);assert.ok(!calls.slice(count).some(a=>a.includes("checkout")||a.includes("fetch")));
+   assert.deepEqual(inventory(auth),before);
+  }finally{fs.rmSync(root,{recursive:true,force:true});}
+ }
+});
