@@ -48,3 +48,32 @@ test("syntax validation is distinct from runtime arithmetic and numeric substitu
  const resolved=resolveDependency(spec,[{name:"calculate",status:"completed",result:{kind:"number",value:1e-8}}],steps);
  assert.equal(calculate(resolved.arguments.expression),2e-8);
 });
+
+test("native ordered dependent arithmetic uses the observed result without consulting a model",async()=>{
+ const {createAgent}=require("../src/utils/aiFunctionCalling");
+ const calls=[];let plans=0;
+ const registry=createRegistry({loader:new Map(["dado","calc","menu"].map(n=>[n,{category:n==="menu"?"menu":"member",execute(){}}])),runCommand:async c=>{
+  calls.push({command:c.command,args:c.args});
+  return c.command==="dado"?{status:"completed",result:{kind:"die",value:4}}:{status:"completed",result:{kind:"number",value:calculate(c.args[0])}};
+ }});
+ const agent=createAgent({registry,botName:()=>"Bot Alpha",portablePlan:async()=>{plans++;throw Error("unexpected model");}});
+ const ask=(text,id)=>agent({ctx:ctx(text,id),messages:[{role:"user",content:text}],provider:"gemini",fallback:()=>assert.fail("unexpected fallback")});
+ const result=await ask("Jogue um dado, depois multiplique o resultado por 3, então some 2 ao resultado","local-one");
+ assert.match(result.text,/3\/3/);assert.match(result.text,/resultado: 14/);
+ assert.deepEqual(calls,[{command:"dado",args:[]},{command:"calc",args:["(4)*3"]},{command:"calc",args:["(12)+2"]}]);
+ assert.equal(plans,0);
+ calls.length=0;
+ const preview=await ask("Planeje sem executar: jogue um dado, depois multiplique o resultado por 2","preview-one");
+ assert.match(preview.text,/\$1\*2/);assert.equal(calls.length,0);assert.equal(plans,0);
+ const executed=await ask("Execute esse plano","preview-two");
+ assert.match(executed.text,/2\/2/);assert.match(executed.text,/resultado: 8/);assert.equal(plans,0);
+});
+test("native dependent arithmetic rejects a nonnumeric source or malformed later clause before dispatch",async()=>{
+ const {createAgent}=require("../src/utils/aiFunctionCalling");
+ const registry=createRegistry({loader:new Map(["dado","calc","menu"].map(n=>[n,{category:n==="menu"?"menu":"member",execute(){}}])),runCommand:()=>assert.fail("no dispatch")});
+ const agent=createAgent({registry,botName:()=>"Bot Alpha",portablePlan:()=>assert.fail("no model")});
+ for(const [i,text] of ["Mostre o menu, depois multiplique o resultado por 3","Jogue um dado, depois some 2 do resultado","Jogue um dado, depois multiplique o resultado por 3, então execute comando inexistente"].entries()){
+  const result=await agent({ctx:ctx(text,"invalid-"+i),messages:[],provider:"gemini",fallback:()=>assert.fail("no fallback")});
+  assert.match(result.text,/Nenhum comando foi executado/);
+ }
+});
