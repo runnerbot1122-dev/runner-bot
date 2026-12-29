@@ -331,3 +331,27 @@ test("AI release updates only the activated Gitplog checkout with exact reviewed
   }finally{fs.rmSync(root,{recursive:true,force:true});}
  }
 });
+
+test("runtime guard permits the valid customized bot name without changing its bytes",()=>{
+ const {validateRuntimeChanges}=require("../scripts/altare-gitplog-launch.cjs");
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),"altare-custom-name-"));
+ try{
+  fs.mkdirSync(path.join(root,"src/config"),{recursive:true});
+  const file=path.join(root,"src/config/bot-name.json"),value='{"name":"Meu Bot"}\n';
+  fs.writeFileSync(file,value);
+  validateRuntimeChanges(root," M src/config/bot-name.json");
+  validateRuntimeChanges(root," M src/config/config.js\n M src/config/bot-name.json\n");
+  assert.equal(fs.readFileSync(file,"utf8"),value);
+  for(const status of [" M src/utils/aiProviders.js","M  src/config/bot-name.json"," D src/config/bot-name.json","?? src/config/bot-name.json","R  src/other.js -> src/config/bot-name.json"," M src/other/src/config/config.js"," M package-lock.json"," M src/config/bot-name.json\n M src/utils/aiProviders.js"])assert.throws(()=>validateRuntimeChanges(root,status),/LOCAL_CHANGES_PRESENT/);
+  for(const bad of ["{", '{"name":""}', '{"name":"a","extra":true}',JSON.stringify({name:"x".repeat(41)}),JSON.stringify({name:"a\nb"}),JSON.stringify({name:12})]){
+   fs.writeFileSync(file,bad);assert.throws(()=>validateRuntimeChanges(root," M src/config/bot-name.json"),/BOT_NAME_CONFIG_INVALID/);
+  }
+  fs.unlinkSync(file);fs.symlinkSync(path.join(root,"other.json"),file);
+  assert.throws(()=>validateRuntimeChanges(root," M src/config/bot-name.json"),/BOT_NAME_CONFIG_INVALID/);
+ }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
+test("Git status capture preserves the leading unstaged status column",()=>{
+ const {run}=require("../scripts/altare-gitplog-launch.cjs");
+ const out=run("/fixture","git",["status","--porcelain"],{capture:true,log(){},invoke:()=>({status:0,stdout:" M src/config/bot-name.json\n"})});
+ assert.equal(out," M src/config/bot-name.json");
+});
