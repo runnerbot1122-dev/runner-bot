@@ -138,3 +138,53 @@ test("natural developer requires verified exact owner, correct group opt-in and 
     const pv={...ctx,chat:sender,isGroup:false,message:{key:{id:"pv",remoteJid:sender,fromMe:false}}};
     assert.equal(await run(pv),true);assert.equal(calls.length,2);assert.equal(calls[1].chat,sender);
 });
+
+test("AI messages have no sender or chat cooldown while duplicate IDs remain suppressed",()=>{
+ const allow=createLimiter(()=>100000);
+ const make=(id,sender=owner.sender)=>({...owner,sender,message:{...owner.message,key:{id,fromMe:false}}});
+ for(let i=0;i<20;i++)assert.equal(allow(make("request-"+i),"ai"),true);
+ assert.equal(allow(make("request-5"),"ai"),false);
+ assert.equal(allow(make("other-sender","444@s.whatsapp.net"),"ai"),true);
+ assert.equal(allow({...make("request-5"),sessionId:"bot2"},"ai"),true);
+});
+test("consecutive AI requests process in order without timer delays or duplicate execution",async()=>{
+ const {createConversationQueue}=require("../src/utils/aiChatbot");
+ const events=[];let release;
+ const gate=new Promise(resolve=>{release=resolve;});
+ const route=createRouter({settings:{get:()=>config("owner")},allow:createLimiter(()=>100000),botName:()=>"Bot Alpha",getMode:()=>null,queue:createConversationQueue(),
+ answer:async c=>{events.push("start:"+c.message.key.id);if(c.message.key.id==="first")await gate;events.push("end:"+c.message.key.id);},sendSticker:async()=>assert.fail("unexpected sticker")});
+ const make=id=>({...owner,message:{...owner.message,key:{id,fromMe:false}}});
+ const first=route(make("first")),second=route(make("second")),third=route(make("third"));
+ await Promise.resolve();
+ assert.deepEqual(events,["start:first"]);
+ assert.equal(await route(make("second")),true);
+ release();
+ assert.deepEqual(await Promise.all([first,second,third]),[true,true,true]);
+ assert.deepEqual(events,["start:first","end:first","start:second","end:second","start:third","end:third"]);
+});
+test("queued AI rechecks conversation settings and releases the scope after a failure",async()=>{
+ const {createConversationQueue}=require("../src/utils/aiChatbot");
+ const queue=createConversationQueue(),calls=[];let release,mode="owner";
+ const gate=new Promise(resolve=>{release=resolve;});
+ const route=createRouter({settings:{get:()=>config(mode)},allow:createLimiter(()=>100000),botName:()=>"Bot Alpha",getMode:()=>null,queue,
+ answer:async c=>{calls.push(c.message.key.id);if(c.message.key.id==="first"){await gate;throw Error("fixture");}},sendSticker:async()=>{}});
+ const make=id=>({...owner,message:{...owner.message,key:{id,fromMe:false}}});
+ const first=route(make("first")),observed=assert.rejects(first,/fixture/),second=route(make("second"));
+ await Promise.resolve();mode="off";release();
+ await observed;assert.equal(await second,true);
+ assert.deepEqual(calls,["first"]);
+ mode="owner";assert.equal(await route(make("third")),true);assert.deepEqual(calls,["first","third"]);
+});
+test("queue bounds actual outstanding work, not elapsed message time, and isolates scopes",async()=>{
+ const {createConversationQueue}=require("../src/utils/aiChatbot");
+ const queue=createConversationQueue({maxPerScope:2,maxTotal:3});
+ const make=(id,extra={})=>({...owner,...extra,message:{...owner.message,key:{id,fromMe:false}}});
+ let release;const gate=new Promise(resolve=>{release=resolve;});
+ const first=queue(make("first"),()=>gate),second=queue(make("second"),()=>42);
+ assert.equal(await queue(make("second"),()=>assert.fail("queued duplicate")),true);
+ await assert.rejects(queue(make("third"),()=>assert.fail("over capacity")),{code:"ai_queue_full"});
+ const independent=queue(make("other",{sessionId:"bot2"}),()=>gate);
+ await assert.rejects(queue(make("extra",{sessionId:"bot3"}),()=>assert.fail("over total capacity")),{code:"ai_queue_full"});
+ release();await Promise.all([first,second,independent]);
+ assert.equal(await queue(make("third"),()=>3),3);
+});
