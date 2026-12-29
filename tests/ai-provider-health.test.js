@@ -99,3 +99,28 @@ test("exhausted shared deadline prevents another request",async()=>{
  await assert.rejects(f.ask("text"),{code:"timeout"});
  assert.equal(f.calls.length,1);
 });
+
+test("rate-limit hints honor Retry-After within the bounded advisory window",()=>{
+ let t=0;const health=createProviderHealth({now:()=>t});
+ health.failure("gemini",{code:"rate_limit",retryAfterSeconds:90});
+ t=31000;health.failure("gemini",{code:"timeout"});
+ assert.deepEqual(health.order(chain),["openrouter","nvidia","gemini"]);
+ t=89999;assert.deepEqual(health.order(chain),["openrouter","nvidia","gemini"]);
+ t=90000;assert.deepEqual(health.order(chain),chain);
+ health.failure("gemini",{code:"rate_limit",retryAfterSeconds:3600});
+ t+=119999;assert.deepEqual(health.order(chain),["openrouter","nvidia","gemini"]);
+ t+=1;assert.deepEqual(health.order(chain),chain);
+});
+test("invalid Retry-After hints retain default cooldown and success restores preference",()=>{
+ let t=0;
+ for(const retryAfterSeconds of [NaN,Infinity,-1,"90",undefined]){
+  const health=createProviderHealth({now:()=>t});
+  health.failure("gemini",{code:"rate_limit",retryAfterSeconds});
+  assert.deepEqual(health.order(chain),["openrouter","nvidia","gemini"]);
+  t+=30000;assert.deepEqual(health.order(chain),chain);
+ }
+ const health=createProviderHealth({now:()=>t});
+ health.failure("gemini",{code:"rate_limit",retryAfterSeconds:100});
+ assert.deepEqual(health.order(["gemini"]),["gemini"]);
+ health.success("gemini");assert.deepEqual(health.order(chain),chain);
+});
