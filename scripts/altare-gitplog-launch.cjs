@@ -441,7 +441,7 @@ function upgradeExistingMenu({root=__dirname,execute=run,ensureStopped=assertSto
  console.log("[GITPLOG] MENU_UPDATE_OK "+MENU_REVISION);
 }
 
-const AI_REVISION="d0985de5ba829d6af11159a105f154e5d23ae10b";
+const AI_REVISION="d9ec8ea842167570ce33ee4ffc97bdbd1278d113";
 const AI_UPDATE_PATHS=Object.freeze({
   "a6350f273cbd46d586ce6b4efde6799a1f4ffdcc": [
     ".github/workflows/ai-terminal-v2.yml",
@@ -450,6 +450,7 @@ const AI_UPDATE_PATHS=Object.freeze({
     "figurinha-com-som/lib/index.mjs",
     "figurinha-com-som/lib/soundSticker.mjs",
     "packages/runner-baileys/gitplog-menu.js",
+    "packages/runner-baileys/gitplog-sound-sticker.js",
     "scripts/altare-gitplog-launch.cjs",
     "src/commands/menu/menu.js",
     "src/utils/aiChatbot.js",
@@ -485,6 +486,7 @@ const AI_UPDATE_PATHS=Object.freeze({
     "src/utils/gitplogMenuCard.js",
     "src/utils/gitplogPublicPoll.js",
     "src/utils/gitplogTablePilot.js",
+    "src/utils/runnerApi.js",
     "src/utils/runnerMediaFlow.js",
     "tests/ai-chatbot.test.js",
     "tests/ai-clarification.test.js",
@@ -514,6 +516,7 @@ const AI_UPDATE_PATHS=Object.freeze({
     "tests/gitplog-native-sound-sticker.test.js",
     "tests/gitplog-public-poll.test.js",
     "tests/gitplog-table-pilot.test.js",
+    "tests/runner-api-auth.test.js",
     "tests/runner-media-current-flow.test.js"
   ],
   "ce76cb79c58398470aa3cb3e038fa5078295bd92": [
@@ -521,6 +524,7 @@ const AI_UPDATE_PATHS=Object.freeze({
     "docs/gitplog-integration-status.md",
     "figurinha-com-som/lib/index.mjs",
     "figurinha-com-som/lib/soundSticker.mjs",
+    "packages/runner-baileys/gitplog-sound-sticker.js",
     "scripts/altare-gitplog-launch.cjs",
     "src/utils/aiChatbot.js",
     "src/utils/aiCodeAnswer.js",
@@ -554,6 +558,7 @@ const AI_UPDATE_PATHS=Object.freeze({
     "src/utils/aiVoiceConversation.js",
     "src/utils/gitplogPublicPoll.js",
     "src/utils/gitplogTablePilot.js",
+    "src/utils/runnerApi.js",
     "src/utils/runnerMediaFlow.js",
     "tests/ai-chatbot.test.js",
     "tests/ai-clarification.test.js",
@@ -582,11 +587,13 @@ const AI_UPDATE_PATHS=Object.freeze({
     "tests/gitplog-native-sound-sticker.test.js",
     "tests/gitplog-public-poll.test.js",
     "tests/gitplog-table-pilot.test.js",
+    "tests/runner-api-auth.test.js",
     "tests/runner-media-current-flow.test.js"
   ],
   "b62cd1d890c48714a92a28744afa2a56c5b45713": [
     "figurinha-com-som/lib/index.mjs",
     "figurinha-com-som/lib/soundSticker.mjs",
+    "packages/runner-baileys/gitplog-sound-sticker.js",
     "scripts/altare-gitplog-launch.cjs",
     "src/utils/aiConversation.js",
     "src/utils/aiFunctionCalling.js",
@@ -600,6 +607,7 @@ const AI_UPDATE_PATHS=Object.freeze({
     "src/utils/aiRichTable.js",
     "src/utils/gitplogPublicPoll.js",
     "src/utils/gitplogTablePilot.js",
+    "src/utils/runnerApi.js",
     "src/utils/runnerMediaFlow.js",
     "tests/ai-natural-recovery.test.js",
     "tests/ai-plan-dependencies.test.js",
@@ -608,20 +616,34 @@ const AI_UPDATE_PATHS=Object.freeze({
     "tests/gitplog-native-sound-sticker.test.js",
     "tests/gitplog-public-poll.test.js",
     "tests/gitplog-table-pilot.test.js",
+    "tests/runner-api-auth.test.js",
     "tests/runner-media-current-flow.test.js"
   ],
   "281bead68258b86f9291a1360052dccdae09b200": [
     "figurinha-com-som/lib/index.mjs",
     "figurinha-com-som/lib/soundSticker.mjs",
+    "packages/runner-baileys/gitplog-sound-sticker.js",
     "scripts/altare-gitplog-launch.cjs",
     "src/utils/aiRichTable.js",
     "src/utils/gitplogPublicPoll.js",
     "src/utils/gitplogTablePilot.js",
+    "src/utils/runnerApi.js",
     "src/utils/runnerMediaFlow.js",
+    "tests/altare-gitplog-launch.test.js",
     "tests/gitplog-native-sound-sticker.test.js",
     "tests/gitplog-public-poll.test.js",
     "tests/gitplog-table-pilot.test.js",
+    "tests/runner-api-auth.test.js",
     "tests/runner-media-current-flow.test.js"
+  ],
+  "d0985de5ba829d6af11159a105f154e5d23ae10b": [
+    "packages/runner-baileys/gitplog-sound-sticker.js",
+    "scripts/altare-gitplog-launch.cjs",
+    "src/utils/runnerApi.js",
+    "src/utils/runnerMediaFlow.js",
+    "tests/altare-gitplog-launch.test.js",
+    "tests/gitplog-native-sound-sticker.test.js",
+    "tests/runner-api-auth.test.js"
   ]
 });
 // Upgrade the already activated checkout in place; no dependency install,
