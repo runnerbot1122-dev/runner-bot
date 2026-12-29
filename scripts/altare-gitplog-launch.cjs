@@ -236,7 +236,7 @@ function run(dir,cmd,args,{timeout=180000,capture=false,invoke=spawnSync,log=con
   throw error;
  }
  log("[GITPLOG] STEP "+stage+" OK");
- return capture?String(result.stdout||"").trim():undefined;
+ return capture?(cmd==="git"&&args[0]==="status"?String(result.stdout||"").replace(/\r?\n$/,""):String(result.stdout||"").trim()):undefined;
 }
 const vaultKeys=['SUPABASE_URL','SUPABASE_SECRET_KEY','SESSION_VAULT_KEY','RUNNER_VAULT_SESSION_ID'];
 const optionalKeys=['PAIRING_PHONE_NUMBER','GEMINI_API_KEY','GEMINI_MODEL','GROQ_API_KEY','GROQ_MODEL','OPENROUTER_API_KEY','OPENROUTER_MODEL','ANTHROPIC_API_KEY','CLAUDE_MODEL','NVIDIA_API_KEY','NVIDIA_MODEL','RUNNER_MEDIA_URL','RUNNER_MEDIA_API_KEY','KNIGHTBOT_API_KEY','API_URL','RUNNER_ALTARE_LIVE','RUNNER_ALTARE_PAIRING','RUNNER_MEDIA_AUTHORIZED_VIDEO_IDS'];
@@ -597,6 +597,25 @@ function upgradeExistingAi({root=__dirname,execute=run,ensureStopped=assertStopp
  }
  console.log("[GITPLOG] AI_UPDATE_OK "+AI_REVISION);
 }
+// The bot name is mutable runtime data, not executable code. Permit only
+// the exact tracked, unstaged modification and validate the existing file.
+function validateRuntimeChanges(app,status){
+ for(const line of status.split("\n").filter(Boolean)){
+  if(line===" M src/config/config.js")continue;
+  if(line!==" M src/config/bot-name.json")throw Error("LOCAL_CHANGES_PRESENT");
+  const file=path.join(app,"src/config/bot-name.json");
+  let fd;
+  try{
+   fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
+   const s=fs.fstatSync(fd);
+   if(!s.isFile()||s.size<1||s.size>4096)throw Error("BOT_NAME_CONFIG_INVALID");
+   const data=JSON.parse(fs.readFileSync(fd,"utf8"));
+   if(!data||typeof data!=="object"||Array.isArray(data)||Object.keys(data).length!==1||!Object.hasOwn(data,"name")||typeof data.name!=="string"||!data.name.trim()||data.name.length>40||/[\r\n]/.test(data.name))throw Error("BOT_NAME_CONFIG_INVALID");
+  }catch{throw Error("BOT_NAME_CONFIG_INVALID");}
+  finally{if(fd!==undefined)fs.closeSync(fd);}
+  console.log("[GITPLOG] CUSTOM_BOT_NAME_PRESERVED");
+ }
+}
 function prepareInstall({root=__dirname,execute=run,ensureStopped=assertStopped,verifyAuth=checkAuthCopy,runtimeRevision=TARGET}={}){
  const dir=path.join(root,"runner-gitplog-a6350f2"),oldDir=path.join(root,"runner-candidate-5702786");
  assertMigrationContinuity(root,fs.existsSync(dir));
@@ -606,7 +625,7 @@ function prepareInstall({root=__dirname,execute=run,ensureStopped=assertStopped,
   assertDirectory(dir);
   if(execute(dir,"git",["rev-parse","HEAD"],{capture:true})!==runtimeRevision)throw Error("FETCH_MISMATCH");
   execute(dir,process.execPath,["scripts/prepare-gitplog-migration.cjs","check-lock","."]);
-  if(execute(dir,"git",["status","--porcelain","--","package.json","package-lock.json","src","scripts","index.js","pairing-server.js"],{capture:true}).split("\n").some(line=>line&&!line.endsWith("src/config/config.js")))throw Error("LOCAL_CHANGES_PRESENT");
+  validateRuntimeChanges(dir,execute(dir,"git",["status","--porcelain","--","package.json","package-lock.json","src","scripts","index.js","pairing-server.js"],{capture:true}));
   const auth=authDirectory(dir);validateAuthInventory(auth);verifyAuth(dir,auth);
   return;
  }
@@ -779,4 +798,4 @@ if(require.main===module){
  catch{console.error("[GITPLOG] MIGRATION_LOCKED");process.exit(1);}
  main(release).catch(e=>{release();const message=String(e.code||e.message||"UNKNOWN");console.error("[GITPLOG] LAUNCH_FAILED "+(/^[A-Z0-9_]{1,80}$/.test(message)?message:"VERIFICATION_FAILED"));process.exitCode=1;});
 }
-module.exports={TARGET,applyGitplogProfile,acquireLock,inventory,copyAuth,applyLocalVoicePolicy,summarizeAiRuntime,prepareInstall,recordActivation,assertMigrationContinuity,checkAuthCopy,run,commandStage,failureReason,nativeFailurePackage,installDependencies,recoverCanvas,assertReviewedLifecycles,smokeNativeDependencies,npmErrorCode,npmTransportEnv,npmDiagnosticLines,createNpmInstallPolicy,authInventorySummary,validateAuthInventory,safeAuthBasename,MENU_REVISION,MENU_UPDATE_PATHS,upgradeExistingMenu,AI_REVISION,AI_UPDATE_PATHS,upgradeExistingAi};
+module.exports={TARGET,applyGitplogProfile,acquireLock,inventory,copyAuth,applyLocalVoicePolicy,summarizeAiRuntime,prepareInstall,recordActivation,assertMigrationContinuity,checkAuthCopy,run,commandStage,failureReason,nativeFailurePackage,installDependencies,recoverCanvas,assertReviewedLifecycles,smokeNativeDependencies,npmErrorCode,npmTransportEnv,npmDiagnosticLines,createNpmInstallPolicy,authInventorySummary,validateAuthInventory,safeAuthBasename,MENU_REVISION,MENU_UPDATE_PATHS,upgradeExistingMenu,AI_REVISION,AI_UPDATE_PATHS,upgradeExistingAi,validateRuntimeChanges};
