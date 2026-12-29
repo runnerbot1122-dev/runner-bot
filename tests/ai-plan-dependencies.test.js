@@ -77,3 +77,21 @@ test("native dependent arithmetic rejects a nonnumeric source or malformed later
   assert.match(result.text,/Nenhum comando foi executado/);
  }
 });
+
+test("dependency intent recognizes imperative multiplique without requiring an additional arithmetic verb",()=>{
+ const {requestedDependency}=require("../src/utils/aiPlanDependencies");
+ for(const text of ["Multiplique o resultado por 2","multiplicar o valor por 2","divida o resultado por 3","some 2 ao resultado","subtraia 1 do resultado"])assert.equal(requestedDependency(text),true,text);
+ for(const text of ["Jogue um dado","Calcule 2+2","Mostre o resultado"])assert.equal(requestedDependency(text),false,text);
+});
+test("native task composition recognizes explicit natural transitions without interpreting ordinary conjunctions",()=>{
+ const {resolveSequence}=require("../src/utils/aiNativeCommandSequence");
+ const {directCall}=require("../src/utils/aiFunctionCalling");
+ const {resolveIntent}=require("../src/utils/aiSemanticRouter");
+ const registry=createRegistry({loader:new Map(["dado","calc","ping","menu"].map(n=>[n,{category:n==="menu"?"menu":"member",execute(){}}])),runCommand:()=>assert.fail("planning only")});
+ for(const transition of [", em seguida ",", na sequência ",", por fim "," e em seguida "," e na sequência "]){
+  const text="Jogue um dado"+transition+"multiplique o resultado por 2";
+  assert.deepEqual(resolveSequence(ctx(text),registry,"Bot Alpha",{directCall,resolveIntent}),{steps:[die,calc("$1*2")]},text);
+ }
+ const text="Jogue um dado e multiplique o resultado por 2";
+ assert.equal(resolveSequence(ctx(text),registry,"Bot Alpha",{directCall,resolveIntent}),null);
+});
