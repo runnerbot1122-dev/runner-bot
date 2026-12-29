@@ -62,7 +62,7 @@ async function processContinuousMessage(ctx) {
         messageText=result.text;
     }catch(error){
         console.error("[IA:modoia]",JSON.stringify({codes:recovery.failureCodes(error)}));
-        messageText=recovery.recoveryText(error,{question:text,style:recovery.recoveryStyle(ctx)});
+        messageText=recovery.recoveryText(error,{question:text,style:recovery.recoveryStyle(ctx),botName:getBotName()});
     }
     // Generation and delivery have separate failure boundaries. A delivery
     // failure can be ambiguous; do not send an additional message or re-route.
