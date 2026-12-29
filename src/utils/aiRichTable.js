@@ -61,9 +61,17 @@ function textFallback(input){
 // A successful protobuf round trip is not proof of client support.
 // Until a reviewed transport is available, never replace readable text with
 // an unverified rich edit. Keep the schema builder for future transport tests.
-async function sendRichTable(ctx,input,{log=code=>console.warn("[rich:table]",code)}={}){
+async function sendRichTable(ctx,input,{log=code=>console.warn("[rich:table]",code),getPilot=()=>require("./gitplogTablePilot").pilot}={}){
     const spec=validateTable(input);
     if(typeof ctx?.chat!=="string"||typeof ctx.sock?.sendMessage!=="function")throw Error("table_runtime_unavailable");
+    // A bound, authorized Gitplog public submission is attempted at most once.
+    // Fallback is allowed only before submission, not after an uncertain send.
+    const submit=getPilot().prepareReport(ctx,spec);
+    if(submit){
+        await submit();
+        log("native_submitted_unverified");
+        return {format:"native",status:"submitted_unverified"};
+    }
     await ctx.sock.sendMessage(ctx.chat,{text:textFallback(spec)},{quoted:ctx.message});
     log("native_transport_not_validated");
     return {format:"text"};
