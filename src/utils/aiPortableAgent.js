@@ -86,6 +86,8 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledg
   const stats=()=>ledger.observations(ctx,declarations.map(t=>t.name));
   const reportKind=directOwner(ctx)?operational.operationalIntent(ctx.text):null;
   if(reportKind)return {text:operational.report(stats(),reportKind),provider:"local",diagnostic:true};
+  const review=require("./aiExecutionReview");
+  if(directOwner(ctx)&&review.reviewIntent(ctx.text))return {text:review.reviewTask(ledger.latest(ctx)),provider:"local",diagnostic:true};
   if(isTaskStatus(ctx.text))return {text:taskSummary(ledger.latest(ctx)),provider:"local",diagnostic:true};
   const previous=ledger.lookup(ctx);
   if(previous)return {text:taskSummary(previous),provider:"local",diagnostic:true};
