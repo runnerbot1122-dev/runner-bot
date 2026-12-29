@@ -7,16 +7,13 @@ const SAFE=new Set(["bot_ping","show_menu","show_ai_menu","show_bot_info","roll_
 // No free-form expressions, guessing a value, or selecting an older receipt.
 function dependentArithmetic(part,previousIndex){
  const s=part.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().trim().replace(/[.!?]+$/u,"").trim();
- const m=/^(multiplique|divida|some|adicione|subtraia) (?:o |ao |do )?(?:resultado|valor)(?: anterior)? (?:por|de|com|mais|menos|em) ([0-9]{1,9}(?:[.,][0-9]{1,6})?)$/u.exec(s);
- if(m){
-  // Require natural, unambiguous operand order.
-  const verb=m[1],join=s.slice(s.lastIndexOf(" ",s.lastIndexOf(" ")-1)+1,s.lastIndexOf(" "));
-  if(!((verb==="multiplique"||verb==="divida")&&join==="por"||verb==="some"&&join==="com"||verb==="adicione"&&join==="mais"||verb==="subtraia"&&join==="menos"))return null;
-  const op={multiplique:"*",divida:"/",some:"+",adicione:"+",subtraia:"-"}[verb];
-  return {name:"calculate",arguments:{expression:"$"+previousIndex+op+m[2].replace(",",".")}};
+ const m=/^(multiplique|divida|some) (?:o )?(?:resultado|valor)(?: anterior)? (por|com) ([0-9]{1,9}(?:[.,][0-9]{1,6})?)$/u.exec(s);
+ if(m&&((m[1]==="some"&&m[2]==="com")||(m[1]!=="some"&&m[2]==="por"))){
+  const op={multiplique:"*",divida:"/",some:"+"}[m[1]];
+  return {name:"calculate",arguments:{expression:"$"+previousIndex+op+m[3].replace(",",".")}};
  }
  const n=/^(some|adicione|subtraia) ([0-9]{1,9}(?:[.,][0-9]{1,6})?) (ao|do) (?:resultado|valor)(?: anterior)?$/u.exec(s);
- if(!n|| (n[1]==="subtraia"?n[3]!=="do":n[3]!=="ao"))return null;
+ if(!n||(n[1]==="subtraia"?n[3]!=="do":n[3]!=="ao"))return null;
  return {name:"calculate",arguments:{expression:"$"+previousIndex+(n[1]==="subtraia"?"-":"+")+n[2].replace(",",".")}};
 }
 function resolveSequence(ctx,registry,botName,{directCall,resolveIntent,text=ctx?.text}){
