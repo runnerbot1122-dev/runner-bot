@@ -53,4 +53,17 @@ function resolveSequence(ctx,registry,botName,{directCall,resolveIntent,text=ctx
  }
  return {steps};
 }
-module.exports={resolveSequence,MAX_STEPS};
+// A reply to the bot is often just how the user addresses it in a group.
+// Only independently parsed, harmless native operations qualify; quoted
+// content cannot contribute commands, arguments or authorization.
+const QUOTED_SAFE=new Set(["bot_ping","show_menu","show_ai_menu","show_bot_info","roll_dice","flip_coin","calculate","multiplication_table"]);
+function resolveQuotedSequence(ctx,registry,botName,{directCall,resolveIntent}){
+ if(ctx?.naturalOwnerVerified!==true||!require("./aiOwnerChatAccess").allowedOwnerChat(ctx)||ctx.isCommand||ctx.isInternal)return null;
+ const m=ctx.message?.message,info=require("./aiOrdinaryContext").contextNode(m,{textOnly:true});
+ if(!info?.quotedMessage||typeof m?.extendedTextMessage?.text!=="string"||typeof ctx.text!=="string"||m.extendedTextMessage.text.trim()!==ctx.text.trim())return null;
+ if(!require("./aiLocalVoiceReply").quotedBotText(ctx))return null;
+ const sequence=resolveSequence(ctx,registry,botName,{directCall,resolveIntent});
+ if(sequence?.invalid)return sequence;
+ return sequence?.steps?.every(s=>QUOTED_SAFE.has(s.name))?sequence:null;
+}
+module.exports={resolveSequence,resolveQuotedSequence,MAX_STEPS};

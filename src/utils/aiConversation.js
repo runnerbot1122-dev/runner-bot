@@ -28,7 +28,7 @@ function setPersistentMemory(ctx, enabled){
     if(enabled)memory.enable(scope);else memory.disable(scope);
     clearInteractiveHistory(ctx);
 }
-async function askConversation({chat,sender,sessionId,sock,provider,text,fallback=[],agentContext=null,deliverResult=null}){
+async function askConversation({chat,sender,sessionId,sock,provider,text,fallback=[],agentContext=null,deliverResult=null,freshTopic=false}){
     const scope=scopeFor({chat,sender,sessionId,sock});
     const task=memory.begin(scope,{allowDegraded:true});
     if(task.degraded)console.warn("[IA:memory] history_unavailable");
@@ -38,7 +38,7 @@ async function askConversation({chat,sender,sessionId,sock,provider,text,fallbac
         catch{style="natural";console.warn("[IA:personality] settings_unavailable");}
         const messages=[
             {role:"system",content:buildSystemPrompt(style,getBotName())+(task.degraded?"\nO histórico está temporariamente indisponível. Responda apenas com o contexto atual. Se faltar uma referência anterior, informe isso e peça o contexto necessário; não invente lembranças.":"")},
-            ...task.history.map(({role,content})=>({role,content})),
+            ...(freshTopic?[]:task.history.map(({role,content})=>({role,content}))),
             {role:"user",content:text}
         ];
         const respond=async()=>{

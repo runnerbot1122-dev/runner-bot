@@ -191,3 +191,32 @@ test("concise repair is not repeated or used for structured responses or exhaust
  const structured=conciseFixture();await assert.rejects(structured.ask("structured"),{code:"upstream_error"});assert.equal(structured.calls.length,2);
  const exhausted=conciseFixture({elapsed:21000});await assert.rejects(exhausted.ask("text"),{code:"upstream_error"});assert.equal(exhausted.calls.length,2);
 });
+
+test("Gemini uses header authentication and logs only reviewed upstream reason; OpenRouter length repair gets extra tokens",async()=>{
+ const calls=[],logs=[],health=createProviderHealth(),source=fs.readFileSync(path.join(__dirname,"../src/utils/aiProviders.js"),"utf8");
+ const modules={
+  axios:async cfg=>{
+   calls.push(cfg);
+   if(cfg.url.includes("googleapis.com"))throw {response:{status:400,data:{error:{status:"INVALID_ARGUMENT",message:"fixture secret message",details:[{reason:"API_KEY_INVALID",metadata:{key:"fixture secret"}}]}}}};
+   if(calls.length===2)return {data:{choices:[{message:{content:""},finish_reason:"length"}]}};
+   return {data:{choices:[{message:{content:"Resposta completa."},finish_reason:"stop"}]}};
+  },
+  "./aiProviderErrorReason":require("../src/utils/aiProviderErrorReason"),
+  "./aiResponseRecovery":require("../src/utils/aiResponseRecovery"),
+  "./aiProviderHealth":{health}
+ };
+ const module={exports:{}};
+ vm.runInNewContext(source,{module,process:{env:{GEMINI_API_KEY:"fixture secret",GEMINI_MODEL:"models/gemini-3.5-flash-lite",OPENROUTER_API_KEY:"fixture openrouter"}},console:{warn:x=>logs.push(x)},require:name=>{if(!Object.hasOwn(modules,name))throw Error(name);return modules[name];}});
+ const result=await module.exports.askWithFallback("gemini",[{role:"user",content:"Pedido sintético."}],["openrouter","nvidia"]);
+ assert.equal(result.text,"Resposta completa.");assert.equal(calls.length,3);
+ assert.equal(calls[0].headers["x-goog-api-key"],"fixture secret");
+ assert.equal(calls[0].params,undefined);
+ assert.match(calls[0].url,/\/models\/gemini-3\.5-flash-lite:generateContent$/);
+ assert.equal(calls[0].maxRedirects,0);
+ assert.equal(calls[1].data.max_tokens,700);assert.equal(calls[2].data.max_tokens,2048);
+ assert.equal(calls[1].data.reasoning,undefined);
+ assert.equal(calls[2].data.reasoning.effort,"low");assert.equal(calls[2].data.reasoning.exclude,true);
+ assert.match(logs.join("\n"),/"status":400,"reason":"API_KEY_INVALID"/);
+ assert.match(logs.join("\n"),/"finishLimited":true/);
+ assert.doesNotMatch(logs.join("\n"),/fixture secret|fixture openrouter|Pedido sintético/);
+});

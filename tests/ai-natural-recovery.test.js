@@ -1,8 +1,8 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
 const source=fs.readFileSync(path.join(__dirname,"../src/utils/aiNaturalConversation.js"),"utf8");
-function fixture({image=false,diagnostic=false,uncertain=false,missing=false,owner=false,text="analise",localQuery=false,unverifiedKey=false,progressive=false,partial=false,toolDelivered=false}={}){
- const deliveries=[],logs=[];let writes=0,localCalls=0,mediaReads=0,commits=0;
+function fixture({image=false,diagnostic=false,uncertain=false,missing=false,owner=false,text="analise",localQuery=false,unverifiedKey=false,progressive=false,partial=false,toolDelivered=false,quoted=false,quoteSequence=false}={}){
+ const deliveries=[],logs=[];let writes=0,localCalls=0,mediaReads=0,commits=0,fresh=false;
  const sendText=async(_ctx,payload)=>{
   deliveries.push(payload.text);
   if(uncertain)throw Object.assign(Error("private fixture"),{code:"ai_reply_submission_uncertain"});
@@ -10,7 +10,7 @@ function fixture({image=false,diagnostic=false,uncertain=false,missing=false,own
  };
  const modules={
   "./aiChatbot":{settings:{},allow:()=>true,createRouter:({answer})=>async ctx=>{await answer(ctx,"gemini");return true;}},
-  "./aiConversation":{getMode:()=>null,askConversation:async({deliverResult})=>{const result={text:"resposta local",diagnostic,contextSafe:!diagnostic,toolDelivered};if(await deliverResult(result))commits++;return result;}},
+  "./aiConversation":{getMode:()=>null,askConversation:async({deliverResult,freshTopic})=>{fresh=freshTopic===true;const result={text:"resposta local",diagnostic,contextSafe:!diagnostic,toolDelivered};if(await deliverResult(result))commits++;return result;}},
   "./aiProgressiveDelivery":{deliver:async()=>{deliveries.push("texto progressivo");return {ok:!partial,key:{id:"sent",fromMe:true,remoteJid:"123@g.us"}};}},
   "./botNameStore":{getBotName:()=>"bot"},
   "./aiTypingPresence":{withTyping:(_ctx,fn)=>fn()},
@@ -28,7 +28,7 @@ function fixture({image=false,diagnostic=false,uncertain=false,missing=false,own
   "./aiPlanPreview":{previewIntent:()=>false},
   "./aiCommandDiscovery":{request:()=>false},
   "./aiResultFollowup":{resultFollowup:()=>false},
-  "./aiFunctionCalling":{runAgent:async req=>{assert.equal(localQuery,true);assert.equal(req.messages.length,0);localCalls++;return {text:"consulta local",diagnostic:true};}},
+  "./aiFunctionCalling":{runAgent:async req=>{if(req.quotedSequenceOnly){if(quoteSequence){localCalls++;return {text:"Sequência concluída",diagnostic:true};}return null;}assert.equal(localQuery,true);assert.equal(req.messages.length,0);localCalls++;return {text:"consulta local",diagnostic:true};}},
   "./aiAddressedMedia":{addressedMediaContext:ctx=>ctx},
   "./aiVision":{selectImage:()=>image,analyzeImage:async()=>({text:"análise da imagem"})},
   "./aiAudio":{selectAudio:()=>false},
@@ -37,14 +37,15 @@ function fixture({image=false,diagnostic=false,uncertain=false,missing=false,own
   "./aiTextArtifact":{requestFor:()=>false},
   "./aiRichMenu":{richMenu:{open:async()=>false}},
   "./aiCodeAnswer":{wantsCode:()=>false,recentCode:()=>null},
-  "./aiLocalVoiceReply":{quotedBotText:()=>""},
+  "./aiLocalVoiceReply":{quotedBotText:()=>quoted?"Mensagem anterior de erro":"",answerQuotedText:async()=>assert.fail("independent request must ignore the old quote")},
   "./aiRichResponse":{richResponse:async()=>false},
   "./aiResponseRecovery":require("../src/utils/aiResponseRecovery")
  };
  const module={exports:{}};
  vm.runInNewContext(source,{module,process:{env:{BOT_AI_PROGRESSIVE_TEXT:progressive?"true":"false"}},require:name=>{if(!Object.hasOwn(modules,name))throw Error("unexpected module "+name);return modules[name];},console:{warn:(...args)=>logs.push(args),error:(...args)=>logs.push(args)}});
  const ctx={text,chat:"123@g.us",sender:"333@s.whatsapp.net",message:{message:{conversation:text}},sock:{sendMessage:()=>assert.fail("unguarded send")}};
- return {run:()=>module.exports.processNaturalMessage(ctx),deliveries,logs,writes:()=>writes,localCalls:()=>localCalls,mediaReads:()=>mediaReads,commits:()=>commits};
+ if(quoted)ctx.message.message={extendedTextMessage:{text,contextInfo:{quotedMessage:{conversation:"Mensagem anterior de erro"}}}};
+ return {fresh:()=>fresh,run:()=>module.exports.processNaturalMessage(ctx),deliveries,logs,writes:()=>writes,localCalls:()=>localCalls,mediaReads:()=>mediaReads,commits:()=>commits};
 }
 test("delivered image and ordinary text survive failed context write without duplicate messages",async()=>{
  for(const image of [true,false]){
@@ -97,4 +98,17 @@ test("natural conversation does not remember unverified or incomplete text submi
  assert.equal(f.commits(),1);
  assert.equal(f.writes(),1);
  assert.deepEqual(f.deliveries,["texto progressivo"]);
+});
+
+test("quoted fresh topic and preference declarations bypass stale quoted errors",async()=>{
+ for(const text of ["Mudando de assunto, me explique como funciona a memória humana.","Meu personagem favorito é Patrick Jane."]){
+  const f=fixture({text,quoted:true});
+  assert.equal(await f.run(),true);assert.equal(f.fresh(),true);
+  assert.deepEqual(f.deliveries,["resposta local"]);assert.equal(f.commits(),1);
+ }
+});
+test("verified quoted utility sequence is routed locally before quoted conversational fallback",async()=>{
+ const f=fixture({text:"Teste o ping, depois mostre o menu.",quoted:true,quoteSequence:true});
+ assert.equal(await f.run(),true);assert.equal(f.localCalls(),1);
+ assert.deepEqual(f.deliveries,["Sequência concluída"]);assert.equal(f.commits(),0);
 });
