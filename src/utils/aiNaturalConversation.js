@@ -65,6 +65,9 @@ async function answerWithPresence(ctx,provider){
         }
         ctx=require("./aiAddressedMedia").addressedMediaContext(ctx,getBotName());
         const task=multimodal.begin(ctx);
+        const freshTopic=/^(?:mudando de assunto|mudei de assunto|outro assunto|agora outro assunto|sobre outro assunto)(?:[\s,:.!?]|$)/iu.test(ctx.text.trim());
+        // A self-contained preference declaration is not a request to revisit a cited error.
+        const newPreference=/^(?:meu|minha) [\p{L} ]{1,50} favorit[oa] (?:é|e) [^\r\n?]{1,150}[.!]?$/iu.test(ctx.text.trim());
         const mediaOptions={history:mediaHistory(task,ctx.text)};
         // Image prompts never reach the command planner or persistent conversation history.
         const vision=require("./aiVision");
@@ -177,16 +180,16 @@ async function answerWithPresence(ctx,provider){
             if(result){if(!result.toolDelivered)await sendText(ctx,{text:result.text});return;}
         }
         // Contextual media follow-ups are data-only, never routed to developer tools.
-        const priorCode=task?.referenced?.kind==="code"?task.referenced:code.recentCode(ctx,task,ctx.text);
-        const contextualTask=priorCode?{...task,referenced:priorCode}:task;
-        const quoted=contextualTask?.referenced?"":require("./aiLocalVoiceReply").quotedBotText(ctx);
+        const priorCode= freshTopic||newPreference?null:task?.referenced?.kind==="code"?task.referenced:code.recentCode(ctx,task,ctx.text);
+        const contextualTask=freshTopic||newPreference?null:priorCode?{...task,referenced:priorCode}:task;
+        const quoted=freshTopic||newPreference||contextualTask?.referenced?"":require("./aiLocalVoiceReply").quotedBotText(ctx);
         if(quoted){
             const result=await require("./aiLocalVoiceReply").answerQuotedText(ctx,ctx.text,provider);
             const delivered=await sendText(ctx,personalize(ctx,result.text));
             rememberDelivered(task,"text",ctx.text,result.text,delivered);
             return;
         }
-        if(isFollowup(contextualTask,ctx.text)){
+        if(!freshTopic&&!newPreference&&isFollowup(contextualTask,ctx.text)){
             const result=await answerFollowup(contextualTask,ctx.text,{ask:messages=>require("./aiProviders").askWithFallback(provider,messages,["openrouter","nvidia"])});
             const delivered=await sendText(ctx,personalize(ctx,result.text));
             rememberDelivered(task,"text",ctx.text,result.text,delivered,undefined,{contextual:result.provider!=="local",anchored:explicitContext(contextualTask,ctx.text)});
@@ -195,7 +198,7 @@ async function answerWithPresence(ctx,provider){
         if(await naturalDeveloper(ctx))return;
         // Informational choices use a single isolated model call, never the developer agent.
         if(await require("./aiRichResponse").richResponse(ctx,provider))return;
-        await askConversation({...ctx,provider,text:String(ctx.text).trim().slice(0,4000),fallback:["openrouter","nvidia"],agentContext:ctx,deliverResult:async result=>{
+        await askConversation({...ctx,provider,text:String(ctx.text).trim().slice(0,4000),fallback:["openrouter","nvidia"],freshTopic:freshTopic||newPreference,agentContext:freshTopic||newPreference?null:ctx,deliverResult:async result=>{
             // Native tools maintain their own receipts, not a fabricated text turn.
             if(result.toolDelivered)return false;
             const payload=result.diagnostic?{text:result.text}:personalize(ctx,result.text);
