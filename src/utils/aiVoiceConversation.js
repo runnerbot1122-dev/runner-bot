@@ -4,7 +4,7 @@
 // No transcription persistence or model-selected actions.
 // Configured local recognition may use the selected text provider.
 const {allowedOwnerChat}=require("./aiOwnerChatAccess");
-const {normalizeJid,settings,allow}=require("./aiChatbot");
+const {normalizeJid,settings,allow,conversationQueue}=require("./aiChatbot");
 const {getMode}=require("./aiConversation");
 const {collectAudio}=require("./aiAudio");
 const {diagnostic}=require("./aiVision");
@@ -30,20 +30,23 @@ function selectVoice(ctx,config,active,{referenced=false}={}){
     if(!["owner","all"].includes(config?.mode)||!(config.explicit===true||active))return null;
     return node;
 }
-function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMode,limiter=allow,download,ask=(prompt,bytes,options)=>require("./aiProviders").askGeminiAudio(prompt,bytes,options),contextStore=multimodal,presence=withTyping,ttsEnabled=()=>process.env.BOT_VOICE_TTS!=="false",synthesize=text=>require("./aiVoiceTts").synthesizeVoice(text),log=info=>console.warn("[IA:voice]",JSON.stringify(info)),localEnabled=()=>process.env.BOT_LOCAL_TRANSCRIPTION==="true",localReplyEnabled=()=>process.env.BOT_LOCAL_VOICE_REPLY==="true",answerLocal=require("./aiLocalVoiceReply").answerLocalVoice,runSpoken=(ctx,text,provider)=>require("./aiFunctionCalling").runSpokenAgent(ctx,text,provider),transcribe=bytes=>require("./aiLocalWhisper").transcribe(bytes),localFallbackEnabled=()=>typeof process.env.RUNNER_LOCAL_WHISPER_DIR==="string"&&require("node:path").isAbsolute(process.env.RUNNER_LOCAL_WHISPER_DIR),sendText=require("./aiTextReplyDelivery").sendText}={}){
+function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMode,limiter=allow,download,ask=(prompt,bytes,options)=>require("./aiProviders").askGeminiAudio(prompt,bytes,options),contextStore=multimodal,presence=withTyping,ttsEnabled=()=>process.env.BOT_VOICE_TTS!=="false",synthesize=text=>require("./aiVoiceTts").synthesizeVoice(text),log=info=>console.warn("[IA:voice]",JSON.stringify(info)),localEnabled=()=>process.env.BOT_LOCAL_TRANSCRIPTION==="true",localReplyEnabled=()=>process.env.BOT_LOCAL_VOICE_REPLY==="true",answerLocal=require("./aiLocalVoiceReply").answerLocalVoice,runSpoken=(ctx,text,provider)=>require("./aiFunctionCalling").runSpokenAgent(ctx,text,provider),transcribe=bytes=>require("./aiLocalWhisper").transcribe(bytes),localFallbackEnabled=()=>typeof process.env.RUNNER_LOCAL_WHISPER_DIR==="string"&&require("node:path").isAbsolute(process.env.RUNNER_LOCAL_WHISPER_DIR),sendText=require("./aiTextReplyDelivery").sendText,queue=conversationQueue}={}){
     let active=0;
     return async ctx=>{
         if(!allowedOwnerChat(ctx)||ctx.naturalOwnerVerified!==true||!directVoice(ctx.message))return false;
-        const config=getSettings(ctx),activeMode=mode(ctx);
-        // In tag mode, resolve the reference before any download. The context
-        // store verifies the exact bot reply key, sender, chat and expiry.
-        let addressedTask=null;
-        if(config?.mode==="tag"&&(!localEnabled(ctx)||localReplyEnabled(ctx))&&!ctx.isCommand&&!ctx.isInternal){
-            addressedTask=contextStore.begin(ctx);
+        function selection(){
+            const config=getSettings(ctx),activeMode=mode(ctx);
+            let addressedTask=null;
+            if(config?.mode==="tag"&&(!localEnabled(ctx)||localReplyEnabled(ctx))&&!ctx.isCommand&&!ctx.isInternal)addressedTask=contextStore.begin(ctx);
+            const node=selectVoice(ctx,config,activeMode,{referenced:Boolean(addressedTask?.referenced?.replyId)});
+            return {node,activeMode,addressedTask};
         }
-        const node=selectVoice(ctx,config,activeMode,{referenced:Boolean(addressedTask?.referenced?.replyId)});
-        if(!node)return false;
+        if(!selection().node)return false;
         if(!limiter(ctx,"ai"))return true;
+        try{return await queue(ctx,async()=>{
+        // Re-evaluate opt-in and exact references after earlier turns finish.
+        const {node,activeMode,addressedTask}=selection();
+        if(!node)return true;
         const send=text=>ctx.sock.sendMessage(ctx.chat,{text},{quoted:ctx.message});
         if(active>=2){await send("Já existem conversas por voz em andamento. Tente novamente.");return true;}
         active++;
@@ -167,6 +170,12 @@ function createVoiceConversation({getSettings=ctx=>settings.get(ctx),mode=getMod
             }
         }finally{active--;}
         return true;
+        });}catch(error){
+            if(error?.code!=="ai_queue_full")throw error;
+            try{await sendText(ctx,{text:"O servidor está ocupado neste momento. Não iniciei seu áudio."});}
+            catch{log({phase:"delivery",code:"ai_reply_submission_uncertain",status:null});}
+            return true;
+        }
     };
 }
 module.exports={directVoice,selectVoice,createVoiceConversation,processVoiceConversation:createVoiceConversation()};
