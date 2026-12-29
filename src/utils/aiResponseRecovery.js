@@ -20,6 +20,24 @@ function tone(text,style){
  if(style==="frio")return text.replace("Fiquei sem uma resposta válida para essa pergunta.","Não obtive uma resposta válida.");
  return text;
 }
+// Stateless social recovery is deliberately narrow. Only an actual provider
+// failure and an exact social turn can use it, never a tool or delivery error.
+function socialRecovery(error,question,style,botName=""){
+ const list=failureCodes(error);
+ if(list.includes("ai_reply_submission_uncertain")||list.includes("busy")||!list.some(c=>["rate_limit","timeout","upstream_error","not_configured","unauthorized","model_not_found","empty_response","incomplete_response","output_limit"].includes(c)))return null;
+ if(!require("./aiReasoningProfile").isSocialTurn(question,botName))return null;
+ const norm=s=>String(s||"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().trim();
+ let s=norm(question),name=norm(botName);
+ if(name&&s.startsWith(name)&&/^[ ,!:]/.test(s.slice(name.length)))s=s.slice(name.length).replace(/^[ ,!:]+/,"");
+ s=s.replace(/[.!?]+$/,"").trim();
+ const formal=style==="profissional"||style==="frio";
+ let reply;
+ if(/^(?:valeu|obrigad[oa]|muito obrigad[oa]|vlw|tmj|tamo junto)$/.test(s))reply=formal?"De nada.":"De nada!";
+ else if(/^(?:bom dia|boa tarde|boa noite)$/.test(s))reply=s[0].toUpperCase()+s.slice(1)+"!";
+ else if(/^(?:kkkk+|haha(?:ha)*)$/.test(s))reply=formal?"Entendi.":"KKK";
+ else reply=formal?"Olá.":"Opa!";
+ return reply+(formal?" O serviço de IA está indisponível para respostas completas neste momento.":" A IA não conseguiu gerar uma resposta completa agora, mas esta resposta é local.");
+}
 function recoveryText(error,{kind="conversation",question="",style}={}){
  return tone(baseRecoveryText(error,{kind,question}),style);
 }
@@ -72,4 +90,4 @@ function baseMediaRecoveryText(error,kind){
  else reason="Não obtive um resultado válido para esse pedido.";
  return reason+(kind==="artifact"?" Ainda não tenho o documento completo para entregar.":" Ainda não tenho uma análise completa "+(kind==="image"?"da ":"do ")+media.label+".")+" "+media.alternative;
 }
-module.exports={safeCode,failureCodes,recoveryText,mediaRecoveryText,recoveryStyle};
+module.exports={safeCode,failureCodes,recoveryText,mediaRecoveryText,recoveryStyle,socialRecovery};

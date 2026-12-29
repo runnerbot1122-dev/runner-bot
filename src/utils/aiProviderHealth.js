@@ -21,7 +21,13 @@ function createProviderHealth({now=Date.now}={}){
   // All providers remain eligible, even when every hint is active.
   return [...ready,...cooling];
  }
- return {failure,success,order};
+ // Report only a bounded advisory snapshot; absence of a hint is not
+ // evidence of a healthy provider or a successful network request.
+ function cooldowns(){
+  const at=now();
+  return [...KNOWN].filter(name=>(entries.get(name)||0)>at);
+ }
+ return {failure,success,order,cooldowns};
 }
 const health=createProviderHealth();
 module.exports={createProviderHealth,health};

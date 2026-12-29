@@ -44,7 +44,9 @@ test("pending clarification is isolated, expires, and cannot execute after cance
 });
 test("unrelated direct messages supersede pending clarification; unavailable tools cannot execute",async()=>{
  const h=fixture();await h.ask(ctx("Calcule"));
- assert.equal((await h.ask(ctx("Olá, tudo bem?","two"))).text,"conversa normal");
+ assert.equal((await h.ask(ctx("Olá, tudo bem?","two"))).text,"fallback");
+ assert.equal(h.store.get(ctx("Calcule")),null);
+ assert.equal(h.plans.length,0);
  await h.ask(ctx("2+2","three"));assert.equal(h.calls.length,0);
  await h.ask(ctx("Calcule","four"));h.loader.delete("calc");
  assert.match((await h.ask(ctx("2+2","five"))).text,/não está mais disponível/);

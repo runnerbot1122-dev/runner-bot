@@ -65,7 +65,7 @@ async function geminiPlan(messages,declarations){
     if(!response.ok)throw Object.assign(Error("Gemini unavailable"),{code:response.status===429?"rate_limit":"provider_error"});
     return parseGemini(await response.json());
 }
-function createAgent({registry,plan=geminiPlan,botName=getBotName,naturalDiagnostics,portablePlan,portableLedger,portableRepairPlan,portablePreviews,portableClarifications=require("./aiClarification").createClarificationStore()}){
+function createAgent({registry,plan=geminiPlan,botName=getBotName,naturalDiagnostics,portablePlan,portableLedger,portableRepairPlan,portablePreviews,portableClarifications=require("./aiClarification").createClarificationStore(),selfDiagnostics=require("./aiSelfDiagnostics").selfDiagnostics}){
     const portable=portablePlan&&require("./aiPortableAgent").createPortableAgent({registry,plan:portablePlan,repairPlan:portableRepairPlan,ledger:portableLedger,previews:portablePreviews,clarifications:portableClarifications});
     const orchestrate=createOrchestrator({registry,directCall,botName});
     return async ({ctx,messages,provider,fallback,voiceTranscript})=>{
@@ -77,13 +77,20 @@ function createAgent({registry,plan=geminiPlan,botName=getBotName,naturalDiagnos
             if(!spoken.resolveSpoken(ctx,voiceTranscript,name)&&!spoken.spokenTaskStatus(ctx,voiceTranscript,name))return fallback();
             return portable({ctx,messages:[],provider,declarations:registry.list(ctx),fallback,voiceTranscript,spokenBotName:name});
         }
+        if(portable&&typeof selfDiagnostics==="function"&&require("./aiSelfDiagnostics").intent(ctx.text,botName())){
+            const report=selfDiagnostics(ctx,{ledger:portableLedger,declarations:registry.list(ctx),botName:botName()});
+            if(report)return report;
+        }
         if(portable&&require("./aiPortableAgent").directOwner(ctx)){
             const clarification=require("./aiClarification");
             if(clarification.shouldRoute(ctx,portableClarifications,botName()))return portable({ctx,messages,provider,declarations:registry.list(ctx),fallback,clarificationBotName:botName()});
             // A different direct request supersedes an unresolved question.
             if(clarification.eligible(ctx))portableClarifications.finish(ctx);
         }
-        if(portable&&(require("./aiOperationalMemory").operationalIntent(ctx.text)||require("./aiPlanPreview").previewIntent(ctx.text)||require("./aiTaskRecovery").recognizesResume(ctx.text)))return portable({ctx,messages,provider,declarations:registry.list(ctx),fallback});
+        // Acknowledged clarification, explicit diagnostics and verified voice
+        // keep priority. Social-only text needs no structured planner.
+        if(portable&&require("./aiPortableAgent").directOwner(ctx)&&require("./aiReasoningProfile").isSocialTurn(ctx.text,botName()))return fallback();
+        if(portable&&(require("./aiExecutionReview").reviewIntent(ctx.text)||require("./aiTaskLedger").isTaskStatus(ctx.text)||require("./aiOperationalMemory").operationalIntent(ctx.text)||require("./aiPlanPreview").previewIntent(ctx.text)||require("./aiTaskRecovery").recognizesResume(ctx.text)))return portable({ctx,messages,provider,declarations:registry.list(ctx),fallback});
         if(portable&&require("./aiPortableAgent").directOwner(ctx)&&!require("./aiResultFollowup").resultFollowup(ctx.text)){
             const sequence=require("./aiNativeCommandSequence").resolveSequence(ctx,registry,botName(),{directCall,resolveIntent:require("./aiSemanticRouter").resolveIntent});
             if(sequence?.invalid)return {text:"Não consegui validar a sequência inteira. Nenhum comando foi executado. Indique comandos disponíveis, distintos, na ordem desejada.",provider:"local",diagnostic:true};

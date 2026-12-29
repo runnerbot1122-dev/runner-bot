@@ -6,7 +6,7 @@ const path=require("node:path");
 const vm=require("node:vm");
 const recovery=require("../src/utils/aiResponseRecovery");
 const source=fs.readFileSync(path.join(__dirname,"../src/utils/aiConversation.js"),"utf8");
-function fixture({ask,send,begin=()=>({history:[]}),complete=()=>{},getStyle=()=>({})}){
+function fixture({ask,send,begin=()=>({history:[]}),complete=()=>{},getStyle=()=>({}),text="me explique isso"}){
  const deliveries=[],logs=[];
  const modules={
   "./aiProviders":{askWithFallback:ask},
@@ -19,7 +19,7 @@ function fixture({ask,send,begin=()=>({history:[]}),complete=()=>{},getStyle=()=
  };
  const module={exports:{}};
  vm.runInNewContext(source,{module,require:name=>{if(!Object.hasOwn(modules,name))throw Error(name);return modules[name];},console:{error:(...args)=>logs.push(args),warn:(...args)=>logs.push(args)}});
- const ctx={chat:"fixture",sender:"fixture",text:"me explique isso",sock:{},message:{}};
+ const ctx={chat:"fixture",sender:"fixture",text,sock:{},message:{}};
  module.exports.setMode(ctx);
  return {run:()=>module.exports.processContinuousMessage(ctx),deliveries,logs};
 }
@@ -113,5 +113,22 @@ test("local recovery adapts wording without changing uncertainty or task safety"
  for(const style of ["adaptativo","natural","divertido","sarcastico","profissional","frio"]){
   assert.equal(recovery.recoveryText({code:"ai_reply_submission_uncertain"},{style}),null);
   assert.equal(recovery.mediaRecoveryText({code:"ai_reply_submission_uncertain"},"image",{style}),null);
+ }
+});
+
+test("provider failure still acknowledges exact social turns locally without another model request",async()=>{
+ let calls=0;
+ const f=fixture({text:"Bot, oi!",getStyle:()=>"natural",ask:async()=>{calls++;throw Object.assign(Error("private fixture"),{code:"timeout"});}});
+ assert.equal(await f.run(),true);
+ assert.equal(calls,1);
+ assert.equal(f.deliveries.length,1);
+ assert.match(f.deliveries[0],/^Opa!/);
+ assert.match(f.deliveries[0],/resposta é local/);
+ assert.doesNotMatch(f.deliveries[0],/private fixture/);
+ for(const question of ["prossiga","oi, execute ping","obrigado, faça o cálculo","oi\nmenu"]){
+  assert.equal(recovery.socialRecovery({code:"timeout"},question,"natural"),null);
+ }
+ for(const code of ["busy","ai_reply_submission_uncertain","internal_error"]){
+  assert.equal(recovery.socialRecovery({code},"oi","natural"),null);
  }
 });

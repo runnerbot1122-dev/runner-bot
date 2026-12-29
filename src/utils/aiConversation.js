@@ -41,7 +41,15 @@ async function askConversation({chat,sender,sessionId,sock,provider,text,fallbac
             ...task.history.map(({role,content})=>({role,content})),
             {role:"user",content:text}
         ];
-        const respond=async()=>({...await askWithFallback(provider,messages,fallback),contextSafe:true});
+        const respond=async()=>{
+            try{return {...await askWithFallback(provider,messages,fallback),contextSafe:true};}
+            catch(error){
+                const recovery=require("./aiResponseRecovery");
+                const local=recovery.socialRecovery(error,text,style,getBotName());
+                if(!local)throw error;
+                return {text:local,provider:"local",diagnostic:true};
+            }
+        };
         const result=agentContext ? await require("./aiFunctionCalling").runAgent({ctx:{...agentContext,text},messages,provider,fallback:respond}) : await respond();
         // Keep raw administrative metrics out of provider-bound conversation history.
         try{memory.complete(task,text,result.diagnostic?"Consulta local respondida; resultados operacionais não armazenados no histórico.":result.text);}

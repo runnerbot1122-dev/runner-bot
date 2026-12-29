@@ -31,6 +31,12 @@ async function sendSticker(ctx,style){
 async function answer(ctx,provider){
     return withTyping(ctx,()=>answerWithPresence(ctx,provider));
 }
+// A successful submission must survive a failed context write. Never turn
+// this bookkeeping error into another WhatsApp response.
+function rememberDelivered(...args){
+    try{multimodal.complete(...args);}
+    catch{console.warn("[IA:context] history_write_failed");}
+}
 async function answerWithPresence(ctx,provider){
     try{
         const intake=require("./aiPortableAgent"),status=require("./aiTaskLedger");
@@ -65,7 +71,7 @@ async function answerWithPresence(ctx,provider){
             try{
                 const result=await vision.analyzeImage(ctx,mediaOptions);
                 const delivered=await sendText(ctx,personalize(ctx,result.text));
-                multimodal.complete(task,"image",ctx.text,result.text,delivered);
+                rememberDelivered(task,"image",ctx.text,result.text,delivered);
             }catch(error){
                 if(error?.code==="ai_reply_submission_uncertain"){console.warn("[IA:reply] submission_uncertain");return;}
                 const errors={vision_limit:"Imagem acima do limite de análise (4 MB).",vision_format:"Não consegui ler esta imagem. Envie JPEG, PNG ou WebP estático.",vision_timeout:"O download da imagem demorou demais.",vision_busy:"Já existem análises em andamento. Tente novamente.",not_configured:"Gemini não está configurado para análise de imagens.",unauthorized:"A autenticação do Gemini falhou.",rate_limit:"O limite de solicitações do Gemini foi atingido.",timeout:"A análise da imagem demorou demais.",invalid_request:"O Gemini recusou a solicitação de análise.",model_not_found:"O modelo Gemini configurado não está disponível."};
@@ -82,7 +88,7 @@ async function answerWithPresence(ctx,provider){
             try{
                 const result=await audio.analyzeAudio(ctx,mediaOptions);
                 const delivered=await sendText(ctx,personalize(ctx,result.text));
-                multimodal.complete(task,"audio",ctx.text,result.text,delivered);
+                rememberDelivered(task,"audio",ctx.text,result.text,delivered);
             }catch(error){
                 if(error?.code==="ai_reply_submission_uncertain"){console.warn("[IA:reply] submission_uncertain");return;}
                 const errors={audio_limit:"Áudio acima do limite de 1 MB ou 60 segundos.",audio_format:"Não consegui ler este formato de áudio.",audio_container:"Não reconheci o formato do arquivo de voz.",audio_decode:"Não consegui decodificar este áudio.",vision_format:"Não consegui acessar a mídia no WhatsApp.",audio_timeout:"O download do áudio demorou demais.",audio_busy:"Já existem análises de áudio em andamento. Tente novamente.",not_configured:"Gemini não está configurado para análise de áudio."};
@@ -98,7 +104,7 @@ async function answerWithPresence(ctx,provider){
             try{
                 const result=await document.analyzeDocument(ctx,mediaOptions);
                 const delivered=await sendText(ctx,personalize(ctx,result.text));
-                multimodal.complete(task,"document",ctx.text,result.text,delivered);
+                rememberDelivered(task,"document",ctx.text,result.text,delivered);
             }catch(error){
                 if(error?.code==="ai_reply_submission_uncertain"){console.warn("[IA:reply] submission_uncertain");return;}
                 const errors={document_limit:"O PDF excede o limite de 8 MiB.",document_format:"Não consegui ler o arquivo. Envie um PDF válido.",vision_format:"Não consegui acessar o arquivo no WhatsApp.",document_timeout:"O download do PDF demorou demais.",document_busy:"Já existem análises de documentos em andamento. Tente novamente.",not_configured:"Gemini não está configurado para análise de documentos.",rate_limit:"O limite temporário de solicitações do Gemini foi atingido.",upstream_error:"O Gemini está temporariamente indisponível para análise do PDF.",timeout:"A análise do PDF demorou demais.",model_not_found:"O modelo Gemini configurado não está disponível."};
@@ -114,7 +120,7 @@ async function answerWithPresence(ctx,provider){
             try{
                 const result=await video.analyzeVideo(ctx,mediaOptions);
                 const delivered=await sendText(ctx,personalize(ctx,result.text));
-                multimodal.complete(task,"video",ctx.text,result.text,delivered);
+                rememberDelivered(task,"video",ctx.text,result.text,delivered);
             }catch(error){
                 if(error?.code==="ai_reply_submission_uncertain"){console.warn("[IA:reply] submission_uncertain");return;}
                 const errors={video_limit:"O vídeo excede o limite de 4 MB ou 60 segundos.",video_format:"Não consegui ler o vídeo. Envie um MP4 comum.",vision_format:"Não consegui acessar o vídeo no WhatsApp.",video_timeout:"O download do vídeo demorou demais.",video_busy:"Já existe uma análise de vídeo em andamento. Tente novamente.",not_configured:"Gemini não está configurado para análise de vídeos.",invalid_request:"O modelo recusou a análise de vídeo. Se você pediu uma linha do tempo detalhada, tente uma análise geral.",rate_limit:"O limite temporário de solicitações da IA foi atingido.",timeout:"A análise do vídeo demorou demais.",model_not_found:"O modelo configurado não está disponível."};
@@ -130,7 +136,7 @@ async function answerWithPresence(ctx,provider){
                 const result=await artifact.answerArtifact(ctx,ctx.text,task,provider);
                 if(result.kind==="artifact"){
                     const delivered=await artifact.deliverArtifact(ctx,result);
-                    multimodal.complete(task,"artifact",ctx.text,result.text,delivered,result);
+                    rememberDelivered(task,"artifact",ctx.text,result.text,delivered,result);
                 }else await sendText(ctx,{text:result.text});
             }catch(error){
                 if(error?.code==="ai_reply_submission_uncertain"){console.warn("[IA:artifact] submission_uncertain");return;}
@@ -141,7 +147,7 @@ async function answerWithPresence(ctx,provider){
         }
         // A stripped original quote is never silently substituted with the latest unrelated media.
         if(missingMediaReference(task,ctx.text)){
-            await ctx.sock.sendMessage(ctx.chat,{text:"Não recebi o conteúdo da mídia citada nem encontrei uma análise anterior dela. Reenvia o arquivo pra eu conferir."},{quoted:ctx.message});
+            await sendText(ctx,{text:"Não recebi o conteúdo da mídia citada nem encontrei uma análise anterior dela. Reenvia o arquivo pra eu conferir."});
             return;
         }
         // Explicit local help uses the existing native menu, without calling a model.
@@ -153,7 +159,7 @@ async function answerWithPresence(ctx,provider){
             try{
                 const result=await code.answerCode(ctx,task,provider);
                 const delivery=await code.deliverCode(ctx,result.text);
-                multimodal.complete(task,"code",ctx.text,result.text,delivery);
+                rememberDelivered(task,"code",ctx.text,result.text,delivery);
             }catch(error){
                 if(error?.code==="ai_reply_submission_uncertain"){console.warn("[IA:code] submission_uncertain");return;}
                 const recovery=require("./aiResponseRecovery");
@@ -170,13 +176,13 @@ async function answerWithPresence(ctx,provider){
         if(quoted){
             const result=await require("./aiLocalVoiceReply").answerQuotedText(ctx,ctx.text,provider);
             const delivered=await sendText(ctx,personalize(ctx,result.text));
-            multimodal.complete(task,"text",ctx.text,result.text,delivered);
+            rememberDelivered(task,"text",ctx.text,result.text,delivered);
             return;
         }
         if(isFollowup(contextualTask,ctx.text)){
             const result=await answerFollowup(contextualTask,ctx.text,{ask:messages=>require("./aiProviders").askWithFallback(provider,messages,["openrouter","nvidia"])});
             const delivered=await sendText(ctx,personalize(ctx,result.text));
-            multimodal.complete(task,"text",ctx.text,result.text,delivered,undefined,{contextual:result.provider!=="local",anchored:explicitContext(contextualTask,ctx.text)});
+            rememberDelivered(task,"text",ctx.text,result.text,delivered,undefined,{contextual:result.provider!=="local",anchored:explicitContext(contextualTask,ctx.text)});
             return;
         }
         if(await naturalDeveloper(ctx))return;
@@ -190,9 +196,8 @@ async function answerWithPresence(ctx,provider){
         if(process.env.BOT_AI_PROGRESSIVE_TEXT==="true"&&!result.diagnostic){
             delivery=await require("./aiProgressiveDelivery").deliver(ctx,payload.text,{mentions:payload.mentions});
             if(!delivery.ok)return;
-        }else if(result.diagnostic)await ctx.sock.sendMessage(ctx.chat,payload,{quoted:ctx.message});
-        else delivery=await sendText(ctx,payload);
-        if(result.contextSafe===true&&!result.diagnostic&&!result.toolDelivered)multimodal.complete(task,"text",ctx.text,result.text,delivery);
+        }else delivery=await sendText(ctx,payload);
+        if(result.contextSafe===true&&!result.diagnostic&&!result.toolDelivered)rememberDelivered(task,"text",ctx.text,result.text,delivery);
     }catch(error){
         if(error?.code==="ai_reply_submission_uncertain"){console.warn("[IA:reply] submission_uncertain");return;}
         const recovery=require("./aiResponseRecovery");

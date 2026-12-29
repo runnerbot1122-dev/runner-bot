@@ -34,8 +34,8 @@ test("portable plain answer and invalid output preserve conversational fallback"
  assert.deepEqual(parsePlan(JSON.stringify({steps:[menu,ping]})),{steps:[menu,ping]});
  assert.equal(parsePlan(JSON.stringify({steps:[menu,menu]})),null);
  assert.equal(parsePlan(JSON.stringify({steps:[{...menu,extra:true}]})),null);
- assert.equal((await fixture(async()=>({answer:"tudo certo",provider:"openrouter"})).ask("oi tudo bem")).text,"tudo certo");
- assert.equal((await fixture(async()=>null).ask("oi tudo bem")).text,"conversa normal");
+ assert.equal((await fixture(async()=>({answer:"tudo certo",provider:"openrouter"})).ask("Como funciona um chatbot?")).text,"tudo certo");
+ assert.equal((await fixture(async()=>null).ask("Como funciona um chatbot?")).text,"conversa normal");
 });
 test("ordinary verified text replies can recover the exact quoted bot HTML",()=>{
  const {quotedBotText}=require("../src/utils/aiLocalVoiceReply");
@@ -132,5 +132,73 @@ test("native sequence never elevates quoted or unverified text and excludes nega
  for(const text of ["não execute ping e depois mostre o menu","exemplo: execute ping e depois mostre o menu","execute ping e mostre o menu","explique o comando ping e depois mostre o menu"]){
   const registry={catalog:()=>[],validateRequest:()=>assert.fail("not a native sequence")};
   assert.equal(resolveSequence(ctx(text),registry,"Bot Alpha",{directCall,resolveIntent}),null);
+ }
+});
+
+test("social-only turns bypass tool planning while retaining the normal conversation responder",async()=>{
+ const f=fixture(()=>assert.fail("no structured planner for a greeting"));
+ for(const text of ["Oi!","Oi, tudo bem?","Olá, tudo bem!","Bom dia","valeu","Bot Alpha, tudo bem?","KKKKK","obrigado"]){
+  assert.equal((await f.ask(text)).text,"conversa normal");
+ }
+ assert.equal(f.calls.length,0);
+});
+test("short continuation, explicit commands and technical requests are not classified as social",async()=>{
+ const {isSocialTurn}=require("../src/utils/aiReasoningProfile");
+ for(const text of ["ok","sim","prossiga","ping","oi, execute ping","bom dia, mostre o menu","obrigado, mas faça o cálculo","oi\nmenu","oi? menu","não execute ping","como funciona o bot?"]){
+  assert.equal(isSocialTurn(text,"Bot Alpha"),false,text);
+ }
+ let plans=0;const f=fixture(async()=>{plans++;return {answer:"Resposta técnica"};});
+ assert.equal((await f.ask("Como funciona o bot?")).text,"Resposta técnica");
+ assert.equal(plans,1);
+});
+
+test("planner history budget keeps recent complete turns and protects the full current goal and catalog",async()=>{
+ const {MAX_HISTORY_BYTES}=require("../src/utils/aiPlannerContextBudget");
+ const prior=Array.from({length:3},(_,i)=>[{role:"user",content:"pedido "+i+" "+("漢".repeat(1300))},{role:"assistant",content:"resposta "+i+" "+("字".repeat(1300))}]).flat();
+ const current="Objetivo atual "+ "x".repeat(2100);
+ const declarations=[{name:"show_menu",description:"full schema",parameters:{type:"object",properties:{}}}];
+ await planWithTextProvider({messages:[{role:"system",content:"protected instructions"},...prior,{role:"user",content:current}],declarations,provider:"gemini"},{ask:async(_p,m)=>{
+  const data=JSON.parse(m[1].content);
+  assert.deepEqual(data.historico,prior.slice(-2));
+  assert.ok(Buffer.byteLength(JSON.stringify(data.historico),"utf8")<=MAX_HISTORY_BYTES);
+  assert.equal(data.historico_incompleto,true);
+  assert.equal(data.pedido_atual,current);
+  assert.deepEqual(data.catalogo,declarations);
+  assert.match(m[0].content,/protected instructions/);
+  assert.match(m[0].content,/peça esclarecimento/);
+  return {text:JSON.stringify({steps:[menu]}),provider:"gemini"};
+ }});
+});
+test("history budget does not split turns or resurrect older history across a malformed gap",()=>{
+ const {plannerHistory}=require("../src/utils/aiPlannerContextBudget");
+ const old=[{role:"user",content:"old"},{role:"assistant",content:"old answer"}],recent=[{role:"user",content:"new"},{role:"assistant",content:"new answer"}],current={role:"user",content:"current"};
+ assert.deepEqual(plannerHistory([...old,...recent,current]),{entries:[...old,...recent],omitted:0});
+ assert.deepEqual(plannerHistory([...old,{role:"user",content:"unpaired"},...recent,current]),{entries:recent,omitted:3});
+ assert.deepEqual(plannerHistory([...old,{role:"user",content:"oversized"},{role:"assistant",content:"x".repeat(2001)},current]),{entries:[],omitted:4});
+});
+
+test("format recovery and argument repair share one correction budget before dispatch",async()=>{
+ const valid={name:"calculate",arguments:{expression:"2+3"}},invalid={name:"calculate",arguments:{expression:"bad"}};
+ const declarations=[{name:"calculate",parameters:{properties:{expression:{type:"string"}}}}];
+ for(const [outputs,expectedCalls] of [
+  [["malformed JSON",JSON.stringify({steps:[invalid]})],0],
+  [[JSON.stringify({steps:[invalid]}),JSON.stringify({steps:[valid]})],1]
+ ]){
+  let requests=0,executions=0;
+  const registry={
+   validateRequest(_ctx,step){if(step.arguments.expression!=="2+3")throw Object.assign(Error("invalid"),{code:"invalid_arguments"});},
+   async execute(){executions++;return {status:"completed",result:{kind:"number",value:5}};}
+  };
+  const planner=req=>planWithTextProvider(req,{ask:async()=>{
+   assert.ok(requests<outputs.length,"no third planning request");
+   return {text:outputs[requests++],provider:"gemini"};
+  }});
+  const agent=createPortableAgent({registry,plan:planner,repairPlan:planner});
+  const c=ctx("Calcule o resultado de dois mais três");
+  const result=await agent({ctx:c,messages:[{role:"user",content:c.text}],provider:"gemini",declarations,fallback:()=>assert.fail("unexpected fallback")});
+  assert.equal(requests,2);
+  assert.equal(executions,expectedCalls);
+  if(expectedCalls===0)assert.match(result.text,/Nenhuma operação foi executada/);
+  else assert.equal(result.toolDelivered,true);
  }
 });
