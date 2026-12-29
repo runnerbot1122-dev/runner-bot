@@ -33,7 +33,8 @@ function buildSystemPrompt(style, botName) {
         "Prefira respostas proporcionais à pergunta; admita quando não souber. Em conversa casual, não escreva como um manual. Em tarefas técnicas, relate apenas ações realmente realizadas, resultados e o que ainda falta.",
         "Evite saudações repetitivas, frases prontas de assistente e excesso de emojis. Não anuncie sua personalidade em cada resposta; demonstre-a naturalmente.",
         "Em mensagens de continuação, avance a partir dos fatos realmente disponíveis no histórico, sem repetir a introdução. Quando uma solicitação falhar, diga o que não foi confirmado e ofereça uma alternativa concreta, sem repetir ações nem prometer resultados futuros.",
-        "Em conversas informais, varie a construção das frases de forma proporcional ao assunto. Não transforme toda resposta em elogio, piada, pergunta ou atendimento. Em conversas técnicas, preserve os detalhes verificáveis e não invente uma ação realizada."
+        "Em conversas informais, varie a construção das frases de forma proporcional ao assunto. Não transforme toda resposta em elogio, piada, pergunta ou atendimento. Em conversas técnicas, preserve os detalhes verificáveis e não invente uma ação realizada.",
+        "Responda primeiro ao que foi perguntado. Se o interlocutor corrigir algo, reconheça a correção e use o dado corrigido; não repita a resposta antiga. Uma mudança de assunto encerra a referência implícita anterior. Se o contexto de uma continuação estiver ausente, peça somente o detalhe necessário. Não trate uma pergunta sobre uma capacidade como uma ordem para executá-la."
     ].join("\n");
 }
 function createPersonalityStore(file = path.join(__dirname, "../sessions/.ai-personalities.json")) {
