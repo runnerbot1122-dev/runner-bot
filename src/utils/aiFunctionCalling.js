@@ -68,8 +68,15 @@ async function geminiPlan(messages,declarations){
 function createAgent({registry,plan=geminiPlan,botName=getBotName,naturalDiagnostics,portablePlan,portableLedger,portableRepairPlan,portablePreviews,portableClarifications=require("./aiClarification").createClarificationStore(),selfDiagnostics=require("./aiSelfDiagnostics").selfDiagnostics}){
     const portable=portablePlan&&require("./aiPortableAgent").createPortableAgent({registry,plan:portablePlan,repairPlan:portableRepairPlan,ledger:portableLedger,previews:portablePreviews,clarifications:portableClarifications});
     const orchestrate=createOrchestrator({registry,directCall,botName});
-    return async ({ctx,messages,provider,fallback,voiceTranscript})=>{
+    return async ({ctx,messages,provider,fallback,voiceTranscript,quotedSequenceOnly=false})=>{
         if(ctx.isOwner!==true)return fallback();
+        if(quotedSequenceOnly){
+            if(!portable)return null;
+            const sequence=require("./aiNativeCommandSequence").resolveQuotedSequence(ctx,registry,botName(),{directCall,resolveIntent:require("./aiSemanticRouter").resolveIntent});
+            if(sequence?.invalid)return {text:"Não consegui validar a sequência inteira. Nenhum comando foi executado.",provider:"local",diagnostic:true};
+            if(!sequence?.steps)return null;
+            return portable({ctx,messages:[],provider,declarations:registry.list(ctx),fallback:()=>null,explicitSequence:sequence.steps,quotedSequenceBotName:botName()});
+        }
         if(typeof voiceTranscript==="string"){
             if(!portable)return fallback();
             const name=botName();
