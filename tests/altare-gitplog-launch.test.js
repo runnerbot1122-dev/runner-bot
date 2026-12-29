@@ -324,7 +324,14 @@ test("AI release updates only the activated Gitplog checkout with exact reviewed
    dirty="";badFetch=true;assert.throws(()=>upgradeExistingAi(options),/AI_UPDATE_FETCH_MISMATCH/);assert.equal(current,base);
    badFetch=false;fail=true;assert.throws(()=>upgradeExistingAi(options),/AI_UPDATE_CHECK_FAILED_ROLLED_BACK/);assert.equal(current,base);
    fail=false;upgradeExistingAi(options);assert.equal(current,AI_REVISION);assert.deepEqual(inventory(auth),before);
-   assert.ok(calls.some(a=>a[0]==="--check"&&a[1]==="src/utils/aiProviders.js"));
+   const expectedChecks=paths.filter(p=>/\.(?:js|cjs|mjs)$/.test(p));
+   for(const name of expectedChecks)assert.ok(calls.some(a=>a[0]==="--check"&&a[1]===name),"missing syntax validation: "+name);
+   if(base==="281bead68258b86f9291a1360052dccdae09b200"){
+    assert.equal(paths.length,11);
+    assert.ok(paths.includes("figurinha-com-som/lib/soundSticker.mjs"));
+    assert.ok(paths.includes("src/utils/runnerMediaFlow.js"));
+    assert.ok(!paths.includes("src/utils/aiProviders.js"));
+   }
    assert.ok(calls.some(a=>a.includes("check-lock")));
    const count=calls.length;upgradeExistingAi(options);assert.ok(!calls.slice(count).some(a=>a.includes("checkout")||a.includes("fetch")));
    assert.deepEqual(inventory(auth),before);
