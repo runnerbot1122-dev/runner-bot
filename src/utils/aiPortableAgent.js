@@ -76,7 +76,7 @@ async function planWithTextProvider({messages,declarations,provider,repair,obser
 }
 function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledger=createTaskLedger(),previews=require("./aiPlanPreview").createPreviewStore(),clarifications=require("./aiClarification").createClarificationStore()}){
  const busy=new Set();
- return async ({ctx,messages,provider,declarations,fallback,explicitRequest,explicitSequence,voiceTranscript,spokenBotName,clarificationBotName})=>{
+ return async ({ctx,messages,provider,declarations,fallback,explicitRequest,explicitSequence,voiceTranscript,spokenBotName,clarificationBotName,localQueryBotName})=>{
   const spoken=require("./aiSpokenCommand");
   if(typeof voiceTranscript==="string"&&spoken.spokenTaskStatus(ctx,voiceTranscript,spokenBotName))return {text:taskSummary(ledger.latest(ctx)),provider:"local",diagnostic:true};
   const voicePlan=typeof voiceTranscript==="string"?spoken.resolveSpoken(ctx,voiceTranscript,spokenBotName):null;
@@ -87,8 +87,8 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledg
   const reportKind=directOwner(ctx)?operational.operationalIntent(ctx.text):null;
   if(reportKind)return {text:operational.report(stats(),reportKind),provider:"local",diagnostic:true};
   const review=require("./aiExecutionReview");
-  if(directOwner(ctx)&&review.reviewIntent(ctx.text))return {text:review.reviewTask(ledger.latest(ctx)),provider:"local",diagnostic:true};
-  if(isTaskStatus(ctx.text))return {text:taskSummary(ledger.latest(ctx)),provider:"local",diagnostic:true};
+  if(directOwner(ctx)&&review.reviewIntent(ctx.text,localQueryBotName))return {text:review.reviewTask(ledger.latest(ctx)),provider:"local",diagnostic:true};
+  if(isTaskStatus(ctx.text,localQueryBotName))return {text:taskSummary(ledger.latest(ctx)),provider:"local",diagnostic:true};
   const previous=ledger.lookup(ctx);
   if(previous)return {text:taskSummary(previous),provider:"local",diagnostic:true};
   const scope=require("./aiMemory").scopeFor(ctx).key;
