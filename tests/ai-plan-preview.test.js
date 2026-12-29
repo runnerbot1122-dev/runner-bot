@@ -53,3 +53,24 @@ test("a removed command blocks the entire saved plan before any native execution
  h.loader.delete("dado");
  assert.match((await h.ask(ctx("Execute esse plano","two"))).text,/Nenhuma operação/);assert.equal(h.calls.length,0);
 });
+
+test("explicit ordered preview bypasses model and dispatch until execution is requested",async()=>{
+ const h=fixture();
+ const c=ctx("Planeje sem executar: teste o ping, depois jogue um dado");
+ const preview=await h.ask(c);
+ assert.match(preview.text,/bot_ping/);
+ assert.match(preview.text,/roll_dice/);
+ assert.equal(h.plans.length,0);
+ assert.equal(h.calls.length,0);
+ assert.match((await h.ask(ctx("Execute esse plano","two"))).text,/2\/2/);
+ assert.deepEqual(h.calls.map(c=>c.command),["ping","dado"]);
+});
+test("invalid ordered preview never falls back to model or saves a partial plan",async()=>{
+ for(const goal of ["teste o ping, depois execute o comando eval","teste o ping e depois teste o ping","teste o ping, então execute o comando calc 1/0"]){
+  const h=fixture();
+  assert.match((await h.ask(ctx("Planeje sem executar: "+goal))).text,/Nenhuma operação foi executada/);
+  assert.equal(h.plans.length,0);
+  assert.equal(h.calls.length,0);
+  assert.equal(h.store.get(ctx("qualquer")),null);
+ }
+});
