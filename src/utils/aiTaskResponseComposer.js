@@ -17,7 +17,7 @@ function composeTaskResponse(steps,receipts,{canResume=false}={}){
  const summary=taskSummary({state:complete?"completed":"interrupted",steps:observed});
  if(complete)return summary+"\nConclusões registradas pelo executor.";
  const reason=problem?.status==="blocked"
-  ?"Parei antes da próxima operação: faltou um resultado válido ou a validação falhou."
+  ?"A próxima etapa não foi executada: faltou um resultado válido ou a validação falhou."
   :problem?.status==="handled_error"
   ?"O comando informou uma falha. As etapas restantes não foram iniciadas."
   :problem?.status==="unconfirmed"
