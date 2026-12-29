@@ -1,14 +1,16 @@
 "use strict";
-// Conservative local classification: only complete, unambiguous social turns
-// can skip the tool planner. A short request is not necessarily trivial.
-function isSocialTurn(text,botName=""){
- if(typeof text!=="string"||!text.trim()||text.length>120||/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(text))return false;
- const norm=s=>s.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().trim();
- let s=norm(text);
- const name=typeof botName==="string"?norm(botName):"";
- if(name&&s.startsWith(name)&&/^[ ,!:]/.test(s.slice(name.length)))s=s.slice(name.length).replace(/^[ ,!:]+/,"");
- s=s.replace(/[.!?]+$/,"").trim();
- // No "ok", "continue", "sim" or bare "ping": these can refer to a task.
- return /^(?:oi|ola|opa|bom dia|boa tarde|boa noite|tudo bem|oi,? tudo bem|ola,? tudo bem|valeu|obrigado|obrigada|muito obrigado|muito obrigada|vlw|tmj|tamo junto|kkkk+|haha(?:ha)*)$/.test(s);
+// A single exact classifier shared by routing and provider-failure recovery.
+// No short continuation, command, mixed request or inferred emotional state.
+function socialProfile(text,botName=""){
+ if(typeof text!=="string"||!text.trim()||text.length>120||/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(text))return null;
+ const s=require("./aiLocalQueryText").localQueryText(text,botName);
+ if(/^(?:bom dia|boa tarde|boa noite)$/.test(s))return {kind:"time_greeting",value:s};
+ if(/^(?:oi|ola|opa|salve)$/.test(s))return {kind:"greeting"};
+ if(/^(?:tudo bem|(?:oi|ola|opa|e ai),? (?:tudo bem|tudo certo|beleza))$/.test(s))return {kind:"check_in"};
+ if(/^(?:ta vivo|esta vivo|ta ai|esta ai|vc ta ai|voce esta ai)$/.test(s))return {kind:"presence"};
+ if(/^(?:valeu|obrigado|obrigada|muito obrigado|muito obrigada|vlw|tmj|tamo junto)$/.test(s))return {kind:"thanks"};
+ if(/^(?:kkkk+|haha(?:ha)*)$/.test(s))return {kind:"laughter"};
+ return null;
 }
-module.exports={isSocialTurn};
+function isSocialTurn(text,botName=""){return Boolean(socialProfile(text,botName));}
+module.exports={socialProfile,isSocialTurn};
