@@ -296,3 +296,25 @@ test("uncertain voice recovery send is handled once without falling through",asy
  assert.equal(calls,1);assert.equal(sends,1);
  assert.doesNotMatch(JSON.stringify(logs),/private submission fixture/);
 });
+
+test("a voice note queued behind a text message uses the completed prior context",async()=>{
+ const {createConversationQueue,createRouter,createLimiter}=require("../src/utils/aiChatbot");
+ const {createMultimodalContext}=require("../src/utils/aiMultimodalContext");
+ const queue=createConversationQueue(),limiter=createLimiter(()=>100000),store=createMultimodalContext(),events=[];
+ const c=context();c.sock.sendMessage=async()=>{events.push("voice delivered");return {key:{id:"VOICE_OUT",remoteJid:chat,fromMe:true}};};
+ const text={...c,text:"Explique",message:{key:{...c.message.key,id:"text-first"},message:{conversation:"Explique"}}};
+ let release;const gate=new Promise(resolve=>{release=resolve;});
+ const route=createRouter({settings:{get:()=>enabled},allow:limiter,queue,botName:()=>"Bot Alpha",getMode:()=>null,answer:async ctx=>{
+  events.push("text started");await gate;
+  store.complete(store.begin(ctx),"text","Explique","Contexto recém entregue",{key:{id:"TEXT_OUT",remoteJid:chat,fromMe:true}});
+  events.push("text completed");
+ },sendSticker:async()=>assert.fail("no sticker")});
+ const voice=createVoiceConversation({queue,limiter,contextStore:store,getSettings:()=>enabled,mode:()=>null,presence:(_c,fn)=>fn(),ttsEnabled:()=>false,localEnabled:()=>false,
+ download:async()=>{events.push("voice downloaded");return Readable.from([fixture()]);},ask:async(_p,_b,opts)=>{
+  assert.match(opts.history,/Contexto recém entregue/);return {text:"Continuação"};
+ }});
+ const first=route(text),second=voice(c);
+ await Promise.resolve();assert.deepEqual(events,["text started"]);
+ release();assert.deepEqual(await Promise.all([first,second]),[true,true]);
+ assert.deepEqual(events,["text started","text completed","voice downloaded","voice delivered"]);
+});
