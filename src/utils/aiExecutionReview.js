@@ -2,9 +2,8 @@
 // Review only the scoped executor receipts. A local result is not a client
 // delivery acknowledgement. Never infer success from model narration.
 const {validateResult,resultLabel}=require("./aiToolResult");
-function reviewIntent(text){
- if(typeof text!=="string"||text.length>160)return false;
- const s=text.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().trim().replace(/[?!.]+$/,"");
+function reviewIntent(text,botName=""){
+ const s=require("./aiLocalQueryText").localQueryText(text,botName);
  return /^(?:verifique (?:a |o resultado da )?ultima tarefa|revise (?:a )?ultima tarefa|(?:mostre|mostra) (?:as )?evidencias da ultima tarefa|verificacao da ultima tarefa|revisao da ultima tarefa)$/.test(s);
 }
 function reviewTask(task){
