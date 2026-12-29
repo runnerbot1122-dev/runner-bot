@@ -67,7 +67,7 @@ test("uncertain diagnostic or missing-media delivery never triggers a second sen
 });
 
 test("explicit execution review and provider diagnostics bypass old multimodal context",async()=>{
- for(const text of ["Verifique a última tarefa","Bot, diagnóstico da IA"]){
+ for(const text of ["Verifique a última tarefa","Ei Bot, revise a última tarefa","Bot, diagnóstico da IA"]){
   const f=fixture({owner:true,text,localQuery:true,missing:true,image:true});
   assert.equal(await f.run(),true);
   assert.deepEqual(f.deliveries,["consulta local"]);
