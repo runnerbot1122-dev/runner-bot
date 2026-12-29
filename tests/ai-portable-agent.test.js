@@ -202,3 +202,10 @@ test("format recovery and argument repair share one correction budget before dis
   else assert.equal(result.toolDelivered,true);
  }
 });
+
+test("comma-separated explicit transitions use native ordering without model planning",async()=>{
+ const h=fixture(()=>assert.fail("no planner"));
+ const result=await h.ask("execute ping, depois mostre o menu, então jogue um dado");
+ assert.match(result.text,/3\/3/);
+ assert.deepEqual(h.calls.map(c=>c.command),["ping","menu","dado"]);
+});

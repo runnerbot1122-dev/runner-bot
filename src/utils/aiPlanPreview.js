@@ -62,15 +62,22 @@ function createPreviewStore({now=Date.now}={}){
 function describe(plan){
  return "Prévia do plano — nenhuma operação executada.\n"+plan.steps.map((s,i)=>(i+1)+". "+s.name+(Object.keys(s.arguments).length?" "+JSON.stringify(s.arguments):"")).join("\n")+"\n\nPara executar esta prévia, diga \"execute esse plano\". Para descartar, diga \"cancele o plano\". Validade: até 5 minutos.";
 }
-async function preparePreview(ctx,goal,{registry,declarations,plan,provider,store,observations}){
+async function preparePreview(ctx,goal,{registry,declarations,plan,provider,store,observations,botName=""}){
  const reply=text=>({text,provider:"local",diagnostic:true});
  const started=store.start(ctx);
  if(started.duplicate)return reply(describe(started.duplicate));
  const catalog=availableDeclarations(declarations);
  if(!catalog.length||!require("./aiPortableAgent").actionRequest(goal))return reply("Não encontrei um pedido claro para as ferramentas locais da prévia. Nenhuma operação foi executada.");
  let result;
- try{result=await plan({messages:[{role:"system",content:"Prepare somente um plano informativo para as ferramentas disponíveis. Não substitua operações indisponíveis por outras nem afirme que algo foi executado."},{role:"user",content:goal}],declarations:catalog,provider,observations:require("./aiOperationalMemory").planningHints(observations,catalog)});}
- catch{return reply("Não consegui preparar a prévia agora. Nenhuma operação foi executada.");}
+ try{
+  // Use the real original context for preflight; only the parser sees the
+  // goal substring. Preview remains read-only and retains its narrower catalog.
+  const sequence=require("./aiNativeCommandSequence").resolveSequence(ctx,registry,botName,{
+   text:goal,directCall:require("./aiFunctionCalling").directCall,resolveIntent:require("./aiSemanticRouter").resolveIntent
+  });
+  if(sequence?.invalid)return reply("Não consegui validar a sequência inteira para a prévia. Nenhuma operação foi executada.");
+  result=sequence?.steps?{steps:sequence.steps}:await plan({messages:[{role:"system",content:"Prepare somente um plano informativo para as ferramentas disponíveis. Não substitua operações indisponíveis por outras nem afirme que algo foi executado."},{role:"user",content:goal}],declarations:catalog,provider,observations:require("./aiOperationalMemory").planningHints(observations,catalog)});
+ }catch{return reply("Não consegui preparar a prévia agora. Nenhuma operação foi executada.");}
  const dependencies=requestedDependency(goal);
  if(!validatePreview(ctx,registry,catalog,result?.steps,dependencies))return reply("Não consegui validar um plano completo para esse pedido. Nenhuma operação foi executada.");
  if(!store.save(ctx,started.ticket,result.steps,dependencies))return reply("A prévia expirou ou foi descartada. Nenhuma operação foi executada.");
