@@ -69,3 +69,29 @@ test("adaptive conversation uses short contextual examples without forcing slang
     assert.doesNotMatch(professional,/Tô sim kkkkk/);
     assert.match(professional,/sem um resultado real/);
 });
+
+test("social profile recognizes addressed Brazilian greetings and presence checks without swallowing task continuations",()=>{
+ const {socialProfile,isSocialTurn}=require("../src/utils/aiReasoningProfile");
+ for(const [text,kind] of [["Ei Bot Alpha, tá vivo?","presence"],["Bot Alpha, vc tá aí?","presence"],["Salve!","greeting"],["Opa, tudo certo?","check_in"],["E aí, beleza?","check_in"],["Boa noite!","time_greeting"],["valeu","thanks"],["KKKK","laughter"]]){
+  assert.equal(socialProfile(text,"Bot Alpha")?.kind,kind,text);
+  assert.equal(isSocialTurn(text,"Bot Alpha"),true,text);
+ }
+ for(const text of ["e aí?","fala aí","beleza","tudo certo","ok","sim","prossiga","ping","tá aí o resultado?","salve o arquivo","oi, execute ping","Bot Alpha, tá vivo? execute ping","Outro bot, tá vivo?","oi\nmenu","oi\u202e"]){
+  assert.equal(isSocialTurn(text,"Bot Alpha"),false,text);
+ }
+});
+test("local recovery adapts to intent and personality without suggesting an operation occurred",()=>{
+ const {socialRecovery}=require("../src/utils/aiResponseRecovery");
+ const failure={code:"timeout",message:"private-fixture"};
+ for(const style of Object.keys(STYLES)){
+  const text=socialRecovery(failure,"Ei Bot Alpha, tá vivo?",style,"Bot Alpha");
+  assert.match(text,/local/);
+  assert.doesNotMatch(text,/private-fixture|ping:|executad[oa]/i);
+  assert.equal(socialRecovery(failure,"prossiga",style,"Bot Alpha"),null);
+  assert.equal(socialRecovery({code:"ai_reply_submission_uncertain"},"oi",style),null);
+ }
+ assert.match(socialRecovery(failure,"tá vivo?","adaptativo"),/^Tô por aqui!/);
+ assert.match(socialRecovery(failure,"tá vivo?","profissional"),/^Estou respondendo pelo modo local/);
+ assert.match(socialRecovery(failure,"Boa tarde!","natural"),/^Boa tarde!/);
+ assert.match(socialRecovery(failure,"Oi, tudo bem?","natural"),/^Opa! Tô por aqui/);
+});
