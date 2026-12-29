@@ -440,6 +440,163 @@ function upgradeExistingMenu({root=__dirname,execute=run,ensureStopped=assertSto
  for(const name of ["packages/runner-baileys/gitplog-menu.js","src/commands/menu/menu.js","src/utils/gitplogMenuCard.js"])execute(app,process.execPath,["--check",name]);
  console.log("[GITPLOG] MENU_UPDATE_OK "+MENU_REVISION);
 }
+
+const AI_REVISION="b62cd1d890c48714a92a28744afa2a56c5b45713";
+const AI_UPDATE_PATHS=Object.freeze({
+  "a6350f273cbd46d586ce6b4efde6799a1f4ffdcc": [
+    ".github/workflows/ai-terminal-v2.yml",
+    ".github/workflows/gitplog-frozen-validation.yml",
+    "docs/gitplog-integration-status.md",
+    "packages/runner-baileys/gitplog-menu.js",
+    "scripts/altare-gitplog-launch.cjs",
+    "src/commands/menu/menu.js",
+    "src/utils/aiChatbot.js",
+    "src/utils/aiCodeAnswer.js",
+    "src/utils/aiCommandDiscovery.js",
+    "src/utils/aiConversation.js",
+    "src/utils/aiExecutionReview.js",
+    "src/utils/aiFunctionCalling.js",
+    "src/utils/aiLocalQueryText.js",
+    "src/utils/aiLocalVoiceReply.js",
+    "src/utils/aiMemory.js",
+    "src/utils/aiMultimodalContext.js",
+    "src/utils/aiNativeCommandSequence.js",
+    "src/utils/aiNaturalConversation.js",
+    "src/utils/aiOrdinaryContext.js",
+    "src/utils/aiPersonality.js",
+    "src/utils/aiPlanDependencies.js",
+    "src/utils/aiPlanPreview.js",
+    "src/utils/aiPlannerContextBudget.js",
+    "src/utils/aiPortableAgent.js",
+    "src/utils/aiProviderHealth.js",
+    "src/utils/aiProviderRecovery.js",
+    "src/utils/aiProviders.js",
+    "src/utils/aiReasoningProfile.js",
+    "src/utils/aiReplyPersonalization.js",
+    "src/utils/aiResponseRecovery.js",
+    "src/utils/aiSelfDiagnostics.js",
+    "src/utils/aiSpokenCommand.js",
+    "src/utils/aiTaskLedger.js",
+    "src/utils/aiTaskResponseComposer.js",
+    "src/utils/aiVoiceConversation.js",
+    "src/utils/gitplogMenuCard.js",
+    "tests/ai-chatbot.test.js",
+    "tests/ai-clarification.test.js",
+    "tests/ai-code-answer.test.js",
+    "tests/ai-command-discovery.test.js",
+    "tests/ai-continuous-recovery.test.js",
+    "tests/ai-memory.test.js",
+    "tests/ai-multimodal-context.test.js",
+    "tests/ai-natural-recovery.test.js",
+    "tests/ai-ordinary-context.test.js",
+    "tests/ai-personality.test.js",
+    "tests/ai-plan-dependencies.test.js",
+    "tests/ai-plan-preview.test.js",
+    "tests/ai-poll-official-schema.test.js",
+    "tests/ai-portable-agent.test.js",
+    "tests/ai-provider-health.test.js",
+    "tests/ai-provider-recovery.test.js",
+    "tests/ai-reply-personalization.test.js",
+    "tests/ai-rich-table-official-schema.test.js",
+    "tests/ai-self-diagnostics.test.js",
+    "tests/ai-spoken-command.test.js",
+    "tests/ai-task-ledger.test.js",
+    "tests/ai-voice-context-boundary.test.js",
+    "tests/ai-voice-conversation.test.js",
+    "tests/altare-gitplog-launch.test.js",
+    "tests/gitplog-menu-card.test.js"
+  ],
+  "ce76cb79c58398470aa3cb3e038fa5078295bd92": [
+    ".github/workflows/ai-terminal-v2.yml",
+    "docs/gitplog-integration-status.md",
+    "scripts/altare-gitplog-launch.cjs",
+    "src/utils/aiChatbot.js",
+    "src/utils/aiCodeAnswer.js",
+    "src/utils/aiCommandDiscovery.js",
+    "src/utils/aiConversation.js",
+    "src/utils/aiExecutionReview.js",
+    "src/utils/aiFunctionCalling.js",
+    "src/utils/aiLocalQueryText.js",
+    "src/utils/aiLocalVoiceReply.js",
+    "src/utils/aiMemory.js",
+    "src/utils/aiMultimodalContext.js",
+    "src/utils/aiNativeCommandSequence.js",
+    "src/utils/aiNaturalConversation.js",
+    "src/utils/aiOrdinaryContext.js",
+    "src/utils/aiPersonality.js",
+    "src/utils/aiPlanDependencies.js",
+    "src/utils/aiPlanPreview.js",
+    "src/utils/aiPlannerContextBudget.js",
+    "src/utils/aiPortableAgent.js",
+    "src/utils/aiProviderHealth.js",
+    "src/utils/aiProviderRecovery.js",
+    "src/utils/aiProviders.js",
+    "src/utils/aiReasoningProfile.js",
+    "src/utils/aiReplyPersonalization.js",
+    "src/utils/aiResponseRecovery.js",
+    "src/utils/aiSelfDiagnostics.js",
+    "src/utils/aiSpokenCommand.js",
+    "src/utils/aiTaskLedger.js",
+    "src/utils/aiTaskResponseComposer.js",
+    "src/utils/aiVoiceConversation.js",
+    "tests/ai-chatbot.test.js",
+    "tests/ai-clarification.test.js",
+    "tests/ai-code-answer.test.js",
+    "tests/ai-command-discovery.test.js",
+    "tests/ai-continuous-recovery.test.js",
+    "tests/ai-memory.test.js",
+    "tests/ai-multimodal-context.test.js",
+    "tests/ai-natural-recovery.test.js",
+    "tests/ai-ordinary-context.test.js",
+    "tests/ai-personality.test.js",
+    "tests/ai-plan-dependencies.test.js",
+    "tests/ai-plan-preview.test.js",
+    "tests/ai-poll-official-schema.test.js",
+    "tests/ai-portable-agent.test.js",
+    "tests/ai-provider-health.test.js",
+    "tests/ai-provider-recovery.test.js",
+    "tests/ai-reply-personalization.test.js",
+    "tests/ai-rich-table-official-schema.test.js",
+    "tests/ai-self-diagnostics.test.js",
+    "tests/ai-spoken-command.test.js",
+    "tests/ai-task-ledger.test.js",
+    "tests/ai-voice-context-boundary.test.js",
+    "tests/ai-voice-conversation.test.js",
+    "tests/altare-gitplog-launch.test.js"
+  ]
+});
+// Upgrade the already activated checkout in place; no dependency install,
+// old-session copy, pairing, or config rewrite. Only these exact diffs qualify.
+function upgradeExistingAi({root=__dirname,execute=run,ensureStopped=assertStopped,verifyAuth=checkAuthCopy}={}){
+ const app=path.join(root,"runner-gitplog-a6350f2");
+ if(!migrationRecord(root)||!fs.existsSync(app))throw Error("AI_UPDATE_REQUIRES_MIGRATED_SESSION");
+ assertDirectory(app);ensureStopped(app);ensureStopped(path.join(root,"runner-candidate-5702786"));
+ const auth=authDirectory(app);validateAuthInventory(auth);
+ const before=inventory(auth),current=execute(app,"git",["rev-parse","HEAD"],{capture:true});
+ const protectedPaths=["package.json","package-lock.json","src/config/config.js"];
+ const changes=current===AI_REVISION?[...new Set(Object.values(AI_UPDATE_PATHS).flat())]:AI_UPDATE_PATHS[current];
+ if(!changes)throw Error("AI_UPDATE_BASE_MISMATCH");
+ if(execute(app,"git",["status","--porcelain","--untracked-files=all","--",...changes,...protectedPaths.slice(0,2)],{capture:true}))throw Error("AI_UPDATE_LOCAL_CHANGES");
+ if(current===AI_REVISION)return;
+ execute(app,"git",["-c","core.hooksPath=/dev/null","fetch","--depth=1",REPO,AI_REVISION]);
+ if(execute(app,"git",["rev-parse","FETCH_HEAD"],{capture:true})!==AI_REVISION)throw Error("AI_UPDATE_FETCH_MISMATCH");
+ const diff=execute(app,"git",["diff","--name-only","--no-renames",current,AI_REVISION,"--"],{capture:true}).split("\n").filter(Boolean).sort();
+ if(JSON.stringify(diff)!==JSON.stringify(changes))throw Error("AI_UPDATE_SCOPE_MISMATCH");
+ ensureStopped(app);
+ execute(app,"git",["-c","core.hooksPath=/dev/null","checkout","--detach",AI_REVISION]);
+ try{
+  if(execute(app,"git",["rev-parse","HEAD"],{capture:true})!==AI_REVISION)throw Error("AI_UPDATE_HEAD_MISMATCH");
+  execute(app,process.execPath,["scripts/prepare-gitplog-migration.cjs","check-lock","."]);
+  for(const name of changes.filter(p=>/\.(?:js|cjs|mjs)$/.test(p)))execute(app,process.execPath,["--check",name]);
+  verifyAuth(app,auth);
+  if(JSON.stringify(inventory(auth))!==JSON.stringify(before))throw Error("AI_UPDATE_AUTH_CHANGED");
+ }catch{
+  execute(app,"git",["-c","core.hooksPath=/dev/null","checkout","--detach",current]);
+  if(execute(app,"git",["rev-parse","HEAD"],{capture:true})!==current)throw Error("AI_UPDATE_ROLLBACK_FAILED");
+  throw Error("AI_UPDATE_CHECK_FAILED_ROLLED_BACK");
+ }
+ console.log("[GITPLOG] AI_UPDATE_OK "+AI_REVISION);
+}
 function prepareInstall({root=__dirname,execute=run,ensureStopped=assertStopped,verifyAuth=checkAuthCopy,runtimeRevision=TARGET}={}){
  const dir=path.join(root,"runner-gitplog-a6350f2"),oldDir=path.join(root,"runner-candidate-5702786");
  assertMigrationContinuity(root,fs.existsSync(dir));
@@ -534,8 +691,9 @@ async function main(release){
  console.log("[GITPLOG] ENV node="+process.version+" npm="+(/^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.-]+)?$/.test(npmVersion)?npmVersion:"unknown")+" platform="+process.platform+" arch="+process.arch);
  const disk=fs.statfsSync(__dirname);
  console.log("[GITPLOG] ENV disk_free_mib="+Math.floor(disk.bavail*disk.bsize/1048576)+" memory_total_mib="+Math.floor(os.totalmem()/1048576));
- upgradeExistingMenu();
- prepareInstall({runtimeRevision:MENU_REVISION});
+ upgradeExistingAi();
+ prepareInstall({runtimeRevision:AI_REVISION});
+ console.log('[UPDATE] MAIN_SNAPSHOT_OK '+AI_REVISION);
  const env=Object.fromEntries(['PATH','HOME','USER','LANG','LC_ALL','TMPDIR'].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
  for(const [k,v] of Object.entries({...vaultConfig,...live}))if(v)env[k]=v;
  // This launcher explicitly opts into the private Storage pilot; a missing or
@@ -621,4 +779,4 @@ if(require.main===module){
  catch{console.error("[GITPLOG] MIGRATION_LOCKED");process.exit(1);}
  main(release).catch(e=>{release();const message=String(e.code||e.message||"UNKNOWN");console.error("[GITPLOG] LAUNCH_FAILED "+(/^[A-Z0-9_]{1,80}$/.test(message)?message:"VERIFICATION_FAILED"));process.exitCode=1;});
 }
-module.exports={TARGET,applyGitplogProfile,acquireLock,inventory,copyAuth,applyLocalVoicePolicy,summarizeAiRuntime,prepareInstall,recordActivation,assertMigrationContinuity,checkAuthCopy,run,commandStage,failureReason,nativeFailurePackage,installDependencies,recoverCanvas,assertReviewedLifecycles,smokeNativeDependencies,npmErrorCode,npmTransportEnv,npmDiagnosticLines,createNpmInstallPolicy,authInventorySummary,validateAuthInventory,safeAuthBasename,MENU_REVISION,MENU_UPDATE_PATHS,upgradeExistingMenu};
+module.exports={TARGET,applyGitplogProfile,acquireLock,inventory,copyAuth,applyLocalVoicePolicy,summarizeAiRuntime,prepareInstall,recordActivation,assertMigrationContinuity,checkAuthCopy,run,commandStage,failureReason,nativeFailurePackage,installDependencies,recoverCanvas,assertReviewedLifecycles,smokeNativeDependencies,npmErrorCode,npmTransportEnv,npmDiagnosticLines,createNpmInstallPolicy,authInventorySummary,validateAuthInventory,safeAuthBasename,MENU_REVISION,MENU_UPDATE_PATHS,upgradeExistingMenu,AI_REVISION,AI_UPDATE_PATHS,upgradeExistingAi};
