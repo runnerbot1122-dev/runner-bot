@@ -210,17 +210,11 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledg
     if(status!=="completed"){
      const canResume=blockedBeforeDispatch&&status==="blocked"&&ledger.checkpoint(ctx,task,steps);
      if(steps.length===1&&status==="handled_error")return {text:"O comando informou uma falha.",provider:"local",toolDelivered:true,diagnostic:true};
-     const done=receipts.filter(r=>r.status==="completed").length;
-     const summary=taskSummary({state:"interrupted",steps:steps.map((s,i)=>receipts[i]||{name:s.name,status:"pending"})});
-     const reason=status==="blocked"?"A próxima etapa não foi executada: faltou um resultado válido ou a validação falhou.":status==="handled_error"?"A próxima etapa informou uma falha.":"Não consegui confirmar a próxima etapa; não vou repeti-la automaticamente.";
-     // Keep every confirmed receipt, even when the command produced no scalar
-     // value. Never ask another model to reconstruct an interrupted operation.
-     return {text:"Concluí "+done+"/"+steps.length+" operações. "+reason+(steps.length>1||receipts.some(r=>r.result)?"\n"+summary:"")+(canResume?"\nVocê pode dizer \"retome a tarefa\" em até 5 minutos, após resolver o impedimento. As etapas concluídas não serão repetidas.":""),provider:"local",diagnostic:true};
+     return {text:require("./aiTaskResponseComposer").composeTaskResponse(steps,receipts,{canResume}),provider:"local",diagnostic:true};
     }
    }
    if(steps.length===1&&!resumePlan)return {text:"Comando executado: "+steps[0].name,provider:"local",toolDelivered:true};
-   const hasValues=receipts.some(r=>r.result),showReceipts=hasValues||Boolean(explicitSequence||voicePlan);
-   return {text:"Concluí "+steps.length+"/"+steps.length+" operações solicitadas. "+(showReceipts?"\n"+taskSummary({state:"completed",steps:receipts}):"Os resultados estão nas mensagens acima."),provider:"local",...(showReceipts?{diagnostic:true}:{})};
+   return {text:require("./aiTaskResponseComposer").composeTaskResponse(steps,receipts),provider:"local",diagnostic:true};
   }finally{busy.delete(scope);}
  };
 }
