@@ -9,12 +9,12 @@ function apiConfiguration(env=process.env){
     if(!["http:","https:"].includes(base.protocol)||base.username||base.password||base.search||base.hash)
         throw Object.assign(Error("Invalid media API configuration"),{code:"PLAY_API_CONFIG_INVALID"});
     if(mode||key){
-        if(base.protocol!=="https:"||!["bearer","x-api-key"].includes(mode)||!key||key.length>4096||/[^\x21-\x7e]/.test(key))
+        if(base.protocol!=="https:"||!["bearer","x-api-key","apitoken"].includes(mode)||!key||key.length>4096||/[^\x21-\x7e]/.test(key))
             throw Object.assign(Error("Media API authentication requires explicit HTTPS configuration"),{code:"PLAY_API_CONFIG_INVALID"});
         if(mode==="bearer") headers.Authorization="Bearer "+key;
-        else headers["x-api-key"]=key;
+        else if(mode==="x-api-key") headers["x-api-key"]=key;
     }
-    return {baseUrl:base.toString().replace(/\/+$/,""),headers};
+    return {baseUrl:base.toString().replace(/\/+$/,""),headers,...(mode==="apitoken"?{queryToken:key}:{})};
 }
 function apiError(res,stage){
     const err=Object.assign(Error("Media API "+stage+" failed"),{status:res.status});
@@ -26,8 +26,17 @@ function apiError(res,stage){
     return err;
 }
 async function apiRequest(endpoint,query,env=process.env,fetchImpl=globalThis.fetch){
-    const {baseUrl,headers}=apiConfiguration(env);
-    return fetchImpl(baseUrl+endpoint+query,{headers,redirect:"error",signal:AbortSignal.timeout(20000)});
+    const {baseUrl,headers,queryToken}=apiConfiguration(env);
+    const url=new URL(baseUrl+endpoint+query);
+    if(queryToken)url.searchParams.set("apitoken",queryToken);
+    try{
+        return await fetchImpl(url.toString(),{headers,redirect:"error",signal:AbortSignal.timeout(20000)});
+    }catch(error){
+        // Query credentials can appear in upstream exception text. Never propagate
+        // raw request URLs or exception causes to application logging.
+        const code=error?.name==="TimeoutError"||error?.name==="AbortError"?"PLAY_API_TIMEOUT":"PLAY_API_NETWORK";
+        throw Object.assign(Error("Media API request failed"),{code});
+    }
 }
 
 function extrairVideoId(linkOrId) {
@@ -49,14 +58,20 @@ function normalizarItem(item) {
         title: String(item.title || item.titulo || "YouTube").slice(0, 250),
         artist: String(item.author || item.artist || item.channel || item.autor || "Artista não informado").slice(0, 150),
         link: link.startsWith("http") ? link : `https://www.youtube.com/watch?v=${videoId}`,
-        duration_ms: Number.isFinite(item.seconds) ? item.seconds * 1000 :
+        duration_ms: Number.isFinite(item.durationSeconds) ? item.durationSeconds * 1000 :
+            Number.isFinite(item.seconds) ? item.seconds * 1000 :
             Number.isFinite(item.duration) ? item.duration * 1000 : null,
         thumbnailUrl: item.thumbnail || item.thumb || item.thumbnailUrl || null
     };
 }
 
-async function buscarYoutube(query) {
-    const res = await apiRequest("/api/search/yt?q=",encodeURIComponent(query));
+async function buscarYoutube(query,{env=process.env,fetchImpl=globalThis.fetch}={}) {
+    const res = await apiRequest("/api/search/yt?q=",encodeURIComponent(query),env,fetchImpl);
+    if (res.status===404) {
+        const body=await res.json().catch(()=>null);
+        if(body?.successo===false&&body.mensagem==="Nenhum resultado encontrado para a busca")return [];
+        throw apiError(res,"search");
+    }
     if (!res.ok) throw apiError(res,"search");
     const json = await res.json();
 
