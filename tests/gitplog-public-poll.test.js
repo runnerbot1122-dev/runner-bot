@@ -156,3 +156,22 @@ test("command image gate and exact message scope are rechecked before resolution
  await assert.rejects(send(),/command_unavailable/);
  assert.equal(g.calls.length,0);
 });
+
+test("authorized migrated live session enables text poll commands but not image or candidate submission",async()=>{
+ const {liveTextPollApproved}=require("../src/utils/gitplogPublicPoll");
+ const sessionId="local-session-nova",env={RUNNER_SDK:"gitplog",RUNNER_GITPLOG_LIVE:"true",RUNNER_HOST:"altare",RUNNER_ALTARE_LIVE:"true",RUNNER_ALTARE_PAIRING:"false",RUNNER_AUTH_STORE:"local",RUNNER_SETTINGS_STORE:"supabase",RUNNER_GITPLOG_LIVE_SESSION:sessionId,RUNNER_VAULT_SESSION_ID:"fixture"};
+ const f=setup(true,()=>false,ctx=>liveTextPollApproved(ctx,env));
+ const b=f.registry.bind({...f.opts,sessionId,env});assert.ok(b);b.open();
+ const ctx={...f.ctx,sessionId};
+ assert.equal(f.registry.commandAvailable(ctx),true);
+ assert.equal(f.registry.commandAvailable({...ctx,isOwner:false}),false);
+ assert.equal(liveTextPollApproved({...ctx,sessionId:"gitplog-candidate"},env),false);
+ assert.equal(liveTextPollApproved(ctx,{...env,RUNNER_GITPLOG_LIVE:"false"}),false);
+ const send=await f.registry.prepareCommand(ctx,"avancada Q | A | B --end 1h --hide-voter --no-add-option",{now:f.now});
+ await send();await assert.rejects(send(),/unavailable/);
+ assert.equal(f.calls.length,1);assert.equal(f.calls[0][1].poll.hideVoter,true);assert.equal(f.calls[0][1].poll.canAddOption,false);
+ let downloads=0;
+ await assert.rejects(f.registry.prepareCommand(ctx,"avancada Q | A :: asset:menu-principal | B",{now:f.now,resolveAsset:async()=>{downloads++;return png();}}),/unavailable/);
+ assert.equal(downloads,0);
+ b.close();assert.equal(f.registry.commandAvailable(ctx),false);
+});
