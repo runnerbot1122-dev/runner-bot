@@ -211,7 +211,7 @@ async function answerWithPresence(ctx,provider){
         if(text)await sendText(ctx,{text});
     }
 }
-const route=createRouter({settings,allow,botName:getBotName,getMode,answer,sendSticker});
+const route=createRouter({settings,allow,botName:getBotName,getMode,answer,sendSticker,onCapacity:ctx=>sendText(ctx,{text:"O servidor está ocupado neste momento. Não iniciei esse pedido."})});
 async function processNaturalMessage(ctx){
     try{return await route(ctx);}
     catch(error){console.error("[IA:chatbot]",error.code||"internal_error");return false;}
