@@ -47,3 +47,16 @@ test("explicit discovery is owner scoped and does not trust quoted command text"
  const q={...c,message:{...c.message,message:{extendedTextMessage:{text:c.text,contextInfo:{quotedMessage:{conversation:"ping"}}}}}};
  assert.equal((await h.ask(q)).text,"fallback");assert.equal((await h.ask({...c,naturalOwnerVerified:false})).text,"fallback");assert.equal(h.calls.length,0);
 });
+
+test("natural questions about a command use local help instead of executing it",async()=>{
+ const h=fixture();
+ for(const text of ["Pra que serve o comando ping?","Qual é a função do comando latencia?","O que o comando ping faz?","O que faz o comando ping?","Pode me explicar o comando ping?","Como uso o comando ping?","Ei Bot Alpha, consegue explicar o comando ping?"]){
+  assert.equal(request(text,"Bot Alpha")?.kind,"inspect",text);
+  assert.match((await h.ask(ctx(text))).text,/execute o comando ping/,text);
+ }
+ assert.match((await h.ask(ctx("Pra que serve o comando eval?"))).text,/não está disponível/);
+ assert.equal(h.calls.length,0);
+ for(const text of ["Não execute o comando ping","Pra que serve o comando ping e depois execute calc","O que o comando ping faz e depois execute ping","Exemplo: pode me explicar o comando ping"]){
+  assert.equal(request(text,"Bot Alpha"),null,text);
+ }
+});
