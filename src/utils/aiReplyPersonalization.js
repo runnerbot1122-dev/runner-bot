@@ -41,7 +41,7 @@ function createPersonalizer({now=Date.now,random=Math.random,enabled=()=>process
   // Avoid double vocatives even when the model placed the name later in
   // the response. Compare whole normalized words, not arbitrary substrings.
   const norm=value=>value.normalize("NFKD").replace(/\p{M}/gu,"").toLocaleLowerCase("pt-BR");
-  const namePattern=name?new RegExp("(^|[^\\p{L}\\p{N}])"+norm(name).replace(/[.*+?^${}()|[\]\\]/g,"\\ if(name&&text.trimStart().toLocaleLowerCase("pt-BR").startsWith(name.toLocaleLowerCase("pt-BR")))return plain;")+"($|[^\\p{L}\\p{N}])","u"):null;
+  const namePattern=name?new RegExp("(^|[^\\p{L}\\p{N}])"+norm(name)+"($|[^\\p{L}\\p{N}])","u"):null;
   if(namePattern?.test(norm(text)))return plain;
   // Very short reactions and self-contained greetings do not need a vocative.
   if(/^(?:kkk+|haha(?:ha)*|rsrs+|oi|ola|opa|salve|valeu|obrigad[oa]|bom dia|boa tarde|boa noite|sim|nao|ok|beleza)[!?.]*$/u.test(norm(text.trim())))return plain;
