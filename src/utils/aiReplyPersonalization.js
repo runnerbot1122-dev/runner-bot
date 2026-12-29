@@ -38,7 +38,13 @@ function createPersonalizer({now=Date.now,random=Math.random,enabled=()=>process
   if(recent.has(key)||random()>=PROBABILITY)return plain;
   const name=displayName(ctx);
   const target=mentionTarget(ctx);
-  if(name&&text.trimStart().toLocaleLowerCase("pt-BR").startsWith(name.toLocaleLowerCase("pt-BR")))return plain;
+  // Avoid double vocatives even when the model placed the name later in
+  // the response. Compare whole normalized words, not arbitrary substrings.
+  const norm=value=>value.normalize("NFKD").replace(/\p{M}/gu,"").toLocaleLowerCase("pt-BR");
+  const namePattern=name?new RegExp("(^|[^\\p{L}\\p{N}])"+norm(name)+"($|[^\\p{L}\\p{N}])","u"):null;
+  if(namePattern?.test(norm(text)))return plain;
+  // Very short reactions and self-contained greetings do not need a vocative.
+  if(/^(?:kkk+|haha(?:ha)*|rsrs+|oi|ola|opa|salve|valeu|obrigad[oa]|bom dia|boa tarde|boa noite|sim|nao|ok|beleza)[!?.]*$/u.test(norm(text.trim())))return plain;
   let payload;
   if(target&&(!name||random()<0.4))payload={text:"@"+target.split("@")[0]+", "+text,mentions:[target]};
   else if(name)payload={text:name+", "+text};
