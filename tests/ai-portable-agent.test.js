@@ -176,3 +176,29 @@ test("history budget does not split turns or resurrect older history across a ma
  assert.deepEqual(plannerHistory([...old,{role:"user",content:"unpaired"},...recent,current]),{entries:recent,omitted:3});
  assert.deepEqual(plannerHistory([...old,{role:"user",content:"oversized"},{role:"assistant",content:"x".repeat(2001)},current]),{entries:[],omitted:4});
 });
+
+test("format recovery and argument repair share one correction budget before dispatch",async()=>{
+ const valid={name:"calculate",arguments:{expression:"2+3"}},invalid={name:"calculate",arguments:{expression:"bad"}};
+ const declarations=[{name:"calculate",parameters:{properties:{expression:{type:"string"}}}}];
+ for(const [outputs,expectedCalls] of [
+  [["malformed JSON",JSON.stringify({steps:[invalid]})],0],
+  [[JSON.stringify({steps:[invalid]}),JSON.stringify({steps:[valid]})],1]
+ ]){
+  let requests=0,executions=0;
+  const registry={
+   validateRequest(_ctx,step){if(step.arguments.expression!=="2+3")throw Object.assign(Error("invalid"),{code:"invalid_arguments"});},
+   async execute(){executions++;return {status:"completed",result:{kind:"number",value:5}};}
+  };
+  const planner=req=>planWithTextProvider(req,{ask:async()=>{
+   assert.ok(requests<outputs.length,"no third planning request");
+   return {text:outputs[requests++],provider:"gemini"};
+  }});
+  const agent=createPortableAgent({registry,plan:planner,repairPlan:planner});
+  const c=ctx("Calcule o resultado de dois mais três");
+  const result=await agent({ctx:c,messages:[{role:"user",content:c.text}],provider:"gemini",declarations,fallback:()=>assert.fail("unexpected fallback")});
+  assert.equal(requests,2);
+  assert.equal(executions,expectedCalls);
+  if(expectedCalls===0)assert.match(result.text,/Nenhuma operação foi executada/);
+  else assert.equal(result.toolDelivered,true);
+ }
+});
