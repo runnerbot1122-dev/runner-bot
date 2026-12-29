@@ -153,7 +153,7 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledg
          resolved={name:"calculate",arguments:{expression:"1"}};
         }
        }else{
-        if(savedPlan?!savedPlan.dependencies:explicitPlan||!requestedDependency(ctx.text))return "invalid_dependency";
+        if(savedPlan?!savedPlan.dependencies:(explicitPlan&&!explicitSequence)||!requestedDependency(ctx.text))return "invalid_dependency";
         resolved={name:"calculate",arguments:{expression:"1"}};
        }
       }
