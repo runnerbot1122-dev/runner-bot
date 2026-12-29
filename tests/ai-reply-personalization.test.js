@@ -35,3 +35,18 @@ test("group replies can use name rather than mention",()=>{
  let i=0;const decorate=createPersonalizer({random:()=>[0,0.9][i++],enabled:()=>true});
  assert.deepEqual(decorate(ctx(),"Resposta."),{text:"Álvaro, Resposta."});
 });
+
+test("personalization does not duplicate names already used or force vocatives into short reactions",()=>{
+ const decorate=createPersonalizer({random:()=>0,enabled:()=>true}),c=ctx();
+ for(const text of ["Opa!","KKKKK","Valeu!","Boa noite!","Entendi, Álvaro.","ALVARO, a resposta é essa.","A resposta é essa, Álvaro."]){
+  assert.deepEqual(decorate(c,text),{text},text);
+ }
+ const text="O erro é temporário.";
+ assert.deepEqual(decorate(c,text),{text:"@333333333, "+text,mentions:[sender]});
+});
+test("whole-word name matching does not suppress personalization on unrelated words",()=>{
+ const decorate=createPersonalizer({random:()=>0,enabled:()=>true});
+ const c=ctx({message:{...ctx().message,pushName:"Ana Silva"}});
+ const text="Analisando o resultado.";
+ assert.deepEqual(decorate(c,text),{text:"@333333333, "+text,mentions:[sender]});
+});
