@@ -129,6 +129,9 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,ledg
     if(!explicitRequest)return {text:"A última tarefa deste chat não tem um resultado numérico final confirmado. Faça uma nova conta ou lance um dado primeiro.",provider:"local",diagnostic:true};
    }
    const explicitPlan=resumePlan?.steps||savedPlan?.steps||voicePlan||explicitSequence||(explicitRequest?[explicitRequest]:null);
+   // If a tool proposal cannot be authorized from this turn anyway, avoid
+   // transmitting the tool catalog and spending a second provider budget.
+   if(!explicitPlan&&!actionRequest(ctx.text))return fallback();
    const budget=createPlanningBudget();
    let proposed;
    try{proposed=explicitPlan?{steps:explicitPlan}:await plan({messages,declarations,provider,observations:stats(),budget});}catch{return fallback();}
