@@ -53,3 +53,14 @@ test("queue serializes selected audio and document and preserves Opus MIME",asyn
   assert.equal(sent[0].mimetype,"audio/ogg; codecs=opus");assert.equal(sent[0].ptt,false);
   assert.equal(sent[1].mimetype,"audio/ogg; codecs=opus");assert.match(sent[1].fileName,/\.ogg$/);
 });
+
+test("direct lookup denial is classified without fetching stream",async()=>{
+  let downloads=0;
+  const {media}=setup({nodeFactory:()=>({rawRequest:async()=>({response:Response.json({loadType:"error",data:{message:"Sign in to confirm you're not a bot",cause:"private fixture detail"}})})}),fetcher:async()=>{downloads++;throw Error("unexpected");}});
+  await assert.rejects(media.downloadTrack(link),e=>e.code==="PLAY_LAVALINK_SEARCH"&&e.localPhase==="metadata"&&e.lookupType==="direct"&&e.loadType==="error"&&e.providerCode==="BOT_CHECK"&&!e.message.includes("private fixture detail"));
+  assert.equal(downloads,0);
+});
+test("direct lookup HTTP failure preserves status",async()=>{
+  const {media}=setup({nodeFactory:()=>({rawRequest:async()=>({response:new Response("failure",{status:503})})})});
+  await assert.rejects(media.downloadTrack(link),{code:"PLAY_LAVALINK_SEARCH",status:503,localPhase:"metadata",lookupType:"direct"});
+});

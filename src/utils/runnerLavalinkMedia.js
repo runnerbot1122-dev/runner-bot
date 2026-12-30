@@ -45,11 +45,28 @@ function normalize(info) {
         artist: safeText(info.author,120), duration_ms: info.length,
         thumbnailUrl: "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg" };
 }
+function classifyProvider(data) {
+    const detail = [data?.message, data?.cause, data?.causeStackTrace]
+        .filter(v => typeof v === "string").join(" ").slice(0,8192);
+    if (/sign in to confirm.*not a bot|not a bot|bot.check|bot detection/i.test(detail)) return "BOT_CHECK";
+    if (/age.restrict|confirm your age/i.test(detail)) return "AGE_RESTRICTED";
+    if (/private video|video is private/i.test(detail)) return "PRIVATE";
+    if (/members.only|members only/i.test(detail)) return "MEMBERS_ONLY";
+    if (/not available in your country|region.block/i.test(detail)) return "REGION_BLOCKED";
+    if (/rate.limit|too many requests|\b429\b/i.test(detail)) return "RATE_LIMITED";
+    if (/video unavailable|video is unavailable|not found|removed|deleted/i.test(detail)) return "NOT_FOUND";
+    if (/signature|cipher|player script/i.test(detail)) return "PLAYER_SOLVE_FAILED";
+    if (/login required|sign in|authentication/i.test(detail)) return "AUTH_FAILED";
+    return "UNKNOWN";
+}
 function parseTracks(result) {
     if (result?.loadType === "empty") return [];
     if (result?.loadType === "track") return [result.data];
     if (result?.loadType === "search" && Array.isArray(result.data)) return result.data;
-    throw fail("PLAY_LAVALINK_SEARCH");
+    const e = fail("PLAY_LAVALINK_SEARCH");
+    e.loadType = result?.loadType === "error" ? "error" : result?.loadType === "playlist" ? "playlist" : "unexpected";
+    e.providerCode = classifyProvider(result?.data);
+    throw e;
 }
 function bounded(max) {
     let total = 0;
@@ -111,8 +128,10 @@ function createLavalinkMedia({env=process.env, nodeFactory=createNode, fetcher=f
             const items = parseTracks(await response.json()).map(t=>normalize(t?.info)).filter(Boolean);
             return direct ? items.filter(t=>t.videoId===direct) : items;
         } catch(e) {
-            if (e?.code?.startsWith("PLAY_")) throw e;
-            throw fail(signal.aborted ? "PLAY_LOCAL_TIMEOUT" : "PLAY_LAVALINK_SEARCH");
+            const error = e?.code?.startsWith("PLAY_") ? e : fail(signal.aborted ? "PLAY_LOCAL_TIMEOUT" : "PLAY_LAVALINK_SEARCH");
+            error.localPhase = "metadata";
+            error.lookupType = direct ? "direct" : "search";
+            throw error;
         }
     }
     async function searchTracks(query) {
@@ -151,8 +170,9 @@ function createLavalinkMedia({env=process.env, nodeFactory=createNode, fetcher=f
             return {...track,buffer,format:"ogg",mimetype:"audio/ogg; codecs=opus",
                 fileName:(track.title.replace(/[\\/:*?"<>|]/g,"_").slice(0,90)||"audio")+".ogg"};
         } catch(e) {
-            if (e?.code?.startsWith("PLAY_")) throw e;
-            throw fail(signal.aborted?"PLAY_LOCAL_TIMEOUT":phase==="conversion"?"PLAY_LAVALINK_CONVERSION":"PLAY_LAVALINK_STREAM");
+            const error = e?.code?.startsWith("PLAY_") ? e : fail(signal.aborted?"PLAY_LOCAL_TIMEOUT":phase==="conversion"?"PLAY_LAVALINK_CONVERSION":"PLAY_LAVALINK_STREAM");
+            error.localPhase = error.localPhase || phase;
+            throw error;
         } finally {
             if (body && !body.locked) await body.cancel().catch(()=>{});
             try { if(dir) await fs.rm(dir,{recursive:true,force:true}); } finally { downloading=false; }
