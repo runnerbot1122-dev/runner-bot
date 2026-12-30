@@ -1,0 +1,20 @@
+"use strict";
+const test=require("node:test"),assert=require("node:assert/strict");
+const {PERMANENT_BASELINE,PERMANENT_BOOTSTRAP_PATHS,permanentModule,AI_REVISION}=require("../scripts/altare-permanent-launch.cjs");
+test("standalone manager bundles immutable reviewed modules and exact bootstrap scope",()=>{
+ assert.match(PERMANENT_BASELINE,/^[a-f0-9]{40}$/);
+ assert.notEqual(PERMANENT_BASELINE,AI_REVISION);
+ const reviewed=permanentModule("reviewed");
+ assert.ok(PERMANENT_BOOTSTRAP_PATHS.includes("src/commands/owner/atualizar.js"));
+ assert.ok(PERMANENT_BOOTSTRAP_PATHS.includes("src/utils/altareSupervisorDelivery.js"));
+ assert.equal(new Set(PERMANENT_BOOTSTRAP_PATHS).size,PERMANENT_BOOTSTRAP_PATHS.length);
+ assert.ok(PERMANENT_BOOTSTRAP_PATHS.every(reviewed.safePath));
+ assert.equal(reviewed.safePath("releases/altare-approved.json"),true);
+ assert.equal(reviewed.safePath("src/sessions/local-session-nova/creds.json"),false);
+ assert.equal(reviewed.safePath("package-lock.json"),false);
+ assert.equal(typeof permanentModule("runtime").createSupervisorRuntime,"function");
+ assert.equal(typeof permanentModule("adapters").createProcessAdapter,"function");
+ assert.equal(typeof permanentModule("durable").createDurableRelease,"function");
+ assert.equal(typeof permanentModule("protocol").attachSupervisor,"function");
+ assert.throws(()=>permanentModule("unknown"),/PERMANENT_MODULE_UNKNOWN/);
+});
