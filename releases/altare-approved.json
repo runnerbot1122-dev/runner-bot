@@ -1,12 +1,20 @@
 {
   "schema": 1,
-  "revision": "599da85a8f2f78aa4ecb40a25cec30955b182775",
+  "revision": "bad3b96fa9ae2878f9ed60d62d409a0414b23749",
   "from": {
+    "599da85a8f2f78aa4ecb40a25cec30955b182775": [
+      "releases/altare-approved.json",
+      "src/commands/owner/metachat.js",
+      "src/core/commandRunner.js",
+      "src/utils/aiMetaConversation.js",
+      "tests/ai-meta-conversation.test.js"
+    ],
     "51e9b2ac9e8ed54bec1832e475821f4b56e9406f": [
       "releases/altare-approved.json",
       "src/commands/ia/modoia.js",
       "src/commands/owner/aicheck.js",
       "src/commands/owner/metachat.js",
+      "src/core/commandRunner.js",
       "src/core/handler.js",
       "src/utils/aiChatbot.js",
       "src/utils/aiMetaConversation.js",
@@ -23,6 +31,7 @@
       "src/commands/ia/modoia.js",
       "src/commands/owner/aicheck.js",
       "src/commands/owner/metachat.js",
+      "src/core/commandRunner.js",
       "src/core/handler.js",
       "src/utils/aiChatbot.js",
       "src/utils/aiLocalVoiceReply.js",
@@ -53,6 +62,7 @@
       "src/commands/ia/modoia.js",
       "src/commands/owner/aicheck.js",
       "src/commands/owner/metachat.js",
+      "src/core/commandRunner.js",
       "src/core/handler.js",
       "src/utils/aiChatbot.js",
       "src/utils/aiLocalVoiceReply.js",
@@ -90,6 +100,7 @@
       "src/commands/ia/modoia.js",
       "src/commands/owner/aicheck.js",
       "src/commands/owner/metachat.js",
+      "src/core/commandRunner.js",
       "src/core/handler.js",
       "src/utils/aiChatbot.js",
       "src/utils/aiLocalVoiceReply.js",
