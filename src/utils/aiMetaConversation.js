@@ -92,8 +92,13 @@ function invitationIntent(raw,botName){
  let body=simplify(normalized);
  if(body.startsWith(name+",")||body.startsWith(name+":"))body=body.slice(name.length+1).trim();
  const targetAtEnd=new RegExp("^(.+?)\\s+(?:a\\s+)?"+target+"$","u");
+ const verbs=["converse com","conversa com","fale com","fala com","tente conversar com","tenta conversar com","pode falar com","troque ideia com","troca ideia com","se apresente para","se apresente pra","se apresenta pra"];
  const match=targetAtEnd.exec(body);
- if(match&&["converse com","conversa com","fale com","fala com","tente conversar com","tenta conversar com","pode falar com","troque ideia com","troca ideia com","se apresente para","se apresente pra","se apresenta pra"].includes(match[1]))return "to_bot";
+ if(match&&verbs.includes(match[1]))return "to_bot";
+ // A plain name is allowed only for this fixed recipient after a fresh
+ // group membership check. It is not an arbitrary mention lookup.
+ const named=/^(.+?)\s+(?:a\s+)?meta ai$/u.exec(body);
+ if(named&&verbs.includes(named[1]))return "to_bot_named";
  return "";
 }
 function createBridge({now=Date.now,botName=()=>require("./botNameStore").getBotName(),config=ctx=>require("./aiChatbot").settings.get(ctx),addressed=(ctx,name)=>require("./aiChatbot").addressed(ctx,name),allowed=ctx=>require("./aiOwnerChatAccess").allowedOwnerChat(ctx),permitted=ctx=>{
@@ -103,7 +108,10 @@ function createBridge({now=Date.now,botName=()=>require("./botNameStore").getBot
  if(rentals.getRentalMode()&&!rentals.getRental(ctx.chat))return false;
  if(require("../database/securityGroups").isSoDonoEnabled(ctx.chat))return false;
  return !setting(ctx.chat,"botOff")&&!blocks.isGroupBlocked(ctx.chat)&&!blocks.listBlockedUsers().includes(META)&&!require("./soadm").status(ctx.chat)&&!require("./mutes").estaMutado(ctx.chat,META);
-},ask=messages=>require("./aiProviders").askWithFallback("auto",messages),send=(ctx,text)=>ctx.sock.sendMessage(ctx.chat,{text},{quoted:ctx.message}),invite=(ctx,payload)=>ctx.sock.sendMessage(ctx.chat,payload)}={}){
+},ask=messages=>require("./aiProviders").askWithFallback("auto",messages),send=(ctx,text)=>ctx.sock.sendMessage(ctx.chat,{text},{quoted:ctx.message}),invite=(ctx,payload)=>ctx.sock.sendMessage(ctx.chat,payload),metaPresent=async ctx=>{
+ const metadata=await ctx.sock.groupMetadata(ctx.chat);
+ return (!metadata?.id||metadata.id===ctx.chat)&&Array.isArray(metadata?.participants)&&metadata.participants.some(p=>normalizedMeta(p?.id)||normalizedMeta(p?.jid));
+}}={}){
  const active=new Map();
  function clean(){for(const [key,value] of active)if(value.until<=now())active.delete(key);}
  function policy(ctx){try{return ["tag","all"].includes(config(ctx).mode)&&permitted(ctx);}catch{return false;}}
@@ -223,11 +231,19 @@ function createBridge({now=Date.now,botName=()=>require("./botNameStore").getBot
    if(!state||!state.pending.has(info.stanzaId))return false;
    return (await replyQuoted(ctx))===null;
   }
-  if(!Array.isArray(info?.mentionedJid)||!info.mentionedJid.some(normalizedMeta)||!addressed(ctx,botName()))return false;
+  if(!addressed(ctx,botName()))return false;
   const intent=invitationIntent(raw,botName());
   if(!intent)return false;
-  if(!state&&active.size>=MAX_GROUPS)return false;
-  if(!state)arm(key);
+  const actualMention=Array.isArray(info?.mentionedJid)&&info.mentionedJid.some(normalizedMeta);
+  if(intent==="to_bot_named"){
+   // Verify the destination through the normal SDK membership API; never
+   // treat the spelling of a name as evidence that the participant exists.
+   try{if(!await metaPresent(ctx))return false;}catch{return false;}
+   if(!allowed(ctx)||!policy(ctx))return false;
+  }else if(!actualMention)return false;
+  clean();
+  if(!active.has(key)&&active.size>=MAX_GROUPS)return false;
+  if(!active.has(key))arm(key);
   const current=active.get(key);
   if(intent==="to_meta")return true; // recipient is Meta, not us
   if(!current.left||current.busy||current.invited)return true;

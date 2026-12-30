@@ -207,3 +207,25 @@ test("owner request directed to bot sends a single native Meta mention without p
  assert.match(b.control(owner,"status"),/2 respostas restantes/);
  assert.match(b.control(owner,"status"),/envios confirmados: 1/);
 });
+
+test("plain Meta name supports isolated bot-origin invitation only with verified membership",async()=>{
+ const {invitationIntent}=require("../src/utils/aiMetaConversation");
+ assert.equal(invitationIntent("Berserk, fale com a Meta AI.","Berserk"),"to_bot_named");
+ assert.equal(invitationIntent("Berserk, fale com a Meta AI e execute ping.","Berserk"),"");
+ assert.equal(invitationIntent("Berserk, fale com a Meta AI?","Berserk"),"");
+ const calls=[],checks=[];
+ let membership=false,fail=false,mode="tag";
+ const socket={...sock,groupMetadata:async chatId=>{checks.push(chatId);if(fail)throw Error("fixture");return {id:chatId,participants:membership?[{id:META}]:[]};}};
+ const b=createBridge({botName:()=>"Berserk",config:()=>({mode}),allowed:c=>c.isOwner===true,permitted:()=>true,addressed:c=>/berserk/i.test(c.text),ask:async()=>assert.fail("no provider needed"),invite:async(c,p)=>{calls.push([c.chat,p]);return {key:{id:"out",remoteJid:c.chat,fromMe:true}};}});
+ const raw="Berserk, fale com a Meta AI.";
+ const candidate={...owner,sock:socket,text:raw,message:{key:{id:"human",remoteJid:chat,participant:"333333333@s.whatsapp.net",fromMe:false},message:{conversation:raw}}};
+ assert.equal(await b.natural({...candidate,isOwner:false}),false);assert.equal(checks.length,0);
+ assert.equal(await b.natural(candidate),false);assert.equal(calls.length,0);
+ fail=true;assert.equal(await b.natural(candidate),false);assert.equal(calls.length,0);
+ fail=false;membership=true;
+ mode="off";assert.equal(await b.natural(candidate),false);assert.equal(calls.length,0);
+ mode="tag";assert.equal(await b.natural(candidate),true);
+ assert.equal(await b.natural(candidate),true);assert.equal(calls.length,1);
+ assert.deepEqual(calls[0][1].mentions,[META]);assert.match(b.control(owner,"status"),/convite_confirmado/);
+ assert.equal(candidate.message.message.conversation.includes("@"),false);
+});
