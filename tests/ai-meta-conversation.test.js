@@ -81,3 +81,31 @@ test("alternate platform identity, bot wrapper and live ingress counters are han
  const quote={...owner,message:{message:{extendedTextMessage:{contextInfo:{participant:META,stanzaId:"fixture",quotedMessage:{conversation:"private text"}}}}}};
  const report=b.control(quote,"inspect");assert.match(report,/domínio bot; identificador Meta conhecido: sim/);assert.doesNotMatch(report,/private text|867051314767696/);
 });
+
+test("decoded classic Rich text from Gitplog protobuf enters the actual addressed route",async()=>{
+ const sdk=require("gitplog"),sent=[],calls=[];
+ const mention="111@s.whatsapp.net";
+ const b=createBridge({botName:()=>"Berserk",config:()=>({mode:"tag"}),allowed:c=>c.isOwner===true,permitted:()=>true,ask:async m=>{calls.push(m);return {text:"Salve, Meta!"};},send:async(c,t)=>{sent.push([c.message.key.id,t]);return {key:{id:"output",remoteJid:c.chat,fromMe:true}};}});
+ const message={richResponseMessage:{messageType:1,submessages:[{messageType:2,messageText:"Fala Berserk, prazer!"}],contextInfo:{mentionedJid:[mention]}}};
+ const c=incoming("rich");c.message.message=sdk.proto.Message.decode(sdk.proto.Message.encode(sdk.proto.Message.fromObject(message)).finish());
+ b.control(owner,"on");b.observe(c,"notify");
+ assert.equal(await b.handle(c),true);
+ assert.deepEqual(sent,[["rich","Salve, Meta!"]]);assert.equal(calls[0][1].content,"Fala Berserk, prazer!");
+ assert.match(b.control(owner,"status"),/richResponseMessage>classic_text/);
+});
+test("owner recovery requires the actual observed unreadable Meta ID and is single use",async()=>{
+ const sent=[];
+ const b=createBridge({botName:()=>"Berserk",config:()=>({mode:"tag"}),allowed:c=>c.isOwner===true,permitted:()=>true,ask:async()=>({text:"Prazer!"}),send:async(c,t)=>{sent.push([c.message.key.id,t]);return {key:{id:"output",remoteJid:c.chat,fromMe:true}};}});
+ b.control(owner,"on");
+ const c=incoming("unreadable");c.message.message={richResponseMessage:{submessages:[]}};
+ b.observe(c,"notify");assert.equal(await b.handle(c),false);
+ const quote=id=>({...owner,message:{message:{extendedTextMessage:{contextInfo:{participant:META,stanzaId:id,quotedMessage:{conversation:"Fala, se apresente!"}}}}}});
+ assert.match(await b.replyQuoted(quote("other")),/Cite uma mensagem/);
+ assert.match(await b.replyQuoted({...quote("unreadable"),isOwner:false}),/não autorizada/);
+ assert.equal(await b.replyQuoted(quote("unreadable")),null);
+ assert.deepEqual(sent,[["unreadable","Prazer!"]]);
+ assert.match(await b.replyQuoted(quote("unreadable")),/Cite uma mensagem/);
+ const hidden=incoming("hidden2");hidden.message.message={viewOnceMessage:{message:{conversation:"Berserk!"}}};
+ assert.equal(await b.handle(hidden),false);
+ assert.match(await b.replyQuoted(quote("hidden2")),/Cite uma mensagem/);
+});
