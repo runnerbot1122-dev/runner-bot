@@ -37,7 +37,7 @@ async function askConversation({chat,sender,sessionId,sock,provider,text,fallbac
         try{style=store.get(chat,sender);}
         catch{style="natural";console.warn("[IA:personality] settings_unavailable");}
         const messages=[
-            {role:"system",content:buildSystemPrompt(style,getBotName())+(task.degraded?"\nO histórico está temporariamente indisponível. Responda apenas com o contexto atual. Se faltar uma referência anterior, informe isso e peça o contexto necessário; não invente lembranças.":"")},
+            {role:"system",content:buildSystemPrompt(style,getBotName())+(agentContext?"\n"+require("./aiVerifiedMentions").ownMentionContext(agentContext,getBotName()):"")+(task.degraded?"\nO histórico está temporariamente indisponível. Responda apenas com o contexto atual. Se faltar uma referência anterior, informe isso e peça o contexto necessário; não invente lembranças.":"")},
             ...(freshTopic?[]:task.history.map(({role,content})=>({role,content}))),
             {role:"user",content:text}
         ];

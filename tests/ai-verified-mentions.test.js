@@ -16,3 +16,14 @@ test("actual gitplog message codec preserves verified bot and LID mentions",asyn
  const decoded=sdk.proto.Message.decode(sdk.proto.Message.encode(wire.message).finish());
  assert.deepEqual(Array.from(decoded.extendedTextMessage.contextInfo.mentionedJid),[meta,lid]);
 });
+
+test("the bot's own verified mention is identity context, not another contact",()=>{
+ const {ownMentionContext}=require("../src/utils/aiVerifiedMentions");
+ const own="555555555@s.whatsapp.net";
+ const c={...ctx,message:{...ctx.message,message:{extendedTextMessage:{text:"ele é o @555555555",contextInfo:{mentionedJid:[own]}}}}};
+ assert.match(ownMentionContext(c,"Berserk"),/são menções a você, o bot "Berserk"/);
+ assert.equal(ownMentionContext(ctx,"Berserk"),"");
+ assert.equal(ownMentionContext({...c,isInternal:true},"Berserk"),"");
+ const result=buildPayload(c,{text:"Eu sou @555555555."});
+ assert.equal(result.mentions,undefined);assert.doesNotMatch(result.text,/555555555|essa pessoa/);
+});

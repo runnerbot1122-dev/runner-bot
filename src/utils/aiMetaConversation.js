@@ -101,6 +101,9 @@ function createBridge({now=Date.now,botName=()=>require("./botNameStore").getBot
   const shape=ordinaryContent(info.quotedMessage);
   return "Diagnóstico da citação: domínio "+safe+"; identificador Meta conhecido: "+(typeof raw==="string"&&raw.replace(/:\d{1,5}@bot$/,"@bot")===META?"sim":"não")+"; texto acessível: "+(shape&&(shape.conversation||shape.extendedTextMessage?.text)?"sim":"não")+". Nenhum conteúdo ou número foi registrado.";
  }
+ function arm(key){
+  active.set(key,{until:now()+DURATION,left:MAX_TURNS,seen:new Set(),pending:new Map(),denied:new Set(),busy:false,diag:{events:0,other:0,meta:0,sent:0,last:"aguardando",shape:"não observado"}});
+ }
  function control(ctx,action){
   if(!allowed(ctx)||ctx.isGroup!==true||ctx.isInternal||ctx.aiToolCall===true||!GROUP.test(ctx.chat||""))return "Comando exclusivo do dono em grupos.";
   clean();const key=scope(ctx);if(!key)return "Sessão indisponível.";
@@ -110,7 +113,7 @@ function createBridge({now=Date.now,botName=()=>require("./botNameStore").getBot
   if(action!=="on")return "Use "+ctx.prefix+"metachat on | off | status | inspect | reply.";
   if(!policy(ctx))return "Ative chatbot tag ou all e confira as restrições do grupo.";
   if(!active.has(key)&&active.size>=MAX_GROUPS)return "Capacidade de conversas atingida.";
-  active.set(key,{until:now()+DURATION,left:MAX_TURNS,seen:new Set(),pending:new Map(),denied:new Set(),busy:false,diag:{events:0,other:0,meta:0,sent:0,last:"aguardando",shape:"não observado"}});
+  arm(key);
   return "Conversa com Meta AI ativa por 5 minutos, até 3 respostas. Peça à Meta AI para falar comigo pelo nome.";
  }
  async function handle(ctx,{explicit=false}={}){
@@ -173,7 +176,36 @@ function createBridge({now=Date.now,botName=()=>require("./botNameStore").getBot
   const handled=await handle(input,{explicit:true});
   return handled?null:"Não iniciei a resposta à mensagem citada.";
  }
- return {control,handle,observe,replyQuoted,complete};
+ // A real owner invitation can arm this bounded exchange without a command.
+ // Never let another bot, quoted instructions or ordinary mentions grant it.
+ async function natural(ctx){
+  if(ctx?.isGroup!==true||ctx.isCommand||ctx.isInternal||ctx.aiToolCall===true||!allowed(ctx)||!policy(ctx))return false;
+  const key=scope(ctx);
+  if(!key)return false;
+  const message=ctx.message?.message;
+  if(protectionReason(message))return false;
+  const info=message.extendedTextMessage?.contextInfo;
+  const raw=message.conversation||message.extendedTextMessage?.text;
+  if(typeof raw!=="string"||!raw.trim()||raw.length>1000||contextProtection(info))return false;
+  // Match an explicit conversational invitation, not a command or a question
+  // about the capability. The Meta mention must be actual incoming metadata.
+  const normalized=raw.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().trim();
+  clean();
+  const state=active.get(key);
+  if(info?.quotedMessage&&normalizedMeta(info.participant)&&/^(?:responda|responde)\s+(?:a meta ai|a meta|ela|essa mensagem|esta mensagem)[.!?]*$/u.test(normalized)){
+   if(!state||!state.pending.has(info.stanzaId))return false;
+   return (await replyQuoted(ctx))===null;
+  }
+  if(!Array.isArray(info?.mentionedJid)||!info.mentionedJid.some(normalizedMeta)||!addressed(ctx,botName()))return false;
+  if(!/\b(?:converse|conversa|fale|fala|se apresente|se apresenta|troque ideia|troca ideia|conheca)\b/u.test(normalized)||/[?]/u.test(normalized))return false;
+  if(/\b(?:nao|pare|para de|sem)\b/u.test(normalized))return false;
+  if(state?.busy||(!state&&active.size>=MAX_GROUPS))return false;
+  // Do not reset deduplication or quotas during an existing window. A
+  // subsequent human invitation can start a new window after it expires.
+  if(!state)arm(key);
+  return false;
+ }
+ return {control,handle,observe,replyQuoted,complete,natural};
 }
 const bridge=createBridge();
-module.exports={META,createBridge,platformText,metaIdentity,decodeContent,handle:bridge.handle,control:bridge.control,observe:bridge.observe,replyQuoted:bridge.replyQuoted,complete:bridge.complete};
+module.exports={META,createBridge,platformText,metaIdentity,decodeContent,handle:bridge.handle,control:bridge.control,observe:bridge.observe,replyQuoted:bridge.replyQuoted,complete:bridge.complete,natural:bridge.natural};

@@ -222,7 +222,10 @@ async function answerWithPresence(ctx,provider){
 }
 const route=createRouter({settings,allow,botName:getBotName,getMode,answer,sendSticker,onCapacity:ctx=>sendText(ctx,{text:"O servidor está ocupado neste momento. Não iniciei esse pedido."})});
 async function processNaturalMessage(ctx){
-    try{return await route(ctx);}
+    try{
+        if(await require("./aiMetaConversation").natural(ctx))return true;
+        return await route(ctx);
+    }
     catch(error){console.error("[IA:chatbot]",error.code||"internal_error");return false;}
 }
 module.exports={processNaturalMessage,stickerBytes};

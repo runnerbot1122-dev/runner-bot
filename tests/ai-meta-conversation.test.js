@@ -168,3 +168,18 @@ test("owner-selected visible quote of an observed metadata-only Meta notificatio
  assert.equal(await b.handle(blocked),false);delete blocked.message.message;assert.equal(await b.handle(blocked),false);
  assert.equal(await b.complete(incoming("protected","Oi Berserk")),false);
 });
+
+test("a verified human invitation automatically arms a bounded Meta conversation",async()=>{
+ const sent=[];
+ const b=createBridge({botName:()=>"Berserk",config:()=>({mode:"tag"}),allowed:c=>c.isOwner===true,permitted:()=>true,addressed:c=>/berserk/i.test(c.text),ask:async()=>({text:"Oi!"}),send:async(c,t)=>{sent.push(t);return {key:{id:"out",remoteJid:c.chat,fromMe:true}};}});
+ const invite={...owner,text:"@867051314767696 converse com o Berserk",message:{message:{extendedTextMessage:{text:"@867051314767696 converse com o Berserk",contextInfo:{mentionedJid:[META]}}}}};
+ assert.equal(await b.natural({...invite,isOwner:false}),false);assert.match(b.control(owner,"status"),/desativada/);
+ assert.equal(await b.natural({...invite,message:{message:{conversation:invite.text}}}),false);assert.match(b.control(owner,"status"),/desativada/);
+ assert.equal(await b.natural(invite),false);assert.match(b.control(owner,"status"),/3 respostas restantes/);
+ assert.equal(await b.handle(incoming("auto","Oi Berserk!")),true);
+ await b.natural(invite);assert.match(b.control(owner,"status"),/2 respostas restantes/);
+ const absent=incoming("missing");delete absent.message.message;assert.equal(await b.handle(absent),false);
+ const quote={...owner,text:"responda a Meta AI",message:{message:{extendedTextMessage:{text:"responda a Meta AI",contextInfo:{participant:META,stanzaId:"missing",quotedMessage:{conversation:"Oi!"}}}}}};
+ assert.equal(await b.natural(quote),true);assert.equal(sent.length,2);
+ assert.equal(await b.natural(quote),false);assert.equal(sent.length,2);
+});
