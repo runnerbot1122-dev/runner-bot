@@ -1,15 +1,23 @@
 {
   "schema": 1,
-  "revision": "de9bf337ba1570bea2cf4deef1646b0f913fa006",
+  "revision": "a1beca2dcf19f19ae7905563db63ca6690017c5b",
   "from": {
+    "de9bf337ba1570bea2cf4deef1646b0f913fa006": [
+      "releases/altare-approved.json",
+      "src/core/connection.js",
+      "src/utils/aiMetaConversation.js",
+      "tests/ai-meta-conversation.test.js"
+    ],
     "62a8a570fc7df58c420628d197f0153431d773cb": [
       "releases/altare-approved.json",
+      "src/core/connection.js",
       "src/utils/aiMetaConversation.js",
       "tests/ai-meta-conversation.test.js"
     ],
     "28815dddb122f353bd1f736d1f2d9564e8be0be4": [
       "releases/altare-approved.json",
       "src/commands/owner/metachat.js",
+      "src/core/connection.js",
       "src/utils/aiMetaConversation.js",
       "tests/ai-meta-conversation.test.js"
     ],
