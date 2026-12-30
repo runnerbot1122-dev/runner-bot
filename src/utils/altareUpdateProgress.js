@@ -22,7 +22,7 @@ function progressKey(key,chat){
  if(!key||key.fromMe!==true||key.remoteJid!==chat||! /^[0-9]+@(s\.whatsapp\.net|lid)$/.test(chat)||typeof key.id!=="string"||! /^[A-Za-z0-9_-]{1,128}$/.test(key.id))return null;
  return {remoteJid:chat,id:key.id,fromMe:true};
 }
-const errors={SUPERVISOR_UNAVAILABLE:"Launcher permanente ainda não está ativo.",SUPERVISOR_BUSY:"Já existe uma operação administrativa.",SUPERVISOR_TIMEOUT:"Consulta ao launcher expirou.",RELEASE_PLAN_UNAVAILABLE:"Nenhuma revisão aprovada disponível.",RELEASE_BASE_NOT_APPROVED:"A revisão atual não possui atualização aprovada.",INVALID_TICKET:"Solicitação expirada."};
+const errors={RELEASE_ALREADY_CURRENT:"Você já está na última revisão aprovada.",SUPERVISOR_UNAVAILABLE:"Launcher permanente ainda não está ativo.",SUPERVISOR_BUSY:"Já existe uma operação administrativa.",SUPERVISOR_TIMEOUT:"Consulta ao launcher expirou.",RELEASE_PLAN_UNAVAILABLE:"Nenhuma revisão aprovada disponível.",RELEASE_BASE_NOT_APPROVED:"A revisão atual não possui atualização aprovada.",INVALID_TICKET:"Solicitação expirada."};
 function createUpdateCommand({client=createClient(),isAltare=()=>process.env.RUNNER_HOST==="altare",getName=()=>require("./botNameStore").getBotName()}={}){
  return {name:"atualizar",description:"Atualiza pelo launcher com progresso ao vivo",async execute(ctx){
   if(!allowed(ctx)||ctx.isInternal||ctx.aiToolCall===true){await ctx.reply("Disponível somente no privado do dono.");return {ok:false};}
