@@ -327,16 +327,21 @@ test("AI release updates only the activated Gitplog checkout with exact reviewed
    const expectedChecks=paths.filter(p=>/\.(?:js|cjs|mjs)$/.test(p));
    for(const name of expectedChecks)assert.ok(calls.some(a=>a[0]==="--check"&&a[1]===name),"missing syntax validation: "+name);
    if(base==="281bead68258b86f9291a1360052dccdae09b200"){
-    assert.equal(paths.length,15);
+    assert.equal(paths.length,18);
     assert.ok(paths.includes("figurinha-com-som/lib/soundSticker.mjs"));
     assert.ok(paths.includes("src/utils/runnerMediaFlow.js"));
     assert.ok(!paths.includes("src/utils/aiProviders.js"));
    }
    if(base==="d0985de5ba829d6af11159a105f154e5d23ae10b"){
-    assert.equal(paths.length,7);
+    assert.equal(paths.length,10);
     assert.ok(paths.includes("src/utils/runnerApi.js"));
     assert.ok(paths.includes("packages/runner-baileys/gitplog-sound-sticker.js"));
     assert.ok(!paths.includes("figurinha-com-som/lib/soundSticker.mjs"));
+   }
+   if(base==="0b782586d327775903b4a72ea26453e57831f93e"||base==="2c8c210ddb6b8561c0598a59ded943297bbe3763"){
+    assert.ok(paths.includes("src/utils/runnerLocalMedia.js"));
+    assert.ok(paths.includes("src/commands/member/play.js"));
+    assert.ok(paths.includes("tests/runner-local-media.test.js"));
    }
    assert.ok(calls.some(a=>a.includes("check-lock")));
    const count=calls.length;upgradeExistingAi(options);assert.ok(!calls.slice(count).some(a=>a.includes("checkout")||a.includes("fetch")));
