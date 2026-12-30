@@ -343,6 +343,11 @@ test("AI release updates only the activated Gitplog checkout with exact reviewed
     assert.ok(paths.includes("src/commands/member/play.js"));
     assert.ok(paths.includes("tests/runner-local-media.test.js"));
    }
+   if(base==="e663098a5ff8b59894070cebf3cc156b681fb09b"||base==="3fe325f0dc64ca1ef120bb74d529b4fa8dea62e4"){
+    assert.ok(paths.includes("src/utils/runnerLocalMedia.js"));
+    assert.ok(paths.includes("src/utils/runnerMediaFlow.js"));
+    assert.ok(paths.includes("tests/runner-local-media.test.js"));
+   }
    assert.ok(calls.some(a=>a.includes("check-lock")));
    const count=calls.length;upgradeExistingAi(options);assert.ok(!calls.slice(count).some(a=>a.includes("checkout")||a.includes("fetch")));
    assert.deepEqual(inventory(auth),before);
