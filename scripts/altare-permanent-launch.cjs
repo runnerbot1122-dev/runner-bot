@@ -1567,6 +1567,7 @@ async function supervisePermanent({root,env,release,manager,initial}){
  }catch(e){
   // Initial migration has no compatible supervised previous child. Restore code
   // while stopped; the original launcher remains a separate recovery option.
+  try{if(runtime.status().running&&!runtime.status().busy)await runtime.close();}catch{}
   try{manager.ensure();manager.durable.initialize(AI_REVISION);}catch{}
   throw e;
  }
@@ -1668,6 +1669,6 @@ if(require.main===module){
  let release;
  try{release=acquireLock(__dirname);}
  catch{console.error("[GITPLOG] MIGRATION_LOCKED");process.exit(1);}
- main(release).catch(e=>{release();const message=String(e.code||e.message||"UNKNOWN");console.error("[GITPLOG] LAUNCH_FAILED "+(/^[A-Z0-9_]{1,80}$/.test(message)?message:"VERIFICATION_FAILED"));process.exitCode=1;});
+ main(release).catch(e=>{try{assertStopped(oldDir);assertStopped(dir);release();}catch{console.error("[MANAGER] LOCK_RETAINED_ACTIVE_PROCESS");}const message=String(e.code||e.message||"UNKNOWN");console.error("[GITPLOG] LAUNCH_FAILED "+(/^[A-Z0-9_]{1,80}$/.test(message)?message:"VERIFICATION_FAILED"));process.exitCode=1;});
 }
 module.exports={PERMANENT_BASELINE,PERMANENT_BOOTSTRAP_PATHS,permanentModule,permanentRelease,supervisePermanent,TARGET,applyGitplogProfile,acquireLock,inventory,copyAuth,applyLocalVoicePolicy,summarizeAiRuntime,prepareInstall,recordActivation,assertMigrationContinuity,checkAuthCopy,run,commandStage,failureReason,nativeFailurePackage,installDependencies,recoverCanvas,assertReviewedLifecycles,smokeNativeDependencies,npmErrorCode,npmTransportEnv,npmDiagnosticLines,createNpmInstallPolicy,authInventorySummary,validateAuthInventory,safeAuthBasename,MENU_REVISION,MENU_UPDATE_PATHS,upgradeExistingMenu,AI_REVISION,AI_UPDATE_PATHS,upgradeExistingAi,validateRuntimeChanges,beginDistubeUpdate,verifyDistube,DISTUBE_VERSION,DISTUBE_INTEGRITY};
