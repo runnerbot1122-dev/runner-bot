@@ -1,15 +1,15 @@
 "use strict";
 
 const { randomUUID } = require("node:crypto");
-const { buscarYoutube, baixarAudio } = require("./runnerApi");
+const { localMedia } = require("./runnerLocalMedia");
 
 const TYPES = { audio: "mp3", document: "mp3", video: "mp4" };
 const TOKEN = /^[a-f0-9]{32}$/;
 
 function createFlow({
     logger = console,
-    searchTracks = buscarYoutube,
-    downloadTrack = baixarAudio,
+    searchTracks = localMedia.searchTracks,
+    downloadTrack = localMedia.downloadTrack,
     now = Date.now,
     ttlMs = 300000,
     maxMenus = 500,
@@ -46,6 +46,14 @@ function createFlow({
     }
 
     function message(error, stage) {
+        if(error?.code === "PLAY_LOCAL_TIMEOUT") return "A consulta ou conversão demorou mais que o esperado.";
+        if(error?.code === "PLAY_LOCAL_DOWNLOAD_FAILED") return "Não consegui receber o áudio do provedor.";
+        if(error?.code === "PLAY_SEARCH_FAILED") return "Não consegui concluir a pesquisa.";
+        if(error?.code === "PLAY_CONVERSION_FAILED") return "Não consegui converter o arquivo em MP3.";
+        if(error?.code === "PLAY_SDK_UNAVAILABLE") return "O processador de mídia não está disponível neste servidor.";
+        if(error?.code === "PLAY_DURATION_LIMIT") return "A faixa excede a duração suportada pelo processamento.";
+        if(error?.code === "PLAY_INPUT_TOO_LARGE") return "O arquivo excede o tamanho suportado pelo processamento.";
+        if(error?.code === "PLAY_INVALID_VIDEO" || error?.code === "PLAY_NO_AUDIO") return "Não encontrei áudio disponível para este vídeo.";
         if(error?.status === 401) return "A API de mídia recusou a autenticação (HTTP 401). O endereço ou as credenciais do serviço precisam ser conferidos.";
         if(error?.code === "PLAY_API_CONFIG_INVALID") return "A configuração de autenticação da API de mídia está incompleta ou inválida.";
         if (error?.code === "PLAY_BUSY") {
