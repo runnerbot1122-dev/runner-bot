@@ -6,7 +6,9 @@ const credit="Based on @gitplog/GO by Gitplog";
 function fail(code){return Object.assign(new Error(code),{code});}
 function prepareGitplogTable(input){
  const table=normalizeTable(input);
- return {table:{...table,footer:credit}};
+ // Attribution is retained in source and docs/third-party-credits.md.
+ // Do not add an application-level footer; keep any SDK-native behavior intact.
+ return {table};
 }
 function createGitplogTableAdapter(socket,{enabled=false}={}){
  const submit=socket?.sendRichAIResponse;
