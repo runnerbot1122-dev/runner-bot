@@ -1,5 +1,5 @@
 "use strict";
-const {allowed}=require("./aiDeveloperInspector");
+const {allowedOwnerChat:allowed}=require("./aiOwnerChatAccess");
 const {installedCommit}=require("./altareAdmin");
 const {readApprovedPlan}=require("../../scripts/altare-reviewed-release.cjs");
 const {progressKey}=require("./altareUpdateProgress");
@@ -27,7 +27,7 @@ function resultText(r,prefix,supervised){
 }
 function createPreviewCommand({revision=installedCommit,readPlan=readApprovedPlan,getName=()=>require("./botNameStore").getBotName(),supervised=()=>process.env.RUNNER_HOST==="altare"&&process.env.RUNNER_SUPERVISOR==="true"}={}){
  return {name:["checkupdate","checkup","veratualizacao"],description:"Consulta revisões aprovadas sem modificar o bot",async execute(ctx){
-  if(!allowed(ctx)||ctx.isInternal||ctx.aiToolCall===true){await ctx.reply("Disponível somente no privado do dono.");return {ok:false};}
+  if(!allowed(ctx)||ctx.isInternal||ctx.aiToolCall===true){await ctx.reply("Comando exclusivo do dono do bot.");return {ok:false};}
   if(ctx.args?.length){await ctx.reply("Use "+ctx.prefix+"checkupdate sem argumentos.");return {ok:false};}
   const name=getName(),send=payload=>ctx.sock.sendMessage(ctx.chat,payload);
   let key=null,last=0;
