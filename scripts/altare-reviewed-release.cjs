@@ -17,7 +17,7 @@ function safePath(p){
    && /\.(?:js|cjs|mjs|json|md|yml|yaml)$/.test(p);
 }
 function validatePlan(value){
- if(!value||typeof value!=="object"||Array.isArray(value)||Object.keys(value).sort().join(",")!=="from,revision,schema"||value.schema!==1||!SHA.test(value.revision)||!value.from||typeof value.from!=="object"||Array.isArray(value.from))throw fail("RELEASE_PLAN_INVALID");
+ if(!value||typeof value!=="object"||Array.isArray(value)||Object.keys(value).sort().join(",")!=="from,revision,schema"||value.schema!==1||(typeof value.revision!=="string"||!SHA.test(value.revision))||!value.from||typeof value.from!=="object"||Array.isArray(value.from))throw fail("RELEASE_PLAN_INVALID");
  const entries=Object.entries(value.from);
  if(!entries.length||entries.length>30)throw fail("RELEASE_PLAN_INVALID");
  const from=Object.create(null);
@@ -74,13 +74,13 @@ function applyReviewedRelease({plan,git,ensureStopped,validate}){
  ensureStopped();
  if(git(statusArgs))throw fail("RELEASE_LOCAL_CHANGES");
  try{
-  git(["-c","core.hooksPath=/dev/null","checkout","--detach",approved.revision]);
+  git(["-c","core.hooksPath=/dev/null","checkout","--no-overwrite-ignore","--detach",approved.revision]);
   if(git(["rev-parse","HEAD"])!==approved.revision)throw fail("RELEASE_HEAD_MISMATCH");
   validate({revision:approved.revision,paths});
   return {status:"updated",revision:approved.revision,previous:before};
  }catch{
   ensureStopped();
-  if(git(["rev-parse","HEAD"])!==before)git(["-c","core.hooksPath=/dev/null","checkout","--detach",before]);
+  if(git(["rev-parse","HEAD"])!==before)git(["-c","core.hooksPath=/dev/null","checkout","--no-overwrite-ignore","--detach",before]);
   if(git(["rev-parse","HEAD"])!==before||git(statusArgs))throw fail("RELEASE_ROLLBACK_FAILED");
   validate({revision:before,paths:[]});
   throw fail("RELEASE_VALIDATION_ROLLED_BACK");
