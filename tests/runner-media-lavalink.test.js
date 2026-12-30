@@ -1,0 +1,55 @@
+"use strict";
+const test=require("node:test"),assert=require("node:assert/strict");
+const fs=require("node:fs/promises");
+const {createLavalinkMedia}=require("../src/utils/runnerLavalinkMedia");
+const {createFlow}=require("../src/utils/runnerMediaFlow");
+const id="abcdefghijk", link="https://www.youtube.com/watch?v="+id;
+const info={identifier:id,sourceName:"youtube",title:"Fixture",author:"Fixture",length:1000,isStream:false};
+const fixture={info};
+const env={LAVALINK_PASSWORD:"fixture-password"};
+function setup(overrides={}) {
+  const calls=[];
+  const media=createLavalinkMedia({env,nodeFactory:()=>({rawRequest:async(p,modify)=>{
+    const options={};modify(options);calls.push(p);assert.equal(options.redirect,"error");
+    return {response:Response.json({loadType:"search",data:[fixture]})};
+  }}),fetcher:async(url,options)=>{
+    calls.push(url);assert.equal(options.headers.Authorization,env.LAVALINK_PASSWORD);
+    return new Response(Buffer.from("fixture"),{headers:{"content-type":"audio/webm"}});
+  },convert:async(input,output)=>{assert.equal(await fs.readFile(input,"utf8"),"fixture");await fs.writeFile(output,"OggSfixture");},...overrides});
+  return {media,calls};
+}
+test("search uses Lavalink REST and normalizes the first track",async()=>{
+  const {media,calls}=setup();const tracks=await media.searchTracks("one & two");
+  assert.equal(tracks[0].link,link);assert.equal(tracks[0].duration_ms,1000);
+  assert.equal(calls[0],"/loadtracks?identifier=ytsearch%3Aone%20%26%20two");
+});
+test("stream downloads locally and returns Opus payload",async()=>{
+  const {media,calls}=setup();const r=await media.downloadTrack(link);
+  assert.equal(r.format,"ogg");assert.equal(r.mimetype,"audio/ogg; codecs=opus");
+  assert.equal(r.buffer.toString(),"OggSfixture");assert.equal(calls[1],"http://127.0.0.1:2333/youtube/stream/"+id);
+});
+test("stream denial is not retried",async()=>{
+  let attempts=0;const {media}=setup({fetcher:async()=>{attempts++;return new Response("denied",{status:403});}});
+  await assert.rejects(media.downloadTrack(link),{code:"PLAY_LAVALINK_STREAM",status:403});assert.equal(attempts,1);
+});
+test("invalid configuration and non-YouTube link fail closed",async()=>{
+  const {media}=setup({env:{}});await assert.rejects(media.searchTracks("fixture"),{code:"PLAY_LAVALINK_CONFIG"});
+  await assert.rejects(media.downloadTrack("https://example.invalid/file"),{code:"PLAY_INVALID_VIDEO"});
+});
+test("queue serializes selected audio and document and preserves Opus MIME",async()=>{
+  const {media}=setup(), sent=[], menus=[];
+  let unblock;const barrier=new Promise(r=>unblock=r);let count=0;
+  const flow=createFlow({queueLimit:2,searchTracks:media.searchTracks,
+    downloadTrack:async link=>{count++;if(count===1)await barrier;return media.downloadTrack(link);}});
+  const ctx={chat:"chat",sender:"user",sock:{},sessionId:"session",args:["fixture"],prefix:"7",replyNYX:async()=>{},message:{}};
+  const render=async(_,__,___,token)=>menus.push(token);
+  const send=async(_,__,p)=>{if(p.audio||p.document)sent.push(p);};
+  await flow.search(ctx,render);await flow.search(ctx,render);
+  const a=flow.choose({...ctx,args:["audio",menus[0]]},send);
+  const b=flow.choose({...ctx,args:["document",menus[1]]},send);
+  await new Promise(r=>setImmediate(r));assert.equal(count,1);
+  unblock();await Promise.all([a,b]);
+  assert.equal(count,2);assert.equal(sent.length,2);
+  assert.equal(sent[0].mimetype,"audio/ogg; codecs=opus");assert.equal(sent[0].ptt,false);
+  assert.equal(sent[1].mimetype,"audio/ogg; codecs=opus");assert.match(sent[1].fileName,/\.ogg$/);
+});

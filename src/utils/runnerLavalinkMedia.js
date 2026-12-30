@@ -1,0 +1,163 @@
+"use strict";
+const fs = require("node:fs/promises");
+const { createWriteStream } = require("node:fs");
+const { Readable, Transform } = require("node:stream");
+const { pipeline } = require("node:stream/promises");
+const { execFile } = require("node:child_process");
+const { promisify } = require("node:util");
+const path = require("node:path");
+const os = require("node:os");
+const exec = promisify(execFile);
+const ID = /^[A-Za-z0-9_-]{11}$/;
+const MAX_INPUT = 24 * 1024 * 1024;
+const MAX_OUTPUT = 12 * 1024 * 1024;
+const MAX_DURATION = 600000;
+const fail = (code, status) => Object.assign(Error(code), { code, ...(status ? { status } : {}) });
+const watch = id => "https://www.youtube.com/watch?v=" + id;
+const safeText = (v, n) => String(v || "").replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0,n);
+
+function config(env) {
+    const port = Number(env.LAVALINK_PORT || 2333);
+    const password = env.LAVALINK_PASSWORD;
+    // Intentionally loopback-only: never expose the authenticated media API.
+    if (!Number.isInteger(port) || port < 1 || port > 65535 ||
+        typeof password !== "string" || !password.trim() || /[\r\n]/.test(password)) {
+        throw fail("PLAY_LAVALINK_CONFIG");
+    }
+    return { port, password, base: "http://127.0.0.1:" + port };
+}
+function videoId(value) {
+    if (typeof value !== "string") return null;
+    if (ID.test(value)) return value;
+    try {
+        const u = new URL(value);
+        if (u.protocol !== "https:" || u.username || u.password || u.port) return null;
+        const id = u.hostname === "youtu.be" ? u.pathname.slice(1) :
+            ["youtube.com","www.youtube.com","m.youtube.com"].includes(u.hostname) && u.pathname === "/watch" ? u.searchParams.get("v") : null;
+        return ID.test(id || "") ? id : null;
+    } catch { return null; }
+}
+function normalize(info) {
+    if (!info || info.sourceName !== "youtube" || !ID.test(info.identifier || "") ||
+        info.isStream || !Number.isFinite(info.length) || info.length <= 0 || info.length > MAX_DURATION) return null;
+    const id = info.identifier;
+    return { videoId: id, link: watch(id), title: safeText(info.title,200) || "Áudio",
+        artist: safeText(info.author,120), duration_ms: info.length,
+        thumbnailUrl: "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg" };
+}
+function parseTracks(result) {
+    if (result?.loadType === "empty") return [];
+    if (result?.loadType === "track") return [result.data];
+    if (result?.loadType === "search" && Array.isArray(result.data)) return result.data;
+    throw fail("PLAY_LAVALINK_SEARCH");
+}
+function bounded(max) {
+    let total = 0;
+    return new Transform({transform(chunk, _, cb) {
+        total += chunk.length;
+        cb(total > max ? fail("PLAY_INPUT_TOO_LARGE") : null, chunk);
+    }});
+}
+function createNode(c, env) {
+    try {
+        // Install the SDK in a persistent directory outside the frozen Gitplog checkout.
+        const dir = env.LAVALINK_CLIENT_DIR;
+        const { LavalinkManager } = dir
+            ? require(path.join(path.resolve(dir), "node_modules", "lavalink-client"))
+            : require("lavalink-client");
+        const manager = new LavalinkManager({
+            nodes: [{id:"runner-rest",host:"127.0.0.1",port:c.port,authorization:c.password,secure:false}],
+            sendToShard: () => {}
+        });
+        const node = manager.nodeManager.nodes.get("runner-rest");
+        if (typeof node?.rawRequest !== "function") throw Error("SDK");
+        return node;
+    } catch { throw fail("PLAY_LAVALINK_CONFIG"); }
+}
+async function convertOpus(input, output, signal, expectedMs) {
+    try {
+        await exec("ffmpeg", ["-nostdin","-hide_banner","-loglevel","error",
+            "-protocol_whitelist","file,pipe","-threads","1","-i",input,
+            "-map","0:a:0","-vn","-sn","-dn","-map_metadata","-1",
+            "-c:a","libopus","-b:a","96k","-ar","48000","-ac","1","-threads","1",
+            "-fs",String(MAX_OUTPUT),"-t","602","-f","ogg",output],
+            {signal,timeout:45000,maxBuffer:65536});
+        const st = await fs.stat(output);
+        if (!st.isFile() || !st.size || st.size >= MAX_OUTPUT) throw Error("SIZE");
+        const {stdout} = await exec("ffprobe", ["-v","error","-protocol_whitelist","file,pipe",
+            "-select_streams","a:0","-show_entries","stream=codec_name:format=duration,format_name",
+            "-of","json",output], {signal,timeout:5000,maxBuffer:65536});
+        const p = JSON.parse(stdout), seconds = Number(p.format?.duration);
+        if (p.streams?.[0]?.codec_name !== "opus" || p.format?.format_name !== "ogg" ||
+            !Number.isFinite(seconds) || seconds <= 0 || seconds > 602 ||
+            Math.abs(seconds - expectedMs / 1000) > Math.max(3, expectedMs / 1000 * 0.05)) throw Error("INVALID");
+    } catch {
+        throw fail(signal.aborted ? "PLAY_LOCAL_TIMEOUT" : "PLAY_LAVALINK_CONVERSION");
+    }
+}
+function createLavalinkMedia({env=process.env, nodeFactory=createNode, fetcher=fetch, convert=convertOpus}={}) {
+    let node, nodeKey, searching = false, downloading = false;
+    async function load(query) {
+        const c = config(env);
+        const key = JSON.stringify([c.port,c.password,env.LAVALINK_CLIENT_DIR]);
+        if (!node || nodeKey !== key) { node = nodeFactory(c,env); nodeKey = key; }
+        const direct = videoId(query);
+        const identifier = direct ? watch(direct) : "ytsearch:" + query;
+        const signal = AbortSignal.timeout(15000);
+        try {
+            const { response } = await node.rawRequest("/loadtracks?identifier=" + encodeURIComponent(identifier),
+                options => { options.signal=signal; options.redirect="error"; });
+            if (!response.ok) { await response.body?.cancel(); throw fail("PLAY_LAVALINK_SEARCH",response.status); }
+            const items = parseTracks(await response.json()).map(t=>normalize(t?.info)).filter(Boolean);
+            return direct ? items.filter(t=>t.videoId===direct) : items;
+        } catch(e) {
+            if (e?.code?.startsWith("PLAY_")) throw e;
+            throw fail(signal.aborted ? "PLAY_LOCAL_TIMEOUT" : "PLAY_LAVALINK_SEARCH");
+        }
+    }
+    async function searchTracks(query) {
+        if (typeof query !== "string" || !query.trim() || query.length > 200) throw fail("PLAY_QUERY_TOO_LONG");
+        if (searching) throw fail("PLAY_BUSY");
+        searching=true;
+        try { return await load(query.trim()); } finally { searching=false; }
+    }
+    async function downloadTrack(link) {
+        const id = videoId(link);
+        if (!id) throw fail("PLAY_INVALID_VIDEO");
+        if (downloading) throw fail("PLAY_BUSY");
+        downloading=true;
+        let dir, body, phase="metadata";
+        const signal=AbortSignal.timeout(120000);
+        try {
+            const c=config(env), tracks=await load(id), track=tracks[0];
+            if (!track) throw fail("PLAY_INVALID_VIDEO");
+            dir=await fs.mkdtemp(path.join(os.tmpdir(),"runner-lavalink-"));
+            const input=path.join(dir,"input.media"), output=path.join(dir,"output.ogg");
+            phase="stream";
+            const res=await fetcher(c.base+"/youtube/stream/"+id,{headers:{Authorization:c.password},redirect:"error",signal});
+            body=res.body;
+            if (!res.ok || !body) throw fail("PLAY_LAVALINK_STREAM",res.status);
+            const mime=(res.headers.get("content-type")||"").toLowerCase();
+            const length=Number(res.headers.get("content-length"));
+            if (!/^(audio\/|video\/|application\/octet-stream)/.test(mime)) throw fail("PLAY_LAVALINK_STREAM");
+            if (length>MAX_INPUT) throw fail("PLAY_INPUT_TOO_LARGE");
+            await pipeline(Readable.fromWeb(body),bounded(MAX_INPUT),createWriteStream(input,{flags:"wx",mode:0o600}),{signal});
+            phase="conversion";
+            await convert(input,output,signal,track.duration_ms);
+            const st=await fs.stat(output);
+            if (!st.isFile() || st.size<1 || st.size>=MAX_OUTPUT) throw fail("PLAY_MP3_INVALID");
+            const buffer=await fs.readFile(output);
+            if (buffer.subarray(0,4).toString()!=="OggS") throw fail("PLAY_LAVALINK_CONVERSION");
+            return {...track,buffer,format:"ogg",mimetype:"audio/ogg; codecs=opus",
+                fileName:(track.title.replace(/[\\/:*?"<>|]/g,"_").slice(0,90)||"audio")+".ogg"};
+        } catch(e) {
+            if (e?.code?.startsWith("PLAY_")) throw e;
+            throw fail(signal.aborted?"PLAY_LOCAL_TIMEOUT":phase==="conversion"?"PLAY_LAVALINK_CONVERSION":"PLAY_LAVALINK_STREAM");
+        } finally {
+            if (body && !body.locked) await body.cancel().catch(()=>{});
+            try { if(dir) await fs.rm(dir,{recursive:true,force:true}); } finally { downloading=false; }
+        }
+    }
+    return {searchTracks,downloadTrack};
+}
+module.exports={createLavalinkMedia,lavalinkMedia:createLavalinkMedia(),convertOpus};

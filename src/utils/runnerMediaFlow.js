@@ -2,6 +2,8 @@
 
 const { randomUUID } = require("node:crypto");
 const { localMedia } = require("./runnerLocalMedia");
+const { lavalinkMedia } = require("./runnerLavalinkMedia");
+const useLavalink = () => process.env.PLAY_PROVIDER === "lavalink";
 
 const TYPES = { audio: "mp3", document: "mp3", video: "mp4" };
 const TOKEN = /^[a-f0-9]{32}$/;
@@ -13,10 +15,14 @@ function createFlow({
     now = Date.now,
     ttlMs = 300000,
     maxMenus = 500,
-    maxActive = 1
+    maxActive = 1,
+    queueLimit = 0,
+    perChatLimit = 4
 } = {}) {
     const menus = new Map();
     let active = 0;
+    let tail = Promise.resolve();
+    const pendingByChat = new Map();
 
     function same(ctx, menu) {
         return Boolean(
@@ -49,6 +55,10 @@ function createFlow({
     }
 
     function message(error, stage) {
+        if(error?.code === "PLAY_LAVALINK_CONFIG") return "O servidor Lavalink ainda não está configurado.";
+        if(error?.code === "PLAY_LAVALINK_SEARCH") return "O Lavalink não conseguiu concluir a pesquisa.";
+        if(error?.code === "PLAY_LAVALINK_STREAM") return "O Lavalink não entregou o áudio. Você pode abrir a faixa pelo link do menu.";
+        if(error?.code === "PLAY_LAVALINK_CONVERSION") return "Não consegui validar o áudio em Opus.";
         if(error?.code === "PLAY_LOCAL_TIMEOUT") return "A consulta ou conversão demorou mais que o esperado.";
         if(error?.providerCode === "BOT_CHECK" || error?.providerCause === "BOT_CHECK") return "O YouTube recusou a solicitação automatizada. Você pode abrir a faixa pelo link do menu.";
         if(error?.code === "PLAY_LOCAL_DOWNLOAD_FAILED") return "Não consegui receber o áudio do provedor.";
@@ -160,14 +170,23 @@ function createFlow({
                 "❌ Opção inválida ou expirada. Faça uma nova pesquisa com " + ctx.prefix + "play."
             );
         }
-        if (active >= maxActive) {
+        const scope = JSON.stringify([ctx.sessionId || "", ctx.chat]);
+        const chatCount = pendingByChat.get(scope) || 0;
+        if (active >= maxActive + queueLimit || (queueLimit && chatCount >= perChatLimit)) {
             return reply(ctx, "⏳ Já existe um processamento ativo. Tente novamente em instantes.");
         }
 
         menus.delete(token);
         active++;
+        pendingByChat.set(scope, chatCount + 1);
+        const previous = tail;
+        let release;
+        if (queueLimit) tail = new Promise(resolve => { release = resolve; });
+        const position = active;
         let stage = "download_notice";
         try {
+            if (queueLimit && position > 1) await reply(ctx, "⏳ Pedido na fila: " + position + ".");
+            if (queueLimit) await previous;
             await reply(ctx, "⏳ Preparando a mídia...");
 
             stage = "download";
@@ -187,7 +206,7 @@ function createFlow({
             } else if (type === "audio") {
                 payload.audio = arquivo.buffer;
                 payload.ptt = false;
-                payload.mimetype = "audio/mpeg";
+                payload.mimetype = arquivo.mimetype || "audio/mpeg";
             } else {
                 payload.video = arquivo.buffer;
                 payload.caption = "🎬 " + titulo;
@@ -217,12 +236,19 @@ function createFlow({
             diagnostic(stage, error);
             await reply(ctx, message(error, stage));
         } finally {
+            if (queueLimit) { await previous; release(); }
             active--;
+            const remaining = (pendingByChat.get(scope) || 1) - 1;
+            if (remaining) pendingByChat.set(scope, remaining); else pendingByChat.delete(scope);
         }
     }
 
     return { search, choose };
 }
 
-const flow = createFlow();
+const flow = createFlow({
+    searchTracks: query => (useLavalink() ? lavalinkMedia : localMedia).searchTracks(query),
+    downloadTrack: link => (useLavalink() ? lavalinkMedia : localMedia).downloadTrack(link),
+    queueLimit: useLavalink() ? 19 : 0
+});
 module.exports = { createFlow, flow };
