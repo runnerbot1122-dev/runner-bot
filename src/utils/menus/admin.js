@@ -36,6 +36,8 @@ ${secao("ᴍᴇᴍʙʀᴏs", [
     "ban",
     "banfake",
     "banghost",
+    "addmeta",
+    "addai",
     "promover",
     "rebaixar",
     "mute",
