@@ -940,8 +940,8 @@ function summarizeAiRuntime(env){
 
 // Permanent supervisor: implementation bundled from the reviewed baseline.
 // It never loads supervisor code from a mutable candidate checkout.
-const PERMANENT_BASELINE="2dfee7e401026e3d9a90b4b1daf582bfa83724a7";
-const PERMANENT_BOOTSTRAP_PATHS=Object.freeze(["scripts/altare-durable-release.cjs","scripts/altare-gitplog-launch.cjs","scripts/altare-reviewed-release.cjs","scripts/altare-supervisor-adapters.cjs","scripts/altare-supervisor-runtime.cjs","src/commands/owner/atualizar.js","src/commands/owner/diagnostico.js","src/commands/owner/logs.js","src/commands/owner/rollback.js","src/commands/owner/versao.js","src/core/connection.js","src/utils/altareAdmin.js","src/utils/altareSupervisorCommands.js","src/utils/altareSupervisorDelivery.js","src/utils/altareSupervisorProtocol.js","src/utils/altareUpdateProgress.js","tests/altare-admin.test.js","tests/altare-durable-release.test.js","tests/altare-gitplog-launch.test.js","tests/altare-reviewed-release.test.js","tests/altare-supervisor-adapters.test.js","tests/altare-supervisor-protocol.test.js","tests/altare-supervisor-runtime.test.js","tests/altare-update-progress.test.js"]);
+const PERMANENT_BASELINE="1005140edec24834b15b6fdbcbd551befcaa6241";
+const PERMANENT_BOOTSTRAP_PATHS=Object.freeze(["docs/altare-permanent-manager.md","scripts/altare-durable-release.cjs","scripts/altare-gitplog-launch.cjs","scripts/altare-permanent-launch.cjs","scripts/altare-reviewed-release.cjs","scripts/altare-supervisor-adapters.cjs","scripts/altare-supervisor-runtime.cjs","src/commands/owner/atualizar.js","src/commands/owner/checkupdate.js","src/commands/owner/diagnostico.js","src/commands/owner/logs.js","src/commands/owner/reiniciar.js","src/commands/owner/rollback.js","src/commands/owner/versao.js","src/core/connection.js","src/utils/altareAdmin.js","src/utils/altareReleasePreview.js","src/utils/altareReportTable.js","src/utils/altareSupervisorCommands.js","src/utils/altareSupervisorDelivery.js","src/utils/altareSupervisorProtocol.js","src/utils/altareUpdateProgress.js","src/utils/menus/dono.js","tests/altare-admin.test.js","tests/altare-durable-release.test.js","tests/altare-gitplog-launch.test.js","tests/altare-group-maintenance.test.js","tests/altare-maintenance-aliases.test.js","tests/altare-permanent-launch.test.js","tests/altare-release-preview.test.js","tests/altare-reviewed-release.test.js","tests/altare-supervisor-adapters.test.js","tests/altare-supervisor-protocol.test.js","tests/altare-supervisor-runtime.test.js","tests/altare-update-progress.test.js"]);
 const PERMANENT_MODULES={
 "reviewed":function(module,exports,require){
 "use strict";
@@ -963,7 +963,7 @@ function safePath(p){
    && /\.(?:js|cjs|mjs|json|md|yml|yaml)$/.test(p);
 }
 function validatePlan(value){
- if(!value||typeof value!=="object"||Array.isArray(value)||Object.keys(value).sort().join(",")!=="from,revision,schema"||value.schema!==1||!SHA.test(value.revision)||!value.from||typeof value.from!=="object"||Array.isArray(value.from))throw fail("RELEASE_PLAN_INVALID");
+ if(!value||typeof value!=="object"||Array.isArray(value)||Object.keys(value).sort().join(",")!=="from,revision,schema"||value.schema!==1||(typeof value.revision!=="string"||!SHA.test(value.revision))||!value.from||typeof value.from!=="object"||Array.isArray(value.from))throw fail("RELEASE_PLAN_INVALID");
  const entries=Object.entries(value.from);
  if(!entries.length||entries.length>30)throw fail("RELEASE_PLAN_INVALID");
  const from=Object.create(null);
@@ -1020,13 +1020,13 @@ function applyReviewedRelease({plan,git,ensureStopped,validate}){
  ensureStopped();
  if(git(statusArgs))throw fail("RELEASE_LOCAL_CHANGES");
  try{
-  git(["-c","core.hooksPath=/dev/null","checkout","--detach",approved.revision]);
+  git(["-c","core.hooksPath=/dev/null","checkout","--no-overwrite-ignore","--detach",approved.revision]);
   if(git(["rev-parse","HEAD"])!==approved.revision)throw fail("RELEASE_HEAD_MISMATCH");
   validate({revision:approved.revision,paths});
   return {status:"updated",revision:approved.revision,previous:before};
  }catch{
   ensureStopped();
-  if(git(["rev-parse","HEAD"])!==before)git(["-c","core.hooksPath=/dev/null","checkout","--detach",before]);
+  if(git(["rev-parse","HEAD"])!==before)git(["-c","core.hooksPath=/dev/null","checkout","--no-overwrite-ignore","--detach",before]);
   if(git(["rev-parse","HEAD"])!==before||git(statusArgs))throw fail("RELEASE_ROLLBACK_FAILED");
   validate({revision:before,paths:[]});
   throw fail("RELEASE_VALIDATION_ROLLED_BACK");
@@ -1112,7 +1112,7 @@ function createDurableRelease({store,git,ensureStopped,validate,checkWorkingTree
   const paths=changedPaths(git(["diff","--name-status","--no-renames","-z",from,target,"--"]));
   if(!paths.length)throw fail("RELEASE_DIFF_MISMATCH");
   verifyTree(git,target,paths);check(paths);
-  git(["-c","core.hooksPath=/dev/null","checkout","--detach",target]);
+  git(["-c","core.hooksPath=/dev/null","checkout","--no-overwrite-ignore","--detach",target]);
   if(head()!==target)throw fail("RELEASE_HEAD_MISMATCH");
   validate({revision:target,paths:paths.filter(p=>String(git(["ls-tree","-z",target,"--",p])).length>0)});
  }
