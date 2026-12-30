@@ -13,7 +13,7 @@
   "type": "commonjs",
   "dependencies": {
     "@denzy-official/youtube_scraper": "^1.0.1",
-    "@distube/ytdl-core": "^5.2.1",
+    "@distube/ytdl-core": "5.2.3",
     "@google/generative-ai": "^0.24.1",
     "@img/sharp-wasm32": "^0.35.5",
     "api-nexray": "^1.0.3",
