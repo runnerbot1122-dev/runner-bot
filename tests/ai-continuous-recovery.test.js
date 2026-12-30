@@ -87,7 +87,7 @@ test("conversation recovery differentiates task, continuation and ordinary quest
  const error={code:"upstream_error"};
  assert.match(recovery.recoveryText(error,{question:"execute comando private-fixture"}),/status da tarefa/);
  assert.match(recovery.recoveryText(error,{question:"continue private-fixture"}),/qual parte/);
- assert.match(recovery.recoveryText(error,{question:"o que é private-fixture"}),/ponto principal/);
+ assert.match(recovery.recoveryText(error,{question:"o que é private-fixture"}),/não exige reformular/);
  for(const question of ["execute comando private-fixture","continue private-fixture","o que é private-fixture"]){
   assert.doesNotMatch(recovery.recoveryText(error,{question}),/private-fixture/);
  }

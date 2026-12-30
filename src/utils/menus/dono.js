@@ -40,6 +40,7 @@ ${secao("ᴀᴛᴜᴀʟɪᴢᴀᴄᴀᴏ / ᴍᴀɴᴜᴛᴇɴᴄᴀᴏ", [
     "rollback",
     "versao",
     "diagnostico",
+    "aicheck",
     "logs"
 ])}
 

@@ -79,7 +79,7 @@ function latencyFixture({elapsed=[],succeedAt=-1}={}){
 test("text fallback shares 45 second deadline and reserves time for final provider",async()=>{
  const f=latencyFixture();
  await assert.rejects(f.ask("text"),error=>error.code==="timeout"&&error.attempts.length===3);
- assert.deepEqual(f.calls.map(c=>c.timeout),[20000,20000,5000]);
+ assert.deepEqual(f.calls.map(c=>c.timeout),[20000,15000,10000]);
  assert.ok(f.calls.every(c=>c.signal instanceof AbortSignal));
 });
 test("structured and code generation retain larger budgets",async()=>{

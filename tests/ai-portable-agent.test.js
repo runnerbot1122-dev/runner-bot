@@ -34,7 +34,8 @@ test("portable plain answer and invalid output preserve conversational fallback"
  assert.deepEqual(parsePlan(JSON.stringify({steps:[menu,ping]})),{steps:[menu,ping]});
  assert.equal(parsePlan(JSON.stringify({steps:[menu,menu]})),null);
  assert.equal(parsePlan(JSON.stringify({steps:[{...menu,extra:true}]})),null);
- assert.equal((await fixture(async()=>({answer:"tudo certo",provider:"openrouter"})).ask("Como funciona um chatbot?")).text,"tudo certo");
+ let plans=0;const ordinary=fixture(async()=>{plans++;return {answer:"tudo certo",provider:"openrouter"};});
+ assert.equal((await ordinary.ask("Como funciona um chatbot?")).text,"conversa normal");assert.equal(plans,0);
  assert.equal((await fixture(async()=>null).ask("Como funciona um chatbot?")).text,"conversa normal");
 });
 test("ordinary verified text replies can recover the exact quoted bot HTML",()=>{
@@ -148,8 +149,8 @@ test("short continuation, explicit commands and technical requests are not class
   assert.equal(isSocialTurn(text,"Bot Alpha"),false,text);
  }
  let plans=0;const f=fixture(async()=>{plans++;return {answer:"Resposta técnica"};});
- assert.equal((await f.ask("Como funciona o bot?")).text,"Resposta técnica");
- assert.equal(plans,1);
+ assert.equal((await f.ask("Como funciona o bot?")).text,"conversa normal");
+ assert.equal(plans,0);
 });
 
 test("planner history budget keeps recent complete turns and protects the full current goal and catalog",async()=>{

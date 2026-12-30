@@ -3,7 +3,7 @@ const {providerReason}=require("./aiProviderErrorReason");
 
 const DEFAULT_TIMEOUT = 60000;
 const LATENCY=Object.freeze({
-    text:{budget:45000,attempt:20000,reserve:5000},
+    text:{budget:45000,attempt:20000,reserve:10000},
     structured:{budget:75000,attempt:35000,reserve:10000},
     long:{budget:105000,attempt:45000,reserve:15000}
 });
