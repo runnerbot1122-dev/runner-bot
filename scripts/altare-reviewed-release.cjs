@@ -10,6 +10,7 @@ function safePath(p){
  if(typeof p!=="string"||p.length>240||!/^[-A-Za-z0-9_./]+$/.test(p)||p.split("/").some(s=>!s||s==="."||s===".."))return false;
  // Version 1 supports code-only releases. Mutable settings, sessions, credentials,
  // package manifests and database state are never checked out by this engine.
+ if(p==="releases/altare-approved.json")return true;
  return /^(?:src\/(?:commands|utils|core)\/|tests\/|scripts\/|docs\/|\.github\/workflows\/|packages\/|figurinha-com-som\/)[-A-Za-z0-9_./]+$/.test(p)
    && !/(?:^|\/)(?:node_modules|sessions|database|storage|config|\.git)(?:\/|$)/i.test(p)
    && !/(?:^|\/)(?:package(?:-lock)?\.json|\.env(?:\..*)?|creds\.json)$/i.test(p)
