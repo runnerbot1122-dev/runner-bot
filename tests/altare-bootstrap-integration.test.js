@@ -2,9 +2,9 @@
 const test=require("node:test"),assert=require("node:assert/strict");
 const {execFileSync}=require("node:child_process"),fs=require("node:fs"),os=require("node:os"),path=require("node:path");
 const {applyReviewedRelease,validatePlan,REPO}=require("../scripts/altare-reviewed-release.cjs");
-const {PERMANENT_BASELINE,PERMANENT_BOOTSTRAP_PATHS,permanentModule}=require("../scripts/altare-permanent-launch.cjs");
+const {PERMANENT_BASELINE,PERMANENT_BOOTSTRAP_PATHS,permanentModule,permanentBootstrapPlan}=require("../scripts/altare-permanent-launch.cjs");
 test("initial launcher targets the group-enabled snapshot and contains group IPC policy",()=>{
- assert.equal(PERMANENT_BASELINE,"1005140edec24834b15b6fdbcbd551befcaa6241");
+ assert.equal(PERMANENT_BASELINE,"5a4e012d1762fb447b1c0045f160daeeeaf99b53");
  assert.ok(PERMANENT_BOOTSTRAP_PATHS.includes("src/utils/altareReportTable.js"));
  assert.ok(PERMANENT_BOOTSTRAP_PATHS.includes("tests/altare-group-maintenance.test.js"));
  assert.ok(PERMANENT_BOOTSTRAP_PATHS.every(permanentModule("reviewed").safePath));
@@ -43,4 +43,14 @@ test("actual local Git refuses to overwrite an ignored runtime file during code 
   assert.equal(applyReviewedRelease({plan,git,ensureStopped(){},validate(){}}).revision,target);
   assert.equal(fs.readFileSync(path.join(root,file),"utf8"),"module.exports=1;\n");
  }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
+
+test("existing private-only supervisor revision has an explicit forward bootstrap plan",()=>{
+ const old="2dfee7e401026e3d9a90b4b1daf582bfa83724a7",plan=permanentBootstrapPlan(old);
+ assert.equal(plan.revision,PERMANENT_BASELINE);
+ assert.deepEqual(plan.from[old],["docs/altare-permanent-manager.md","scripts/altare-durable-release.cjs","scripts/altare-permanent-launch.cjs","scripts/altare-reviewed-release.cjs","src/commands/owner/checkupdate.js","src/commands/owner/diagnostico.js","src/commands/owner/logs.js","src/commands/owner/reiniciar.js","src/commands/owner/rollback.js","src/commands/owner/versao.js","src/utils/altareAdmin.js","src/utils/altareReleasePreview.js","src/utils/altareReportTable.js","src/utils/altareSupervisorCommands.js","src/utils/altareSupervisorDelivery.js","src/utils/altareSupervisorProtocol.js","src/utils/altareUpdateProgress.js","src/utils/menus/dono.js","tests/altare-bootstrap-integration.test.js","tests/altare-group-maintenance.test.js","tests/altare-maintenance-aliases.test.js","tests/altare-permanent-launch.test.js","tests/altare-release-preview.test.js"]);
+ assert.ok(plan.from[old].includes("src/commands/owner/versao.js"));
+ assert.ok(plan.from[old].includes("src/utils/altareSupervisorDelivery.js"));
+ assert.equal(permanentBootstrapPlan(PERMANENT_BASELINE),null);
+ assert.equal(permanentBootstrapPlan("f".repeat(40)),null);
 });
