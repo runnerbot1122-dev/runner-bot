@@ -61,3 +61,34 @@ test("local diagnostic retains safe provider code and stage without raw messages
  const broken=createLocalMedia({loadSdk:async()=>{throw Object.assign(Error("private"),{code:"ERR_MODULE_NOT_FOUND"});}});
  await assert.rejects(broken.downloadTrack(link),e=>e.localPhase==="sdk_import"&&e.providerCode==="ERR_MODULE_NOT_FOUND");
 });
+
+test("local media reuses one SDK instance across successful independent calls",async()=>{
+ let loads=0,constructs=0,lookups=0;
+ class Ytdl{
+  constructor(){constructs++;}
+  async getInfo(){lookups++;return {videoDetails:{id,lengthSeconds:1},formats:[{hasAudio:true,hasVideo:false}]};}
+  download(){return Readable.from([Buffer.from("fixture")]);}
+ }
+ const local=createLocalMedia({loadSdk:async()=>{loads++;return {Ytdl,Quality:{HighestAudio:1}};},convert:async(i,o)=>fs.writeFile(o,"fixture mp3")});
+ await local.downloadTrack(link);await local.downloadTrack(link);
+ assert.equal(loads,1);assert.equal(constructs,1);assert.equal(lookups,2);
+});
+test("provider BOT_CHECK is propagated without retry or replacement client",async()=>{
+ let loads=0,lookups=0,downloads=0;
+ class Ytdl{
+  async getInfo(){lookups++;throw Object.assign(Error("provider refused"),{code:"BOT_CHECK"});}
+  download(){downloads++;return Readable.from([]);}
+ }
+ const local=createLocalMedia({loadSdk:async()=>{loads++;return {Ytdl,Quality:{HighestAudio:1}};}});
+ await assert.rejects(local.downloadTrack(link),e=>e.localPhase==="metadata"&&e.providerCode==="BOT_CHECK");
+ assert.equal(loads,1);assert.equal(lookups,1);assert.equal(downloads,0);
+});
+test("failed SDK initialization does not cache a broken instance",async()=>{
+ let loads=0;
+ class Ytdl{
+  async getInfo(){return {videoDetails:{id,lengthSeconds:1},formats:[{hasAudio:true,hasVideo:false,isDrm:true}]};}
+ }
+ const local=createLocalMedia({loadSdk:async()=>{if(++loads===1)throw Object.assign(Error("fixture"),{code:"ERR_MODULE_NOT_FOUND"});return {Ytdl,Quality:{HighestAudio:1}};}});
+ await assert.rejects(local.downloadTrack(link),e=>e.localPhase==="sdk_import");
+ await assert.rejects(local.downloadTrack(link),{code:"PLAY_NO_AUDIO"});assert.equal(loads,2);
+});
