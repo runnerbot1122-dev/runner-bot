@@ -64,3 +64,12 @@ test("direct lookup HTTP failure preserves status",async()=>{
   const {media}=setup({nodeFactory:()=>({rawRequest:async()=>({response:new Response("failure",{status:503})})})});
   await assert.rejects(media.downloadTrack(link),{code:"PLAY_LAVALINK_SEARCH",status:503,localPhase:"metadata",lookupType:"direct"});
 });
+
+test("generic class-not-found exception is not confused with a missing video",async()=>{
+ const {media}=setup({nodeFactory:()=>({rawRequest:async()=>({response:Response.json({loadType:"error",data:{message:"This video cannot be loaded.",severity:"FAULT",cause:"Class not found: fixture"}})})})});
+ await assert.rejects(media.downloadTrack(link),e=>e.providerCode==="UNKNOWN"&&e.providerSeverity==="FAULT"&&e.providerMessage==="VIDEO_CANNOT_BE_LOADED"&&e.providerCause==="OTHER");
+});
+test("player configuration failure is distinct from missing video",async()=>{
+ const {media}=setup({nodeFactory:()=>({rawRequest:async()=>({response:Response.json({loadType:"error",data:{message:"Video player configuration error",severity:"SUSPICIOUS"}})})})});
+ await assert.rejects(media.downloadTrack(link),{providerCode:"PLAYER_CONFIG_ERROR",providerSeverity:"SUSPICIOUS",providerMessage:"PLAYER_CONFIG_ERROR"});
+});

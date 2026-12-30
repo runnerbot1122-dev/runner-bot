@@ -188,9 +188,12 @@ function classifyProvider(data) {
     if (/members.only|members only/i.test(detail)) return "MEMBERS_ONLY";
     if (/not available in your country|region.block/i.test(detail)) return "REGION_BLOCKED";
     if (/rate.limit|too many requests|\b429\b/i.test(detail)) return "RATE_LIMITED";
-    if (/video unavailable|video is unavailable|not found|removed|deleted/i.test(detail)) return "NOT_FOUND";
     if (/signature|cipher|player script/i.test(detail)) return "PLAYER_SOLVE_FAILED";
-    if (/login required|sign in|authentication/i.test(detail)) return "AUTH_FAILED";
+    if (/login.required|requires login|sign in|authentication/i.test(detail)) return "AUTH_FAILED";
+    if (/video player configuration error|player configuration/i.test(detail)) return "PLAYER_CONFIG_ERROR";
+    if (/no supported audio streams|no supported formats|no formats/i.test(detail)) return "NO_FORMAT";
+    if (/all clients failed/i.test(detail)) return "ALL_CLIENTS_FAILED";
+    if (/video (?:is )?(?:unavailable|not found|removed|deleted)|video (?:has been|was) (?:removed|deleted)/i.test(detail)) return "NOT_FOUND";
     return "UNKNOWN";
 }
 function parseTracks(result) {
@@ -200,6 +203,25 @@ function parseTracks(result) {
     const e = fail("PLAY_LAVALINK_SEARCH");
     e.loadType = result?.loadType === "error" ? "error" : result?.loadType === "playlist" ? "playlist" : "unexpected";
     e.providerCode = classifyProvider(result?.data);
+    const data=result?.data;
+    e.providerSeverity = ["COMMON","SUSPICIOUS","FAULT"].includes(data?.severity) ? data.severity : "UNKNOWN";
+    // Report known message templates only; arbitrary provider strings may contain credentials.
+    const known = [
+        [/this video cannot be loaded/i,"VIDEO_CANNOT_BE_LOADED"],
+        [/all clients failed/i,"ALL_CLIENTS_FAILED"],
+        [/video player configuration error/i,"PLAYER_CONFIG_ERROR"],
+        [/video (?:is )?unavailable/i,"VIDEO_UNAVAILABLE"],
+        [/video not found/i,"VIDEO_NOT_FOUND"],
+        [/sign in to confirm.*not a bot/i,"BOT_CHECK"],
+        [/requires login/i,"REQUIRES_LOGIN"],
+        [/no supported audio streams/i,"NO_AUDIO_STREAMS"],
+        [/invalid status code/i,"INVALID_UPSTREAM_STATUS"]
+    ];
+    const message = String(data?.message || "").slice(0,1024);
+    const cause = String(data?.cause || "").slice(0,2048);
+    const identify = value => known.find(([pattern])=>pattern.test(value))?.[1] || "OTHER";
+    e.providerMessage = identify(message);
+    e.providerCause = identify(cause);
     throw e;
 }
 function bounded(max) {
@@ -358,7 +380,25 @@ async function verifyMedia(password){
  const id=(await fsp.readFile(fixture,"utf8")).trim();
  if(!/^[A-Za-z0-9_-]{11}$/.test(id))fail("FIXTURE_INVALID");
  log("DIRECT_LOOKUP_START");
- const audio=await media.downloadTrack("https://www.youtube.com/watch?v="+id);
+ let audio;
+ try {
+  audio=await media.downloadTrack("https://www.youtube.com/watch?v="+id);
+ }catch(e){
+  if(e.localPhase==="metadata"&&e.providerCode!=="BOT_CHECK"&&e.providerCode!=="AUTH_FAILED"&&e.providerCode!=="RATE_LIMITED"){
+   // One metadata-only control, never download a different result.
+   const control=tracks.find(t=>t.videoId!==id);
+   if(control){
+    try{
+     const found=await media.searchTracks(control.link);
+     log("CONTROL_DIRECT="+(found.length?"OK":"EMPTY"));
+    }catch(c){
+     const p=typeof c.providerCode==="string"&&/^[A-Z_]{1,40}$/.test(c.providerCode)?c.providerCode:"UNKNOWN";
+     log("CONTROL_DIRECT=FAILED PROVIDER="+p);
+    }
+   }else log("CONTROL_DIRECT=SKIPPED");
+  }
+  throw e;
+ }
  log("STREAM_OK FORMAT="+audio.format+" BYTES="+audio.buffer.length);
  return true;
 }
@@ -394,5 +434,6 @@ if(require.main===module)main().catch(e=>{
  const provider=safe(e.providerCode,/^[A-Z_]{1,40}$/,"UNKNOWN");
  const http=Number.isInteger(e.status)&&e.status>=100&&e.status<=599?e.status:"unknown";
  log("DETAIL PHASE="+phase+" LOOKUP="+lookup+" HTTP="+http+" LOAD_TYPE="+type+" PROVIDER="+provider);
+ log("EXCEPTION SEVERITY="+safe(e.providerSeverity,/^(COMMON|SUSPICIOUS|FAULT)$/,"UNKNOWN")+" MESSAGE="+safe(e.providerMessage,/^[A-Z_]{1,50}$/,"OTHER")+" CAUSE="+safe(e.providerCause,/^[A-Z_]{1,50}$/,"OTHER"));
  log("RESULT=FAILED CODE="+safe(e.code,/^[A-Z0-9_]{1,60}$/,"SETUP_FAILED"));process.exitCode=1;
 });

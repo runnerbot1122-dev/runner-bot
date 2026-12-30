@@ -54,9 +54,12 @@ function classifyProvider(data) {
     if (/members.only|members only/i.test(detail)) return "MEMBERS_ONLY";
     if (/not available in your country|region.block/i.test(detail)) return "REGION_BLOCKED";
     if (/rate.limit|too many requests|\b429\b/i.test(detail)) return "RATE_LIMITED";
-    if (/video unavailable|video is unavailable|not found|removed|deleted/i.test(detail)) return "NOT_FOUND";
     if (/signature|cipher|player script/i.test(detail)) return "PLAYER_SOLVE_FAILED";
-    if (/login required|sign in|authentication/i.test(detail)) return "AUTH_FAILED";
+    if (/login.required|requires login|sign in|authentication/i.test(detail)) return "AUTH_FAILED";
+    if (/video player configuration error|player configuration/i.test(detail)) return "PLAYER_CONFIG_ERROR";
+    if (/no supported audio streams|no supported formats|no formats/i.test(detail)) return "NO_FORMAT";
+    if (/all clients failed/i.test(detail)) return "ALL_CLIENTS_FAILED";
+    if (/video (?:is )?(?:unavailable|not found|removed|deleted)|video (?:has been|was) (?:removed|deleted)/i.test(detail)) return "NOT_FOUND";
     return "UNKNOWN";
 }
 function parseTracks(result) {
@@ -66,6 +69,25 @@ function parseTracks(result) {
     const e = fail("PLAY_LAVALINK_SEARCH");
     e.loadType = result?.loadType === "error" ? "error" : result?.loadType === "playlist" ? "playlist" : "unexpected";
     e.providerCode = classifyProvider(result?.data);
+    const data=result?.data;
+    e.providerSeverity = ["COMMON","SUSPICIOUS","FAULT"].includes(data?.severity) ? data.severity : "UNKNOWN";
+    // Report known message templates only; arbitrary provider strings may contain credentials.
+    const known = [
+        [/this video cannot be loaded/i,"VIDEO_CANNOT_BE_LOADED"],
+        [/all clients failed/i,"ALL_CLIENTS_FAILED"],
+        [/video player configuration error/i,"PLAYER_CONFIG_ERROR"],
+        [/video (?:is )?unavailable/i,"VIDEO_UNAVAILABLE"],
+        [/video not found/i,"VIDEO_NOT_FOUND"],
+        [/sign in to confirm.*not a bot/i,"BOT_CHECK"],
+        [/requires login/i,"REQUIRES_LOGIN"],
+        [/no supported audio streams/i,"NO_AUDIO_STREAMS"],
+        [/invalid status code/i,"INVALID_UPSTREAM_STATUS"]
+    ];
+    const message = String(data?.message || "").slice(0,1024);
+    const cause = String(data?.cause || "").slice(0,2048);
+    const identify = value => known.find(([pattern])=>pattern.test(value))?.[1] || "OTHER";
+    e.providerMessage = identify(message);
+    e.providerCause = identify(cause);
     throw e;
 }
 function bounded(max) {
