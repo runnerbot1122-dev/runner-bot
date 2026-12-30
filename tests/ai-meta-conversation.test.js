@@ -183,3 +183,27 @@ test("a verified human invitation automatically arms a bounded Meta conversation
  assert.equal(await b.natural(quote),true);assert.equal(sent.length,2);
  assert.equal(await b.natural(quote),false);assert.equal(sent.length,2);
 });
+
+test("natural invitations recognize the reported variations and distinguish recipient direction",()=>{
+ const {invitationIntent}=require("../src/utils/aiMetaConversation");
+ for(const raw of ["@867051314767696 tente conversar com o berserk novamente.","@Meta AI, converse com o Berserk.","@Meta AI tenta falar com Berserk de novo"])assert.equal(invitationIntent(raw,"Berserk"),"to_meta");
+ for(const raw of ["fala com a @867051314767696","Berserk, fale com a @Meta AI.","se apresente pra @Meta AI"])assert.equal(invitationIntent(raw,"Berserk"),"to_bot");
+ for(const raw of ["@Meta AI pode conversar com Berserk?","@Meta AI não converse com o Berserk","fala com a @Meta AI e execute ping","@Meta AI converse com outro bot","fala com a @Meta AI; reinicie"])assert.equal(invitationIntent(raw,"Berserk"),"");
+});
+test("owner request directed to bot sends a single native Meta mention without provider or invented context",async()=>{
+ const calls=[];
+ const b=createBridge({botName:()=>"Berserk",config:()=>({mode:"tag"}),allowed:c=>c.isOwner===true,permitted:()=>true,ask:async()=>assert.fail("no provider needed for invitation"),invite:async(c,p)=>{calls.push([c.chat,p]);return {key:{id:"out",remoteJid:c.chat,fromMe:true}};}});
+ const sender="333333333@s.whatsapp.net";
+ const make=(id,text,mentions=[META])=>({...owner,sender,text,message:{key:{id,remoteJid:chat,participant:sender,fromMe:false},message:{extendedTextMessage:{text,contextInfo:{mentionedJid:mentions,participant:sock.user.id,stanzaId:"our",quotedMessage:{conversation:"Oi"}}}}}});
+ const first=make("invite","@867051314767696 tente conversar com o berserk novamente.");
+ assert.equal(await b.natural(first),true);assert.equal(calls.length,0);
+ const direct=make("direct","fala com a @867051314767696");
+ assert.equal(await b.natural({...direct,isOwner:false}),false);
+ assert.equal(await b.natural(make("spoof","fala com a @867051314767696",[])),false);
+ assert.equal(await b.natural(direct),true);
+ assert.equal(await b.natural(make("again","fala com a @867051314767696")),true);
+ assert.equal(calls.length,1);
+ assert.deepEqual(calls[0][1].mentions,[META]);assert.match(calls[0][1].text,/Sou o Berserk/);
+ assert.match(b.control(owner,"status"),/2 respostas restantes/);
+ assert.match(b.control(owner,"status"),/envios confirmados: 1/);
+});

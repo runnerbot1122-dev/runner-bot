@@ -69,6 +69,33 @@ function platformText(ctx){
  if(!metaIdentity(ctx)||typeof k.id!=="string"||!k.id||k.id.length>128)return "";
  return decodeContent(ctx.message?.message).text;
 }
+// Match a small set of explicit conversational requests, not arbitrary
+// commands or model-generated instructions. A real incoming Meta mention
+// and the owner/policy checks remain mandatory.
+function invitationIntent(raw,botName){
+ const clean=v=>String(v||"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().trim();
+ const name=clean(botName);
+ if(!name||name.length>40)return "";
+ const normalized=clean(raw).replace(/[.!]+$/,"").replace(/\s+/g," ").trim();
+ if(/[?\n\r;]/.test(normalized)||/\b(?:nao|pare|sem)\b/u.test(normalized))return "";
+ const target="@(?:867051314767696(?:@bot)?|meta ai)";
+ const vocative=new RegExp("^"+target+"[\\s,:]+","u");
+ const suffix=/\s+(?:novamente|de novo|mais uma vez|por favor)$/u;
+ const simplify=s=>s.replace(suffix,"").replace(suffix,"").trim();
+ const metaBody=simplify(normalized.replace(vocative,""));
+ const actions=["converse","conversa","conversar","fale","fala","falar","troque ideia","troca ideia","trocar ideia"];
+ const requests=new Set();
+ for(const verb of actions)for(const article of ["","o "])for(const prefix of ["","tente ","tenta ","pode "]){
+  requests.add(prefix+verb+" com "+article+name);
+ }
+ if(vocative.test(normalized)&&requests.has(metaBody))return "to_meta";
+ let body=simplify(normalized);
+ if(body.startsWith(name+",")||body.startsWith(name+":"))body=body.slice(name.length+1).trim();
+ const targetAtEnd=new RegExp("^(.+?)\\s+(?:a\\s+)?"+target+"$","u");
+ const match=targetAtEnd.exec(body);
+ if(match&&["converse com","conversa com","fale com","fala com","tente conversar com","tenta conversar com","pode falar com","troque ideia com","troca ideia com","se apresente para","se apresente pra","se apresenta pra"].includes(match[1]))return "to_bot";
+ return "";
+}
 function createBridge({now=Date.now,botName=()=>require("./botNameStore").getBotName(),config=ctx=>require("./aiChatbot").settings.get(ctx),addressed=(ctx,name)=>require("./aiChatbot").addressed(ctx,name),allowed=ctx=>require("./aiOwnerChatAccess").allowedOwnerChat(ctx),permitted=ctx=>{
  const blocks=require("../database/blockRules");
  const setting=require("./groups").getSetting;
@@ -76,7 +103,7 @@ function createBridge({now=Date.now,botName=()=>require("./botNameStore").getBot
  if(rentals.getRentalMode()&&!rentals.getRental(ctx.chat))return false;
  if(require("../database/securityGroups").isSoDonoEnabled(ctx.chat))return false;
  return !setting(ctx.chat,"botOff")&&!blocks.isGroupBlocked(ctx.chat)&&!blocks.listBlockedUsers().includes(META)&&!require("./soadm").status(ctx.chat)&&!require("./mutes").estaMutado(ctx.chat,META);
-},ask=messages=>require("./aiProviders").askWithFallback("auto",messages),send=(ctx,text)=>ctx.sock.sendMessage(ctx.chat,{text},{quoted:ctx.message})}={}){
+},ask=messages=>require("./aiProviders").askWithFallback("auto",messages),send=(ctx,text)=>ctx.sock.sendMessage(ctx.chat,{text},{quoted:ctx.message}),invite=(ctx,payload)=>ctx.sock.sendMessage(ctx.chat,payload)}={}){
  const active=new Map();
  function clean(){for(const [key,value] of active)if(value.until<=now())active.delete(key);}
  function policy(ctx){try{return ["tag","all"].includes(config(ctx).mode)&&permitted(ctx);}catch{return false;}}
@@ -102,7 +129,7 @@ function createBridge({now=Date.now,botName=()=>require("./botNameStore").getBot
   return "Diagnóstico da citação: domínio "+safe+"; identificador Meta conhecido: "+(typeof raw==="string"&&raw.replace(/:\d{1,5}@bot$/,"@bot")===META?"sim":"não")+"; texto acessível: "+(shape&&(shape.conversation||shape.extendedTextMessage?.text)?"sim":"não")+". Nenhum conteúdo ou número foi registrado.";
  }
  function arm(key){
-  active.set(key,{until:now()+DURATION,left:MAX_TURNS,seen:new Set(),pending:new Map(),denied:new Set(),busy:false,diag:{events:0,other:0,meta:0,sent:0,last:"aguardando",shape:"não observado"}});
+  active.set(key,{until:now()+DURATION,left:MAX_TURNS,seen:new Set(),pending:new Map(),denied:new Set(),busy:false,invited:false,diag:{events:0,other:0,meta:0,sent:0,last:"aguardando",shape:"não observado"}});
  }
  function control(ctx,action){
   if(!allowed(ctx)||ctx.isGroup!==true||ctx.isInternal||ctx.aiToolCall===true||!GROUP.test(ctx.chat||""))return "Comando exclusivo do dono em grupos.";
@@ -197,18 +224,29 @@ function createBridge({now=Date.now,botName=()=>require("./botNameStore").getBot
    return (await replyQuoted(ctx))===null;
   }
   if(!Array.isArray(info?.mentionedJid)||!info.mentionedJid.some(normalizedMeta)||!addressed(ctx,botName()))return false;
-  if(!/\b(?:converse|conversa|fale|fala|se apresente|se apresenta|troque ideia|troca ideia|conheca)\b/u.test(normalized)||/[?]/u.test(normalized))return false;
-  if(/\b(?:nao|pare|para de|sem)\b/u.test(normalized))return false;
-  if(state?.busy||(!state&&active.size>=MAX_GROUPS))return false;
-  // Do not reset deduplication or quotas during an existing window. A
-  // subsequent human invitation can start a new window after it expires.
+  const intent=invitationIntent(raw,botName());
+  if(!intent)return false;
+  if(!state&&active.size>=MAX_GROUPS)return false;
   if(!state)arm(key);
-  // An explicit instruction addressed to Meta is not a question to this bot.
-  const name=String(botName()||"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().trim();
-  const rest=normalized.replace(/^@(?:867051314767696(?:@bot)?|meta ai)[\s,:]+/u,"");
-  return rest!==normalized&&["converse com o "+name,"converse com "+name,"conversa com o "+name,"conversa com "+name,"fale com o "+name,"fale com "+name,"fala com o "+name,"fala com "+name,"troque ideia com o "+name,"troca ideia com o "+name].includes(rest.replace(/[.!]+$/,"").trim());
+  const current=active.get(key);
+  if(intent==="to_meta")return true; // recipient is Meta, not us
+  if(!current.left||current.busy||current.invited)return true;
+  // The owner explicitly asked us to address Meta. A local introduction
+  // needs no provider and does not claim to have read an unavailable event.
+  // Mark before submission; never retry an uncertain greeting.
+  current.invited=true;current.left--;
+  const name=String(botName()||"").replace(/[\p{C}@]/gu,"").trim().slice(0,40)||"Bot";
+  const payload={text:"Oi, @"+META.split("@")[0]+"! Sou o "+name+". Bora conversar?",mentions:[META]};
+  try{
+   const receipt=await invite(ctx,payload);
+   if(active.get(key)===current){
+    if(receipt?.key?.fromMe===true&&receipt.key.remoteJid===ctx.chat&&receipt.key.id){current.diag.sent++;current.diag.last="convite_confirmado";}
+    else current.diag.last="convite_sem_recibo";
+   }
+  }catch{if(active.get(key)===current)current.diag.last="convite_incerto";}
+  return true;
  }
  return {control,handle,observe,replyQuoted,complete,natural};
 }
 const bridge=createBridge();
-module.exports={META,createBridge,platformText,metaIdentity,decodeContent,handle:bridge.handle,control:bridge.control,observe:bridge.observe,replyQuoted:bridge.replyQuoted,complete:bridge.complete,natural:bridge.natural};
+module.exports={META,invitationIntent,createBridge,platformText,metaIdentity,decodeContent,handle:bridge.handle,control:bridge.control,observe:bridge.observe,replyQuoted:bridge.replyQuoted,complete:bridge.complete,natural:bridge.natural};
