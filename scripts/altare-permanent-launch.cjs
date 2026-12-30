@@ -940,8 +940,13 @@ function summarizeAiRuntime(env){
 
 // Permanent supervisor: implementation bundled from the reviewed baseline.
 // It never loads supervisor code from a mutable candidate checkout.
-const PERMANENT_BASELINE="1005140edec24834b15b6fdbcbd551befcaa6241";
-const PERMANENT_BOOTSTRAP_PATHS=Object.freeze(["docs/altare-permanent-manager.md","scripts/altare-durable-release.cjs","scripts/altare-gitplog-launch.cjs","scripts/altare-permanent-launch.cjs","scripts/altare-reviewed-release.cjs","scripts/altare-supervisor-adapters.cjs","scripts/altare-supervisor-runtime.cjs","src/commands/owner/atualizar.js","src/commands/owner/checkupdate.js","src/commands/owner/diagnostico.js","src/commands/owner/logs.js","src/commands/owner/reiniciar.js","src/commands/owner/rollback.js","src/commands/owner/versao.js","src/core/connection.js","src/utils/altareAdmin.js","src/utils/altareReleasePreview.js","src/utils/altareReportTable.js","src/utils/altareSupervisorCommands.js","src/utils/altareSupervisorDelivery.js","src/utils/altareSupervisorProtocol.js","src/utils/altareUpdateProgress.js","src/utils/menus/dono.js","tests/altare-admin.test.js","tests/altare-durable-release.test.js","tests/altare-gitplog-launch.test.js","tests/altare-group-maintenance.test.js","tests/altare-maintenance-aliases.test.js","tests/altare-permanent-launch.test.js","tests/altare-release-preview.test.js","tests/altare-reviewed-release.test.js","tests/altare-supervisor-adapters.test.js","tests/altare-supervisor-protocol.test.js","tests/altare-supervisor-runtime.test.js","tests/altare-update-progress.test.js"]);
+const PERMANENT_BASELINE="5a4e012d1762fb447b1c0045f160daeeeaf99b53";
+const PERMANENT_BOOTSTRAP_PATHS=Object.freeze(["docs/altare-permanent-manager.md","scripts/altare-durable-release.cjs","scripts/altare-gitplog-launch.cjs","scripts/altare-permanent-launch.cjs","scripts/altare-reviewed-release.cjs","scripts/altare-supervisor-adapters.cjs","scripts/altare-supervisor-runtime.cjs","src/commands/owner/atualizar.js","src/commands/owner/checkupdate.js","src/commands/owner/diagnostico.js","src/commands/owner/logs.js","src/commands/owner/reiniciar.js","src/commands/owner/rollback.js","src/commands/owner/versao.js","src/core/connection.js","src/utils/altareAdmin.js","src/utils/altareReleasePreview.js","src/utils/altareReportTable.js","src/utils/altareSupervisorCommands.js","src/utils/altareSupervisorDelivery.js","src/utils/altareSupervisorProtocol.js","src/utils/altareUpdateProgress.js","src/utils/menus/dono.js","tests/altare-admin.test.js","tests/altare-bootstrap-integration.test.js","tests/altare-durable-release.test.js","tests/altare-gitplog-launch.test.js","tests/altare-group-maintenance.test.js","tests/altare-maintenance-aliases.test.js","tests/altare-permanent-launch.test.js","tests/altare-release-preview.test.js","tests/altare-reviewed-release.test.js","tests/altare-supervisor-adapters.test.js","tests/altare-supervisor-protocol.test.js","tests/altare-supervisor-runtime.test.js","tests/altare-update-progress.test.js"]);
+const PERMANENT_BOOTSTRAP_FROM=Object.freeze({"9190ea7fa490c869110bb6d933bec5f0769f5ab1":["docs/altare-permanent-manager.md","scripts/altare-durable-release.cjs","scripts/altare-gitplog-launch.cjs","scripts/altare-permanent-launch.cjs","scripts/altare-reviewed-release.cjs","scripts/altare-supervisor-adapters.cjs","scripts/altare-supervisor-runtime.cjs","src/commands/owner/atualizar.js","src/commands/owner/checkupdate.js","src/commands/owner/diagnostico.js","src/commands/owner/logs.js","src/commands/owner/reiniciar.js","src/commands/owner/rollback.js","src/commands/owner/versao.js","src/core/connection.js","src/utils/altareAdmin.js","src/utils/altareReleasePreview.js","src/utils/altareReportTable.js","src/utils/altareSupervisorCommands.js","src/utils/altareSupervisorDelivery.js","src/utils/altareSupervisorProtocol.js","src/utils/altareUpdateProgress.js","src/utils/menus/dono.js","tests/altare-admin.test.js","tests/altare-bootstrap-integration.test.js","tests/altare-durable-release.test.js","tests/altare-gitplog-launch.test.js","tests/altare-group-maintenance.test.js","tests/altare-maintenance-aliases.test.js","tests/altare-permanent-launch.test.js","tests/altare-release-preview.test.js","tests/altare-reviewed-release.test.js","tests/altare-supervisor-adapters.test.js","tests/altare-supervisor-protocol.test.js","tests/altare-supervisor-runtime.test.js","tests/altare-update-progress.test.js"],"2dfee7e401026e3d9a90b4b1daf582bfa83724a7":["docs/altare-permanent-manager.md","scripts/altare-durable-release.cjs","scripts/altare-permanent-launch.cjs","scripts/altare-reviewed-release.cjs","src/commands/owner/checkupdate.js","src/commands/owner/diagnostico.js","src/commands/owner/logs.js","src/commands/owner/reiniciar.js","src/commands/owner/rollback.js","src/commands/owner/versao.js","src/utils/altareAdmin.js","src/utils/altareReleasePreview.js","src/utils/altareReportTable.js","src/utils/altareSupervisorCommands.js","src/utils/altareSupervisorDelivery.js","src/utils/altareSupervisorProtocol.js","src/utils/altareUpdateProgress.js","src/utils/menus/dono.js","tests/altare-bootstrap-integration.test.js","tests/altare-group-maintenance.test.js","tests/altare-maintenance-aliases.test.js","tests/altare-permanent-launch.test.js","tests/altare-release-preview.test.js"],"1005140edec24834b15b6fdbcbd551befcaa6241":["docs/altare-permanent-manager.md","scripts/altare-durable-release.cjs","scripts/altare-permanent-launch.cjs","scripts/altare-reviewed-release.cjs","tests/altare-bootstrap-integration.test.js"]});
+function permanentBootstrapPlan(current){
+ if(!Object.hasOwn(PERMANENT_BOOTSTRAP_FROM,current))return null;
+ return permanentModule("reviewed").validatePlan({schema:1,revision:PERMANENT_BASELINE,from:{[current]:PERMANENT_BOOTSTRAP_FROM[current]}});
+}
 const PERMANENT_MODULES={
 "reviewed":function(module,exports,require){
 "use strict";
@@ -1500,24 +1505,30 @@ function permanentRelease(root,{execute=run,ensureStopped=assertStopped,verifyAu
  function initialize(){
   ensure();
   if(!store.read()){
-   if(git(["rev-parse","HEAD"])!==AI_REVISION)upgradeLegacy({root,execute,ensureStopped,verifyAuth,verifyPackage});
-   durable.initialize(AI_REVISION);
+   let current=durable.readRevision();
+   if(current!==PERMANENT_BASELINE&&!Object.hasOwn(PERMANENT_BOOTSTRAP_FROM,current)){
+    upgradeLegacy({root,execute,ensureStopped,verifyAuth,verifyPackage});
+    current=durable.readRevision();
+    if(current!==AI_REVISION)throw Error("PERMANENT_BASE_UNKNOWN");
+   }
+   durable.initialize(current);
   }else durable.initialize(AI_REVISION);
-  const current=durable.readRevision();
+  const current=durable.readRevision(),plan=permanentBootstrapPlan(current);
   let bootstrap=false;
-  if(current===AI_REVISION){
+  if(plan){
    try{
-    durable.apply({schema:1,revision:PERMANENT_BASELINE,from:{[AI_REVISION]:PERMANENT_BOOTSTRAP_PATHS}});
+    durable.apply(plan);
     bootstrap=true;
    }catch(e){durable.initialize(AI_REVISION);throw e;}
-  }else if(current!==PERMANENT_BASELINE&&!store.read())throw Error("PERMANENT_BASE_UNKNOWN");
+  }
   return {revision:durable.readRevision(),bootstrap};
  }
  function confirmBootstrap(){
   const s=store.read();
-  if(s?.active!==AI_REVISION||s.pending?.to!==PERMANENT_BASELINE||durable.readRevision()!==PERMANENT_BASELINE)throw Error("PERMANENT_BOOTSTRAP_STATE");
-  // The legacy revision lacks IPC: it is not a user-selectable rollback target.
-  store.write({schema:1,active:PERMANENT_BASELINE,previous:null,pending:null});
+  if(!s||!Object.hasOwn(PERMANENT_BOOTSTRAP_FROM,s.active)||s.pending?.from!==s.active||s.pending?.to!==PERMANENT_BASELINE||durable.readRevision()!==PERMANENT_BASELINE)throw Error("PERMANENT_BOOTSTRAP_STATE");
+  // Do not offer a rollback to a superseded private-only bootstrap.
+  const previous=s.active==="1005140edec24834b15b6fdbcbd551befcaa6241"?s.active:null;
+  store.write({schema:1,active:PERMANENT_BASELINE,previous,pending:null});
  }
  return {durable,initialize,confirmBootstrap,ensure,git};
 }
@@ -1675,4 +1686,4 @@ if(require.main===module){
  catch{console.error("[GITPLOG] MIGRATION_LOCKED");process.exit(1);}
  main(release).catch(e=>{try{assertStopped(oldDir);assertStopped(dir);release();}catch{console.error("[MANAGER] LOCK_RETAINED_ACTIVE_PROCESS");}const message=String(e.code||e.message||"UNKNOWN");console.error("[GITPLOG] LAUNCH_FAILED "+(/^[A-Z0-9_]{1,80}$/.test(message)?message:"VERIFICATION_FAILED"));process.exitCode=1;});
 }
-module.exports={PERMANENT_BASELINE,PERMANENT_BOOTSTRAP_PATHS,permanentModule,permanentRelease,supervisePermanent,TARGET,applyGitplogProfile,acquireLock,inventory,copyAuth,applyLocalVoicePolicy,summarizeAiRuntime,prepareInstall,recordActivation,assertMigrationContinuity,checkAuthCopy,run,commandStage,failureReason,nativeFailurePackage,installDependencies,recoverCanvas,assertReviewedLifecycles,smokeNativeDependencies,npmErrorCode,npmTransportEnv,npmDiagnosticLines,createNpmInstallPolicy,authInventorySummary,validateAuthInventory,safeAuthBasename,MENU_REVISION,MENU_UPDATE_PATHS,upgradeExistingMenu,AI_REVISION,AI_UPDATE_PATHS,upgradeExistingAi,validateRuntimeChanges,beginDistubeUpdate,verifyDistube,DISTUBE_VERSION,DISTUBE_INTEGRITY};
+module.exports={PERMANENT_BASELINE,PERMANENT_BOOTSTRAP_PATHS,permanentBootstrapPlan,permanentModule,permanentRelease,supervisePermanent,TARGET,applyGitplogProfile,acquireLock,inventory,copyAuth,applyLocalVoicePolicy,summarizeAiRuntime,prepareInstall,recordActivation,assertMigrationContinuity,checkAuthCopy,run,commandStage,failureReason,nativeFailurePackage,installDependencies,recoverCanvas,assertReviewedLifecycles,smokeNativeDependencies,npmErrorCode,npmTransportEnv,npmDiagnosticLines,createNpmInstallPolicy,authInventorySummary,validateAuthInventory,safeAuthBasename,MENU_REVISION,MENU_UPDATE_PATHS,upgradeExistingMenu,AI_REVISION,AI_UPDATE_PATHS,upgradeExistingAi,validateRuntimeChanges,beginDistubeUpdate,verifyDistube,DISTUBE_VERSION,DISTUBE_INTEGRITY};
