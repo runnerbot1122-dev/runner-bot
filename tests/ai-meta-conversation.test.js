@@ -175,7 +175,7 @@ test("a verified human invitation automatically arms a bounded Meta conversation
  const invite={...owner,text:"@867051314767696 converse com o Berserk",message:{message:{extendedTextMessage:{text:"@867051314767696 converse com o Berserk",contextInfo:{mentionedJid:[META]}}}}};
  assert.equal(await b.natural({...invite,isOwner:false}),false);assert.match(b.control(owner,"status"),/desativada/);
  assert.equal(await b.natural({...invite,message:{message:{conversation:invite.text}}}),false);assert.match(b.control(owner,"status"),/desativada/);
- assert.equal(await b.natural(invite),false);assert.match(b.control(owner,"status"),/3 respostas restantes/);
+ assert.equal(await b.natural(invite),true);assert.match(b.control(owner,"status"),/3 respostas restantes/);
  assert.equal(await b.handle(incoming("auto","Oi Berserk!")),true);
  await b.natural(invite);assert.match(b.control(owner,"status"),/2 respostas restantes/);
  const absent=incoming("missing");delete absent.message.message;assert.equal(await b.handle(absent),false);

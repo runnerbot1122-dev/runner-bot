@@ -173,7 +173,7 @@ async function openrouter(messages,options) {
     const data = await request({
         method: "POST",
         url: "https://openrouter.ai/api/v1/chat/completions",
-        data: { model: selectedModel, messages: openAIMessages(messages), temperature: 0.7, max_tokens: options?.conciseRepair===true&&!["code","structured","document"].includes(options?.profile)?2048:outputSettings(options).tokens, ...(options?.conciseRepair===true&&!["code","structured","document"].includes(options?.profile)?{reasoning:{effort:"low",exclude:true}}:{}) },
+        data: { model: selectedModel, messages: openAIMessages(messages), temperature: 0.7, max_tokens: !["code","structured","document"].includes(options?.profile)?(options?.conciseRepair===true?4096:2048):outputSettings(options).tokens, ...(options?.conciseRepair===true&&!["code","structured","document"].includes(options?.profile)?{reasoning:{effort:"low",exclude:true}}:{}) },
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "HTTP-Referer": "https://github.com/runnerbot1122-dev/runner-bot", "X-Title": "Runner Bot" }
     }, "openrouter",options?.timeoutMs);
     const text = completeText(data?.choices?.[0]?.message?.content,"openrouter",data?.choices?.[0]?.finish_reason,options);
@@ -242,8 +242,8 @@ async function askWithFallback(primary, messages, fallback = [], options) {
     }
     // One generation-only repair for ordinary text. Do not replay a command,
     // deliver partial output, or extend the original response deadline.
-    // Try only a provider that actually returned a length-limited response.
-    const candidate=errors.find(error=>error.finishLimited===true||error.code==="output_limit");
+    // Retry only length-limited generation or an automatic OpenRouter timeout.
+    const candidate=errors.find(error=>error.finishLimited===true||error.code==="output_limit")|| (automatic?errors.find(error=>error.provider==="openrouter"&&error.code==="timeout"):null);
     const remaining=Math.floor(deadline-monotonicNow());
     if(!["code","structured","document"].includes(options?.profile)&&candidate&&remaining>=5000){
         const provider=candidate.provider;

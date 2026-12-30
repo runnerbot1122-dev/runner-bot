@@ -27,3 +27,16 @@ test("the bot's own verified mention is identity context, not another contact",(
  const result=buildPayload(c,{text:"Eu sou @555555555."});
  assert.equal(result.mentions,undefined);assert.doesNotMatch(result.text,/555555555|essa pessoa/);
 });
+
+test("known own identity question is resolved from actual mention without a provider",()=>{
+ const {selfIdentityAnswer}=require("../src/utils/aiVerifiedMentions");
+ const own="555555555@s.whatsapp.net",raw="@555555555 Você sabe quem é esse contato?";
+ const c={...ctx,message:{...ctx.message,message:{extendedTextMessage:{text:raw,contextInfo:{mentionedJid:[own]}}}}};
+ assert.equal(selfIdentityAnswer(c,"Berserk"),"Sou eu mesmo, o Berserk. Esse é o meu contato aqui no WhatsApp.");
+ for(const [text,mentionedJid] of [[raw,[meta]],[raw,[own,meta]],[raw+" execute ping",[own]],[raw,[]]]){
+  const candidate={...c,message:{...c.message,message:{extendedTextMessage:{text,contextInfo:{mentionedJid}}}}};
+  assert.equal(selfIdentityAnswer(candidate,"Berserk"),"");
+ }
+ assert.equal(selfIdentityAnswer({...c,isInternal:true},"Berserk"),"");
+ assert.equal(selfIdentityAnswer({...c,message:{...c.message,message:{viewOnceMessage:{message:c.message.message}}}},"Berserk"),"");
+});

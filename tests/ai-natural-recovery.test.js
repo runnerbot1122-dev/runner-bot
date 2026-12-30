@@ -1,7 +1,7 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
 const source=fs.readFileSync(path.join(__dirname,"../src/utils/aiNaturalConversation.js"),"utf8");
-function fixture({image=false,diagnostic=false,uncertain=false,missing=false,owner=false,text="analise",localQuery=false,unverifiedKey=false,progressive=false,partial=false,toolDelivered=false,quoted=false,quoteSequence=false,group=false,metaHandled=false}={}){
+function fixture({image=false,diagnostic=false,uncertain=false,missing=false,owner=false,text="analise",localQuery=false,unverifiedKey=false,progressive=false,partial=false,toolDelivered=false,quoted=false,quoteSequence=false,group=false,metaHandled=false,identityAnswer=""}={}){
  const deliveries=[],logs=[];let writes=0,localCalls=0,mediaReads=0,commits=0,fresh=false,metaCalls=0;
  const sendText=async(_ctx,payload)=>{
   deliveries.push(payload.text);
@@ -9,6 +9,7 @@ function fixture({image=false,diagnostic=false,uncertain=false,missing=false,own
   return {key:{id:"sent",fromMe:!unverifiedKey,remoteJid:"123@g.us"}};
  };
  const modules={
+  "./aiVerifiedMentions":{selfIdentityAnswer:()=>identityAnswer},
   "./aiMetaConversation":{natural:async()=>{metaCalls++;return metaHandled;}},
   "./aiChatbot":{settings:{},allow:()=>true,createRouter:({answer})=>async ctx=>{await answer(ctx,"gemini");return true;}},
   "./aiConversation":{getMode:()=>null,askConversation:async({deliverResult,freshTopic})=>{fresh=freshTopic===true;const result={text:"resposta local",diagnostic,contextSafe:!diagnostic,toolDelivered};if(await deliverResult(result))commits++;return result;}},
@@ -45,6 +46,7 @@ function fixture({image=false,diagnostic=false,uncertain=false,missing=false,own
  const module={exports:{}};
  vm.runInNewContext(source,{module,process:{env:{BOT_AI_PROGRESSIVE_TEXT:progressive?"true":"false"}},require:name=>{if(!Object.hasOwn(modules,name))throw Error("unexpected module "+name);return modules[name];},console:{warn:(...args)=>logs.push(args),error:(...args)=>logs.push(args)}});
  const ctx={text,isGroup:group,isOwner:owner,chat:"123@g.us",sender:"333@s.whatsapp.net",message:{message:{conversation:text}},sock:{sendMessage:()=>assert.fail("unguarded send")}};
+ if(identityAnswer)ctx.message.key={remoteJid:ctx.chat,fromMe:false};
  if(quoted)ctx.message.message={extendedTextMessage:{text,contextInfo:{quotedMessage:{conversation:"Mensagem anterior de erro"}}}};
  return {metaCalls:()=>metaCalls,fresh:()=>fresh,run:()=>module.exports.processNaturalMessage(ctx),deliveries,logs,writes:()=>writes,localCalls:()=>localCalls,mediaReads:()=>mediaReads,commits:()=>commits};
 }
@@ -120,4 +122,9 @@ test("Meta conversation hook is scoped to owner group messages and does not swal
  }
  const ordinary=fixture({owner:true,group:true});assert.equal(await ordinary.run(),true);assert.equal(ordinary.metaCalls(),1);assert.deepEqual(ordinary.deliveries,["resposta local"]);
  const handled=fixture({owner:true,group:true,metaHandled:true});assert.equal(await handled.run(),true);assert.equal(handled.metaCalls(),1);assert.equal(handled.deliveries.length,0);assert.equal(handled.mediaReads(),0);
+});
+
+test("verified identity answer skips model generation and old media context",async()=>{
+ const f=fixture({group:true,owner:true,identityAnswer:"Sou eu, o bot."});
+ assert.equal(await f.run(),true);assert.deepEqual(f.deliveries,["Sou eu, o bot."]);assert.equal(f.commits(),0);assert.equal(f.mediaReads(),0);
 });

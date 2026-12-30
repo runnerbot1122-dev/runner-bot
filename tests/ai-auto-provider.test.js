@@ -15,3 +15,18 @@ test("auto uses configured text providers and skips unconfigured ones",async()=>
  const result=await module.exports.askWithFallback("auto",[{role:"user",content:"fixture"}]);
  assert.equal(result.provider,"openrouter");assert.equal(calls.length,1);assert.match(calls[0],/openrouter\.ai/);
 });
+
+test("automatic OpenRouter timeout gets one bounded generation retry if another route fails quickly",async()=>{
+ const source=fs.readFileSync(path.join(__dirname,"../src/utils/aiProviders.js"),"utf8"),module={exports:{}},calls=[];
+ let t=0;const health=createProviderHealth({now:()=>t});
+ vm.runInNewContext(source,{module,AbortSignal,performance:{now:()=>t},process:{env:{OPENROUTER_API_KEY:"fixture",GEMINI_API_KEY:"fixture"}},console:{warn(){}},require:name=>name==="axios"?async cfg=>{
+  calls.push(cfg);
+  if(calls.length===1){t+=cfg.timeout;throw Object.assign(Error("fixture"),{code:"ECONNABORTED"});}
+  if(calls.length===2){t+=100;throw {response:{status:400,data:{error:{message:"fixture"}}}};}
+  t+=100;return {data:{choices:[{message:{content:"Resposta completa"},finish_reason:"stop"}]}};
+ }:name==="./aiProviderHealth"?{health}:name==="./aiProviderErrorReason"?{providerReason:()=>null}:require(path.join(__dirname,"../src/utils",name))});
+ const result=await module.exports.askWithFallback("auto",[{role:"user",content:"fixture"}]);
+ assert.equal(result.text,"Resposta completa");assert.equal(calls.length,3);
+ assert.match(calls[0].url,/openrouter\.ai/);assert.match(calls[1].url,/googleapis/);assert.match(calls[2].url,/openrouter\.ai/);
+ assert.equal(calls[0].data.max_tokens,2048);assert.equal(calls[2].data.max_tokens,4096);assert.ok(calls[2].timeout<=45000-20100);
+});

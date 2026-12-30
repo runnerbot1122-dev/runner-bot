@@ -39,6 +39,10 @@ function rememberDelivered(...args){
 }
 async function answerWithPresence(ctx,provider){
     try{
+        if(ctx.isGroup===true&&ctx.message?.key?.remoteJid===ctx.chat){
+            const identity=require("./aiVerifiedMentions").selfIdentityAnswer(ctx,getBotName());
+            if(identity){await sendText(ctx,{text:identity});return;}
+        }
         const intake=require("./aiPortableAgent"),status=require("./aiTaskLedger");
         if(intake.directOwner(ctx)&&status.isTaskStatus(ctx.text,getBotName())){
             await sendText(ctx,{text:status.taskSummary(intake.taskLedger.latest(ctx))});

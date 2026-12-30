@@ -213,7 +213,7 @@ test("Gemini uses header authentication and logs only reviewed upstream reason; 
  assert.equal(calls[0].params,undefined);
  assert.match(calls[0].url,/\/models\/gemini-3\.5-flash-lite:generateContent$/);
  assert.equal(calls[0].maxRedirects,0);
- assert.equal(calls[1].data.max_tokens,700);assert.equal(calls[2].data.max_tokens,2048);
+ assert.equal(calls[1].data.max_tokens,2048);assert.equal(calls[2].data.max_tokens,4096);
  assert.equal(calls[1].data.reasoning,undefined);
  assert.equal(calls[2].data.reasoning.effort,"low");assert.equal(calls[2].data.reasoning.exclude,true);
  assert.match(logs.join("\n"),/"status":400,"reason":"API_KEY_INVALID"/);

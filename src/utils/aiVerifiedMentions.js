@@ -23,6 +23,21 @@ function ownMentionContext(ctx,name=selfName(ctx)){
  if(!ids.length)return "";
  return "Identidade verificada no pedido atual: "+JSON.stringify([...new Set(ids.map(x=>"@"+x.split("@")[0]))])+" são menções a você, o bot "+JSON.stringify(name)+". Não são o usuário nem terceiros. Interprete essas referências como você mesmo e responda em primeira pessoa, sem repetir os identificadores.";
 }
+// Identity is a verified local fact, not a generative task.
+function selfIdentityAnswer(ctx,name=selfName(ctx)){
+ if(!trustedGroup(ctx))return "";
+ const message=ctx.message.message,info=require("./aiOrdinaryContext").contextNode(message,{textOnly:true});
+ const raw=message?.extendedTextMessage?.text;
+ if(typeof raw!=="string"||raw.length>240||!Array.isArray(info?.mentionedJid))return "";
+ const ids=[...new Set(info.mentionedJid.map(jid))],own=ownIds(ctx);
+ if(ids.length!==1||!ids[0]||!own.has(ids[0]))return "";
+ const token="@"+ids[0].split("@")[0];
+ if(!raw.includes(token))return "";
+ const s=raw.replace(token,"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().trim().replace(/^[,: ]+|[?!., ]+$/g,"").replace(/\s+/g," ");
+ if(!["voce sabe quem e esse contato","vc sabe quem e esse contato","quem e esse contato","quem e esse","quem e esse aqui","quem e voce","quem e vc","esse contato e voce","esse contato e vc","e voce","e vc","sabe quem e esse contato"].includes(s))return "";
+ const safe=String(name||"").replace(/[\p{C}@]/gu,"").trim().slice(0,40);
+ return safe?"Sou eu mesmo, o "+safe+". Esse é o meu contato aqui no WhatsApp.":"";
+}
 function buildPayload(ctx,payload){
  let text=payload.text;
  if(typeof text!=="string"||!/@\d{5,}/.test(text))return {text};
@@ -59,4 +74,4 @@ function buildPayload(ctx,payload){
  });
  return used.size?{text,mentions:[...used]}:{text};
 }
-module.exports={buildPayload,ownMentionContext};
+module.exports={buildPayload,ownMentionContext,selfIdentityAnswer};

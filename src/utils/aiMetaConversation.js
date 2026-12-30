@@ -203,7 +203,10 @@ function createBridge({now=Date.now,botName=()=>require("./botNameStore").getBot
   // Do not reset deduplication or quotas during an existing window. A
   // subsequent human invitation can start a new window after it expires.
   if(!state)arm(key);
-  return false;
+  // An explicit instruction addressed to Meta is not a question to this bot.
+  const name=String(botName()||"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().trim();
+  const rest=normalized.replace(/^@(?:867051314767696(?:@bot)?|meta ai)[\s,:]+/u,"");
+  return rest!==normalized&&["converse com o "+name,"converse com "+name,"conversa com o "+name,"conversa com "+name,"fale com o "+name,"fale com "+name,"fala com o "+name,"fala com "+name,"troque ideia com o "+name,"troca ideia com o "+name].includes(rest.replace(/[.!]+$/,"").trim());
  }
  return {control,handle,observe,replyQuoted,complete,natural};
 }
