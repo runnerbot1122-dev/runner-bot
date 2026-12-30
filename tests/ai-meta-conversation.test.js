@@ -66,3 +66,18 @@ test("default platform policy handles @bot without calling the human-only ID nor
  assert.match(module.exports.control(owner,"on"),/ativa por 5 minutos/);
  for(const flip of [()=>{blocked=true;},()=>{blocked=false;rental=true;},()=>{rental=false;restricted=true;}]){flip();assert.match(module.exports.control(owner,"on"),/restrições/);}
 });
+
+test("alternate platform identity, bot wrapper and live ingress counters are handled without accepting unrelated senders",async()=>{
+ const sent=[];
+ const b=createBridge({botName:()=>"Berserk",config:()=>({mode:"tag"}),allowed:c=>c.isOwner===true,permitted:()=>true,addressed:c=>c.text.includes("Berserk"),ask:async()=>({text:"Salve, Meta!"}),send:async(c,t)=>{sent.push(t);return {key:{id:"output",fromMe:true,remoteJid:c.chat}};}});
+ b.control(owner,"on");
+ const c=incoming("alt");c.message.key.participant="123456789@lid";c.message.key.participantAlt=META;c.message.message={botForwardedMessage:{message:{conversation:"Oi Berserk!"}}};
+ b.observe(c,"notify");assert.equal(await b.handle(c),true);
+ assert.equal(sent.length,1);assert.match(b.control(owner,"status"),/Meta identificada: 1/);assert.match(b.control(owner,"status"),/envios confirmados: 1/);
+ const foreign=incoming("foreign","Oi Berserk!","999@bot");foreign.message.key.participantAlt=META;
+ assert.equal(await b.handle(foreign),false);
+ const hidden=incoming("hidden");hidden.message.message={botForwardedMessage:{message:{viewOnceMessage:{message:{conversation:"Oi Berserk!"}}}}};
+ assert.equal(await b.handle(hidden),false);assert.match(b.control(owner,"status"),/formato_sem_texto/);
+ const quote={...owner,message:{message:{extendedTextMessage:{contextInfo:{participant:META,stanzaId:"fixture",quotedMessage:{conversation:"private text"}}}}}};
+ const report=b.control(quote,"inspect");assert.match(report,/domínio bot; identificador Meta conhecido: sim/);assert.doesNotMatch(report,/private text|867051314767696/);
+});

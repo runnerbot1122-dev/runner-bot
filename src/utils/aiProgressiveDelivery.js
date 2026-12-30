@@ -26,12 +26,8 @@ function verifiedKey(key,chat){return key?.remoteJid===chat&&key.fromMe===true&&
 function createDelivery({authorize=allowedOwnerChat,channel=getChannelContext,wait=sleep,log=code=>console.log("[AI:progressive] "+code)}={}){
  let active=false;
  return async (ctx,text,{mentions}={})=>{
-  const frames=splitResponse(text);
-  // Personalization may provide at most the verified current sender.
-  // Mentions are atomic and cannot appear in edited partial messages.
-  const target=require("./aiReplyPersonalization").mentionTarget(ctx);
-  const tagged=target&&Array.isArray(mentions)&&mentions.length===1&&mentions[0]===target&&text.startsWith("@"+target.split("@")[0]+", ");
-  const singlePayload=tagged?{text,mentions:[target]}:{text};
+  const singlePayload=require("./aiVerifiedMentions").buildPayload(ctx,{text,mentions});
+  const frames=singlePayload.mentions?.length?[singlePayload.text]:splitResponse(singlePayload.text);
   const eligible=ctx?.naturalOwnerVerified===true&&ctx?.isInternal!==true&&ctx?.aiToolCall!==true&&authorize(ctx);
   const branding=eligible?validateChannelContext(channel()):null;
   const send=(payload,quote)=>ctx.sock.sendMessage(ctx.chat,withChannel(payload,branding),...(quote?[{quoted:ctx.message}]:[]));

@@ -368,6 +368,10 @@ async function iniciarConexao(id, cicloVida = {}){
                     continue;
                 }
                 
+                const metaBridge=require("../utils/aiMetaConversation");
+                const metaContext={sock,chat:m.key.remoteJid,message:m,sessionId:id};
+                // Active-session structural counters only; never replay append/history events.
+                if(socketAindaAtual(sock, geracao, cicloVida))metaBridge.observe(metaContext,type);
                 if (type !== "notify") continue;
 
                 // Opt-in structural observation before handler normalization; no raw retention.
@@ -384,6 +388,11 @@ async function iniciarConexao(id, cicloVida = {}){
                     mensagensProcessadas.delete(primeiro);
                 }
 
+                // Dispatch verified platform participants before human cache normalization.
+                if(metaBridge.metaIdentity(metaContext)){
+                    if(socketAindaAtual(sock, geracao, cicloVida))await metaBridge.handle(metaContext);
+                    continue;
+                }
                 const proto = m.message?.protocolMessage;
 
                 if (proto && (proto.type === 0 || proto.type === "REVOKE")) {

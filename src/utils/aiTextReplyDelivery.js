@@ -3,13 +3,11 @@
 // channel attribution and current-sender mention. No model-supplied context.
 const {allowedOwnerChat}=require("./aiOwnerChatAccess");
 const {getChannelContext,withChannel}=require("./responseChannelContext");
-const {mentionTarget}=require("./aiReplyPersonalization");
+const {buildPayload}=require("./aiVerifiedMentions");
 function createTextDelivery({channel=getChannelContext,authorize=allowedOwnerChat}={}){
  return async function sendText(ctx,payload){
   if(typeof payload?.text!=="string"||!payload.text.trim()||payload.text.length>4000)throw Object.assign(Error("invalid_response"),{code:"invalid_response"});
-  const text=payload.text,target=mentionTarget(ctx);
-  const tagged=target&&Array.isArray(payload.mentions)&&payload.mentions.length===1&&payload.mentions[0]===target&&text.startsWith("@"+target.split("@")[0]+", ");
-  const clean=tagged?{text,mentions:[target]}:{text};
+  const clean=buildPayload(ctx,payload);
   let branding=null;
   if(ctx.naturalOwnerVerified===true&&!ctx.isCommand&&!ctx.isInternal&&!ctx.aiToolCall&&authorize(ctx)){
    try{branding=channel();}catch{}
