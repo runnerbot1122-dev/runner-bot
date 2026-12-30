@@ -338,6 +338,12 @@ async function iniciarConexao(id, cicloVida = {}){
         }
 
         for (const u of updates) {
+            if(socketAindaAtual(sock, geracao, cicloVida)&&u.key&&u.update?.message){
+                const bridge=require("../utils/aiMetaConversation");
+                // Only a previously observed live platform ID is eligible.
+                const candidate={sock,chat:u.key.remoteJid,sessionId:id,message:{key:u.key,message:u.update.message}};
+                if(bridge.metaIdentity(candidate))await bridge.complete(candidate);
+            }
             const proto = u.update?.message?.protocolMessage;
 
             if (proto && (proto.type === 0 || proto.type === "REVOKE")) {
@@ -364,7 +370,12 @@ async function iniciarConexao(id, cicloVida = {}){
 
                 // 🛡️ FILTRO ANTI-DUPLICAÇÃO
                 if (mensagensProcessadas.has(m.key.id)) {
-                    // console.log(`[ANTI-DUPLICATA] Ignorando mensagem repetida: ${m.key.id}`);
+                    // A live notification may supply text after a metadata-only event.
+                    // The bridge checks its own pending IDs and preserves deduplication.
+                    if(type==="notify"&&socketAindaAtual(sock, geracao, cicloVida)){
+                        const bridge=require("../utils/aiMetaConversation");
+                        await bridge.complete({sock,chat:m.key.remoteJid,message:m,sessionId:id});
+                    }
                     continue;
                 }
                 

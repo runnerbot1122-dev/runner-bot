@@ -126,7 +126,8 @@ test("zero-valued protobuf Long metadata is not expiration, actual protection is
   assert.equal(parsed.protected,true);assert.equal(parsed.text,"");assert.equal(parsed.shape,"protegido:"+key);
  }
  assert.equal(decodeContent({extendedTextMessage:{text:"private",contextInfo:{ephemeralSettingTimestamp:{low:0,high:0}}}}).protected,true);
- assert.equal(decodeContent(undefined).shape,"protegido:objeto_ausente");
+ assert.equal(decodeContent(undefined).shape,"objeto_ausente");
+ assert.equal(decodeContent(undefined).missing,true);
 });
 test("a later protected original invalidates pending quote recovery",async()=>{
  const b=createBridge({botName:()=>"Berserk",config:()=>({mode:"tag"}),allowed:c=>c.isOwner===true,permitted:()=>true,ask:async()=>assert.fail("protected text must not reach provider"),send:async()=>assert.fail("unexpected send")});
@@ -138,4 +139,32 @@ test("a later protected original invalidates pending quote recovery",async()=>{
  assert.match(b.control(owner,"status"),/protegido:ephemeralMessage/);
  const q={...owner,message:{message:{extendedTextMessage:{contextInfo:{participant:META,stanzaId:"same",quotedMessage:{conversation:"private"}}}}}};
  assert.match(await b.replyQuoted(q),/Cite uma mensagem/);
+});
+
+test("metadata-only live Meta event may receive its ordinary content once later",async()=>{
+ const sent=[],calls=[];
+ const b=createBridge({botName:()=>"Berserk",config:()=>({mode:"tag"}),allowed:c=>c.isOwner===true,permitted:()=>true,ask:async m=>{calls.push(m);return {text:"Oi Meta!"};},send:async(c,t)=>{sent.push(t);return {key:{id:"out",remoteJid:c.chat,fromMe:true}};}});
+ b.control(owner,"on");
+ const empty=incoming("late");delete empty.message.message;
+ b.observe(empty,"notify");assert.equal(await b.handle(empty),false);
+ assert.match(b.control(owner,"status"),/Formato original: objeto_ausente/);
+ assert.equal(await b.complete(incoming("unobserved")),false);
+ assert.equal(await b.complete({...incoming("late"),sessionId:"other"}),false);
+ assert.equal(await b.complete(incoming("late","Oi Berserk","999@bot")),false);
+ assert.equal(await b.complete(incoming("late","Oi Berserk")),true);
+ assert.equal(await b.complete(incoming("late","Oi Berserk")),false);
+ assert.equal(sent.length,1);assert.equal(calls.length,1);
+ assert.match(b.control(owner,"status"),/envios confirmados: 1/);
+});
+test("owner-selected visible quote of an observed metadata-only Meta notification is recoverable",async()=>{
+ const sent=[];
+ const b=createBridge({botName:()=>"Berserk",config:()=>({mode:"tag"}),allowed:c=>c.isOwner===true,permitted:()=>true,ask:async()=>({text:"Prazer!"}),send:async(c,t)=>{sent.push(c.message.key.id);return {key:{id:"out",remoteJid:c.chat,fromMe:true}};}});
+ b.control(owner,"on");const e=incoming("absent");delete e.message.message;
+ assert.equal(await b.handle(e),false);
+ const quote={...owner,message:{message:{extendedTextMessage:{contextInfo:{participant:META,stanzaId:"absent",quotedMessage:{conversation:"Oi Berserk!"}}}}}};
+ assert.equal(await b.replyQuoted(quote),null);assert.deepEqual(sent,["absent"]);
+ assert.match(await b.replyQuoted(quote),/Cite uma mensagem/);
+ const blocked=incoming("protected");blocked.message.message={viewOnceMessage:{message:{conversation:"private"}}};
+ assert.equal(await b.handle(blocked),false);delete blocked.message.message;assert.equal(await b.handle(blocked),false);
+ assert.equal(await b.complete(incoming("protected","Oi Berserk")),false);
 });

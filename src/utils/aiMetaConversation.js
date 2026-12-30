@@ -43,6 +43,7 @@ function normalizedMeta(value){
 function decodeContent(m){
  const path=[];let node=m;
  for(let i=0;i<4;i++){
+  if(i===0&&node==null)return {text:"",shape:"objeto_ausente",missing:true};
   const reason=protectionReason(node);
   if(reason)return {text:"",shape:[...path,"protegido:"+reason].join(">"),protected:true};
   if(node.botForwardedMessage?.message){path.push("botForwardedMessage");node=node.botForwardedMessage.message;continue;}
@@ -109,7 +110,7 @@ function createBridge({now=Date.now,botName=()=>require("./botNameStore").getBot
   if(action!=="on")return "Use "+ctx.prefix+"metachat on | off | status | inspect | reply.";
   if(!policy(ctx))return "Ative chatbot tag ou all e confira as restrições do grupo.";
   if(!active.has(key)&&active.size>=MAX_GROUPS)return "Capacidade de conversas atingida.";
-  active.set(key,{until:now()+DURATION,left:MAX_TURNS,seen:new Set(),pending:new Map(),busy:false,diag:{events:0,other:0,meta:0,sent:0,last:"aguardando",shape:"não observado"}});
+  active.set(key,{until:now()+DURATION,left:MAX_TURNS,seen:new Set(),pending:new Map(),denied:new Set(),busy:false,diag:{events:0,other:0,meta:0,sent:0,last:"aguardando",shape:"não observado"}});
   return "Conversa com Meta AI ativa por 5 minutos, até 3 respostas. Peça à Meta AI para falar comigo pelo nome.";
  }
  async function handle(ctx,{explicit=false}={}){
@@ -119,19 +120,23 @@ function createBridge({now=Date.now,botName=()=>require("./botNameStore").getBot
   if(!explicit)d.shape=decoded.shape;
   if(!text){
    d.last="formato_sem_texto";
-   if(decoded.protected&&typeof ctx.message?.key?.id==="string")state.pending.delete(ctx.message.key.id);
+   if(decoded.protected&&typeof ctx.message?.key?.id==="string"){
+    state.pending.delete(ctx.message.key.id);
+    if(state.denied.size<256)state.denied.add(ctx.message.key.id);
+    else {state.pending.clear();state.left=0;}
+   }
    // Keep only the verified original message ID while active, not its
    // content. Never offer recovery for protected/disappearing content.
    const id=ctx.message?.key?.id;
-   if(!decoded.protected&&typeof id==="string"&&id.length>0&&id.length<=128&&!state.seen.has(id)){
+   if(!decoded.protected&&typeof id==="string"&&id.length>0&&id.length<=128&&!state.seen.has(id)&&!state.denied.has(id)){
     if(state.pending.size>=8)state.pending.delete(state.pending.keys().next().value);
     state.pending.set(id,META); // identity was verified above, including device suffix
    }
    return false;
   }
-  if(!state.left||state.busy||state.seen.has(ctx.message.key.id))return false;
+  if(!state.left||state.busy||state.seen.has(ctx.message.key.id)||state.denied.has(ctx.message.key.id))return false;
   if(!policy(ctx)){d.last="politica_bloqueou";return false;}
-  if(!explicit&&!addressed({...ctx,text,message:{...ctx.message,message:ordinaryContent(ctx.message.message)}},botName())){d.last="sem_chamada";return false;}
+  if(!explicit&&!addressed({...ctx,text,message:{...ctx.message,message:ordinaryContent(ctx.message.message)}},botName())){d.last="sem_chamada";state.pending.delete(ctx.message.key.id);return false;}
   d.last="gerando";
   // Consume before generation and never retry an uncertain send. No tools,
   // user memories, commands, or administrative identity enter this route.
@@ -148,6 +153,13 @@ function createBridge({now=Date.now,botName=()=>require("./botNameStore").getBot
   finally{state.busy=false;}
   return true;
  }
+ // Only a previously observed live Meta ID can enter through a later
+ // notification/update. Do not fetch/decrypt missing payloads or replay history.
+ async function complete(ctx){
+  clean();const state=active.get(scope(ctx)),id=ctx.message?.key?.id;
+  if(!state||!metaIdentity(ctx)||!state.pending.has(id)||state.denied.has(id)||!ctx.message?.message)return false;
+  return handle(ctx);
+ }
  async function replyQuoted(ctx){
   if(!allowed(ctx)||ctx.isGroup!==true||ctx.isInternal||ctx.aiToolCall===true||!policy(ctx))return "Conversa com Meta AI não autorizada neste grupo.";
   clean();const state=active.get(scope(ctx)),info=ctx.message?.message?.extendedTextMessage?.contextInfo;
@@ -161,7 +173,7 @@ function createBridge({now=Date.now,botName=()=>require("./botNameStore").getBot
   const handled=await handle(input,{explicit:true});
   return handled?null:"Não iniciei a resposta à mensagem citada.";
  }
- return {control,handle,observe,replyQuoted};
+ return {control,handle,observe,replyQuoted,complete};
 }
 const bridge=createBridge();
-module.exports={META,createBridge,platformText,metaIdentity,decodeContent,handle:bridge.handle,control:bridge.control,observe:bridge.observe,replyQuoted:bridge.replyQuoted};
+module.exports={META,createBridge,platformText,metaIdentity,decodeContent,handle:bridge.handle,control:bridge.control,observe:bridge.observe,replyQuoted:bridge.replyQuoted,complete:bridge.complete};
