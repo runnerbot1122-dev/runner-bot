@@ -27,7 +27,7 @@ function createDelivery({authorize=allowedOwnerChat,channel=getChannelContext,wa
  let active=false;
  return async (ctx,text,{mentions}={})=>{
   const singlePayload=require("./aiVerifiedMentions").buildPayload(ctx,{text,mentions});
-  const frames=singlePayload.mentions?.length?[singlePayload.text]:splitResponse(singlePayload.text);
+  const frames=singlePayload.mentions?.length||/@\d{5,}/.test(text)?[singlePayload.text]:splitResponse(singlePayload.text);
   const eligible=ctx?.naturalOwnerVerified===true&&ctx?.isInternal!==true&&ctx?.aiToolCall!==true&&authorize(ctx);
   const branding=eligible?validateChannelContext(channel()):null;
   const send=(payload,quote)=>ctx.sock.sendMessage(ctx.chat,withChannel(payload,branding),...(quote?[{quoted:ctx.message}]:[]));
