@@ -42,7 +42,10 @@ function createFlow({
         const code = typeof error?.code === "string" && /^[A-Z0-9_]{1,60}$/.test(error.code) ? error.code : "UNKNOWN";
         const status = Number.isInteger(error?.status) && error.status >= 100 && error.status <= 599 ? error.status : "-";
         const scheme = error?.code === "PLAY_API_UNAUTHORIZED" && ["bearer","basic","digest","apikey"].includes(error.authScheme) ? " auth=" + error.authScheme : "";
-        logger?.warn?.("[PLAY] stage=" + stage + " code=" + code + " status=" + status + scheme);
+        const phase = ["sdk_import","sdk_init","metadata","temporary_file","stream","conversion","output"].includes(error?.localPhase) ? " phase=" + error.localPhase : "";
+        const provider = typeof error?.providerCode === "string" && /^[A-Z_]{1,40}$/.test(error.providerCode) ? " provider=" + error.providerCode : "";
+        const cause = typeof error?.providerCause === "string" && /^[A-Z_]{1,40}$/.test(error.providerCause) ? " cause=" + error.providerCause : "";
+        logger?.warn?.("[PLAY] stage=" + stage + " code=" + code + " status=" + status + scheme + phase + provider + cause);
     }
 
     function message(error, stage) {

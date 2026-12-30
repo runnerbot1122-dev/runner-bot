@@ -53,3 +53,11 @@ test("local FFmpeg conversion validates actual MP3 from synthetic PCM WAV",async
   await convertMp3(input,output,AbortSignal.timeout(15000));assert.ok((await fs.stat(output)).size>0);
  }finally{await fs.rm(dir,{recursive:true,force:true});}
 });
+
+test("local diagnostic retains safe provider code and stage without raw messages or URLs",async()=>{
+ class Ytdl{async getInfo(){throw Object.assign(Error("https://private.invalid/token"),{code:"REQUEST_FAILED",cause:Object.assign(Error("secret"),{code:"ECONNRESET",status:503})});}}
+ const local=createLocalMedia({loadSdk:async()=>({Ytdl,Quality:{HighestAudio:1}})});
+ await assert.rejects(local.downloadTrack(link),e=>e.code==="PLAY_LOCAL_DOWNLOAD_FAILED"&&e.localPhase==="metadata"&&e.providerCode==="REQUEST_FAILED"&&e.providerCause==="ECONNRESET"&&e.status===503&&!JSON.stringify(e).includes("secret")&&!e.message.includes("private.invalid"));
+ const broken=createLocalMedia({loadSdk:async()=>{throw Object.assign(Error("private"),{code:"ERR_MODULE_NOT_FOUND"});}});
+ await assert.rejects(broken.downloadTrack(link),e=>e.localPhase==="sdk_import"&&e.providerCode==="ERR_MODULE_NOT_FOUND");
+});
