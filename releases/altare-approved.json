@@ -1,7 +1,12 @@
 {
   "schema": 1,
-  "revision": "24a45f635e7ca286ac915377350404531f796734",
+  "revision": "01486aac15cb8139be7f47b87e223d2f2f44a2d8",
   "from": {
+    "24a45f635e7ca286ac915377350404531f796734": [
+      "releases/altare-approved.json",
+      "src/utils/aiMetaConversation.js",
+      "tests/ai-meta-conversation.test.js"
+    ],
     "e849c2efab4fc102a29412fc6fbd851e1f70738a": [
       "releases/altare-approved.json",
       "src/utils/aiMetaConversation.js",
