@@ -223,7 +223,9 @@ async function answerWithPresence(ctx,provider){
 const route=createRouter({settings,allow,botName:getBotName,getMode,answer,sendSticker,onCapacity:ctx=>sendText(ctx,{text:"O servidor está ocupado neste momento. Não iniciei esse pedido."})});
 async function processNaturalMessage(ctx){
     try{
-        if(await require("./aiMetaConversation").natural(ctx))return true;
+        // Only a real group-owner turn can enter the Meta invitation route.
+        // Keep private, ordinary-member and command routing independent.
+        if(ctx.isGroup===true&&ctx.isOwner===true&&!ctx.isCommand&&!ctx.isInternal&&!ctx.aiToolCall&&await require("./aiMetaConversation").natural(ctx))return true;
         return await route(ctx);
     }
     catch(error){console.error("[IA:chatbot]",error.code||"internal_error");return false;}
