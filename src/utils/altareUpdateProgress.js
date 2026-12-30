@@ -1,5 +1,5 @@
 "use strict";
-const {allowed}=require("./aiDeveloperInspector");
+const {allowedOwnerChat:allowed}=require("./aiOwnerChatAccess");
 const {createClient}=require("./altareSupervisorProtocol");
 const STAGES=Object.freeze({checking:[0,"Consultando atualizações..."],prepared:[30,"Revisão conferida."],starting:[40,"Preparando instalação..."],installed:[70,"Arquivos atualizados."],validated:[90,"Validação concluída. Reconectando..."],ready:[100,"Concluído —\n♲ *Atualização aplicada*"]});
 function clean(s,n){return typeof s==="string"?s.replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069*_`~]/g," ").trim().slice(0,n):"";}
@@ -19,15 +19,22 @@ function progressText(name,stage,result={}){
  return text;
 }
 function progressKey(key,chat){
- if(!key||key.fromMe!==true||key.remoteJid!==chat||! /^[0-9]+@(s\.whatsapp\.net|lid)$/.test(chat)||typeof key.id!=="string"||! /^[A-Za-z0-9_-]{1,128}$/.test(key.id))return null;
+ if(!key||key.fromMe!==true||key.remoteJid!==chat||!(typeof chat==="string"&&(/^[0-9]+@(s\.whatsapp\.net|lid)$/.test(chat)||/^\d+(?:-\d+)?@g\.us$/.test(chat)))||typeof key.id!=="string"||! /^[A-Za-z0-9_-]{1,128}$/.test(key.id))return null;
  return {remoteJid:chat,id:key.id,fromMe:true};
 }
 const errors={RELEASE_ALREADY_CURRENT:"Você já está na última revisão aprovada.",SUPERVISOR_UNAVAILABLE:"Launcher permanente ainda não está ativo.",SUPERVISOR_BUSY:"Já existe uma operação administrativa.",SUPERVISOR_TIMEOUT:"Consulta ao launcher expirou.",RELEASE_PLAN_UNAVAILABLE:"Nenhuma revisão aprovada disponível.",RELEASE_BASE_NOT_APPROVED:"A revisão atual não possui atualização aprovada.",INVALID_TICKET:"Solicitação expirada."};
-function createUpdateCommand({client=createClient(),isAltare=()=>process.env.RUNNER_HOST==="altare",getName=()=>require("./botNameStore").getBotName()}={}){
+function createUpdateCommand({client=createClient(),isAltare=()=>process.env.RUNNER_HOST==="altare",getName=()=>require("./botNameStore").getBotName(),isOwnerIdentity=jid=>require("./permissions").isOwner(jid)}={}){
+
  return {name:["atualizar","update","upgrade"],description:"Atualiza pelo launcher com progresso ao vivo",async execute(ctx){
-  if(!allowed(ctx)||ctx.isInternal||ctx.aiToolCall===true){await ctx.reply("Disponível somente no privado do dono.");return {ok:false};}
+  if(!allowed(ctx)||ctx.isInternal||ctx.aiToolCall===true){await ctx.reply("Comando exclusivo do dono do bot.");return {ok:false};}
   if(ctx.args?.length){await ctx.reply("Use "+ctx.prefix+"atualizar sem argumentos.");return {ok:false};}
   if(!isAltare()){await ctx.reply("Gerenciador disponível somente na Altare.");return {ok:false};}
+  let actor;
+  if(ctx.isGroup){
+   const k=ctx.message.key;
+   actor=[ctx.sender,k.participant,k.participantAlt].find(j=>typeof j==="string"&&/^\d+(?::\d+)?@(s\.whatsapp\.net|c\.us|lid)$/.test(j)&&isOwnerIdentity(j));
+   if(!actor){await ctx.reply("Não foi possível verificar a identidade do dono.");return {ok:false};}
+  }
   const name=getName();
   const send=payload=>ctx.sock.sendMessage(ctx.chat,payload);
   let key,stage="checking";
@@ -42,7 +49,7 @@ function createUpdateCommand({client=createClient(),isAltare=()=>process.env.RUN
    await send({text:progressText(name,stage),edit:key});
    stage="starting";
    await send({text:progressText(name,stage),edit:key});
-   await client.commit(prepared.ticket,key);
+   await client.commit(prepared.ticket,actor?{...key,actor}:key);
    return {ok:true,accepted:true};
   }catch(e){
    const message=progressText(name,stage)+"\n\n"+(errors[e.code]||"Solicitação interrompida; consulte o estado do gerenciador.");
