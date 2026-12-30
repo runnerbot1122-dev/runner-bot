@@ -42,6 +42,17 @@ jobs:
           docker run "${common[@]}" node -e 'require("./scripts/altare-gitplog-launch.cjs").installDependencies(process.cwd(),"/nonexistent-legacy-checkout")'
           cmp package-lock.json "$FROZEN_WORK/app/package-lock.json"
           node scripts/prepare-gitplog-migration.cjs check-lock "$FROZEN_WORK/app"
+      - name: Inspect pinned Gitplog license and table adapter tests
+        run: |
+          set -euo pipefail
+          license="$FROZEN_WORK/app/node_modules/gitplog/LICENSE"
+          test -f "$license"
+          test "$(wc -c < "$license")" -le 65536
+          echo "GITPLOG_LICENSE_BEGIN"
+          cat "$license"
+          echo
+          echo "GITPLOG_LICENSE_END"
+          node --test "$FROZEN_WORK/app/packages/runner-baileys/test/gitplog-table.test.js"
       - name: Validate frozen code without network
         run: |
           set -euo pipefail
