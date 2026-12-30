@@ -31,6 +31,15 @@ function socialRecovery(error,question,style,botName=""){
  const light=style==="adaptativo"||style==="divertido"||style==="sarcastico";
  let reply;
  switch(social.kind){
+  case "introduction":{
+   // Use only the local configured identity. Do not invent a model result or
+   // assert that another participant received the message.
+   const name=String(botName||"").trim();
+   if(!/^[\p{L}\p{N} _-]{2,40}$/u.test(name))return null;
+   reply=social.target==="meta"?(formal?"Olá, Meta AI. Sou "+name+", o assistente deste grupo. Prazer em conhecer você.":"E aí, Meta AI! Sou o "+name+", o bot aqui do grupo. Prazer!"):
+    (formal?"Sou "+name+", o assistente do WhatsApp.":"Sou o "+name+", o bot aqui do WhatsApp!");
+   break;
+  }
   case "thanks":reply=formal?"De nada.":light?"Valeu!":"De nada!";break;
   case "time_greeting":reply=social.value[0].toUpperCase()+social.value.slice(1)+"!";break;
   case "laughter":reply=formal?"Entendi.":"KKK";break;
@@ -64,6 +73,7 @@ function baseRecoveryText(error,{kind="conversation",question=""}={}){
  if(task)return reason+". Não tenho confirmação de que o pedido foi concluído. Consulte o status da tarefa antes de repetir qualquer operação.";
  const followup=/^(?:e agora|continue|continua|prossiga|retome|retoma|e depois)\b/.test(s.trim());
  if(followup)return reason+". Não consegui avançar nesse ponto. Se precisar retomar, me diz qual parte você quer continuar.";
+ if(list.some(c=>["timeout","rate_limit","upstream_error","unauthorized","not_configured","model_not_found","empty_response","incomplete_response","output_limit"].includes(c)))return reason+". Não obtive uma resposta completa dos provedores disponíveis. O problema não exige reformular a pergunta.";
  return reason+". Fiquei sem uma resposta válida para essa pergunta. Você pode reformular o ponto principal, sem precisar repetir toda a conversa.";
 }
 
