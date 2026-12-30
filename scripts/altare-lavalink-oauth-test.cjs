@@ -264,7 +264,7 @@ module.exports={createLavalinkMedia,lavalinkMedia:createLavalinkMedia(),convertO
 }
 async function withServer(password,token,config,callback){
  const child=spawn(java,["-Xms128M","-Xmx512M","-jar",jar,
- "--spring.config.location="+pathToFileURL(config).href],
+ "--spring.config.additional-location="+pathToFileURL(config).href],
  {cwd:server,env:{...safeEnv,LAVALINK_PORT:"2333",LAVALINK_PASSWORD:password,YOUTUBE_REFRESH_TOKEN:token},
  stdio:["ignore","pipe","pipe"]});
  let closed=false,spawnFailed=false;

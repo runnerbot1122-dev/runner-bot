@@ -83,3 +83,11 @@ and terminates the Java child after enrollment or failure. Do not share console
 screenshots containing the device code or share the token file. Review consent
 and deny it if unexpected. The existing OAuth profile test can read this private
 file. No stream or production activation is implied by enrollment.
+
+### Enrollment startup failures
+The isolated profile is loaded with Spring's additional-location option,
+preserving the default classpath configuration. On startup failure the panel
+reports allowlisted diagnostic categories and the child exit code/signal.
+No raw logs, token strings, device authorization codes or credentials are
+included in the failure report. If Java fails, do not retry authentication
+until the startup cause is understood. No change is made to production.

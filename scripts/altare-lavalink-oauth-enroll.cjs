@@ -14,6 +14,21 @@ const log=x=>console.log("[LAVALINK OAUTH] "+x);
 const fail=code=>Object.assign(Error(code),{code});
 const YAML="server:\n  port: ${LAVALINK_PORT:2333}\n  address: 127.0.0.1\n  http2:\n    enabled: false\nlavalink:\n  plugins:\n    - dependency: \"dev.lavalink.youtube:youtube-plugin:1.18.2\"\n      repository: \"https://maven.lavalink.dev/releases\"\n      snapshot: false\n  server:\n    password: \"${LAVALINK_PASSWORD}\"\n    sources:\n      youtube: false\n      bandcamp: false\n      soundcloud: false\n      twitch: false\n      vimeo: false\n      http: false\n      local: false\n    bufferDurationMs: 400\n    frameBufferDurationMs: 5000\n    opusEncodingQuality: 10\n    resamplingQuality: HIGH\n    youtubePlaylistLoadLimit: 10\nplugins:\n  youtube:\n    enabled: true\n    allowSearch: true\n    allowDirectVideoIds: true\n    allowDirectPlaylistIds: false\n    clients:\n      - WEB\n      - MUSIC\n      - TV\n    oauth:\n      enabled: true\n      skipInitialization: false\nlogging:\n  level:\n    root: INFO\n  request:\n    enabled: false\n";
 const LOGBACK='<?xml version="1.0" encoding="UTF-8"?><configuration><appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender"><encoder><pattern>%msg%n</pattern></encoder></appender><logger name="dev.lavalink.youtube.http.YoutubeOauth2Handler" level="INFO"/><root level="WARN"><appender-ref ref="STDOUT"/></root></configuration>';
+function startupCategory(line){
+ const s=String(line).slice(0,8192);
+ if(/address already in use|port 2333 was already in use|BindException/i.test(s))return "PORT_IN_USE";
+ if(/could not reserve enough space|OutOfMemoryError|cannot allocate memory/i.test(s))return "MEMORY_LIMIT";
+ if(/UnsupportedClassVersionError/i.test(s))return "JAVA_VERSION";
+ if(/ConfigDataLocationNotFoundException|ConfigDataResourceNotFoundException|could not resolve placeholder|Failed to bind properties|ScannerException|ParserException|DuplicateKeyException/i.test(s))return "CONFIGURATION";
+ if(/Logging system failed to initialize|Logback configuration error|Could not initialize Logback|JoranException/i.test(s))return "LOGGING_CONFIG";
+ if(/SSLHandshakeException|PKIX path building failed/i.test(s))return "TLS_ERROR";
+ if(/UnknownHostException|ConnectException|SocketTimeoutException/i.test(s))return "NETWORK_ERROR";
+ if(/NoClassDefFoundError|ClassNotFoundException|NoSuchMethodError/i.test(s))return "PLUGIN_CLASS_LOADING";
+ if(/Failed to fetch OAuth2 token response|Failed to acquire HTTP interface for token polling|Unhandled OAuth2 error/i.test(s))return "OAUTH_PROVIDER_ERROR";
+ if(/BeanCreationException|UnsatisfiedDependencyException/i.test(s))return "SPRING_INITIALIZATION";
+ if(/Application run failed|APPLICATION FAILED TO START/i.test(s))return "APPLICATION_START_FAILED";
+ return null;
+}
 function parseOAuthLine(line){
  const s=String(line).trim();
  let m=s.match(/^OAUTH INTEGRATION: To give youtube-source access to your account, go to (\S+) and enter code ([A-Z0-9-]{4,20})$/i);
@@ -52,10 +67,12 @@ async function verifyJar(){
 async function enroll(password,cfg,logging){
  const safeEnv=Object.fromEntries(["PATH","HOME","LANG","LC_ALL","TMPDIR"].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
  const child=spawn(java,["-Xms128M","-Xmx512M","-jar",jar,
- "--spring.config.location="+pathToFileURL(cfg).href,"--logging.config="+pathToFileURL(logging).href],
+ "--spring.config.additional-location="+pathToFileURL(cfg).href,"--logging.config="+pathToFileURL(logging).href],
  {cwd:server,env:{...safeEnv,LAVALINK_PORT:"2333",LAVALINK_PASSWORD:password},stdio:["ignore","pipe","pipe"]});
  let closed=false,settled=false,shown=false;
- const done=new Promise(resolve=>child.once("close",()=>{closed=true;resolve();}));
+ const categories=new Set();
+ let exitCode=null,exitSignal=null;
+ const done=new Promise(resolve=>child.once("close",(code,signal)=>{closed=true;exitCode=code;exitSignal=signal;resolve();}));
  let resolveResult,rejectResult;
  const result=new Promise((resolve,reject)=>{resolveResult=resolve;rejectResult=reject;});
  const reject=code=>{if(!settled){settled=true;rejectResult(fail(code));}};
@@ -63,6 +80,8 @@ async function enroll(password,cfg,logging){
  const signalHandlers=["SIGINT","SIGTERM"].map(sig=>{const fn=()=>reject("USER_STOPPED");process.once(sig,fn);return [sig,fn];});
  const readers=[child.stdout,child.stderr].map(stream=>createInterface({input:stream,crlfDelay:Infinity}));
  for(const reader of readers)reader.on("line",line=>{
+  const category=startupCategory(line);
+  if(category)categories.add(category);
   if(settled)return;
   const event=parseOAuthLine(line);
   if(!event)return;
@@ -76,12 +95,17 @@ async function enroll(password,cfg,logging){
  });
  child.once("error",()=>reject("JAVA_START_FAILED"));
  child.once("close",()=>reject("JAVA_EXITED_BEFORE_AUTH"));
+ log("JAVA_START_REQUESTED");
  try{
   const token=await result;
   // Exclusive creation. Do not overwrite an existing credential.
   const file=await fsp.open(tokenFile,"wx",0o600);
   try{await file.writeFile(token+"\n");await file.sync();}finally{await file.close();}
   log("TOKEN_SAVED_PRIVATE");
+ }catch(e){
+  log("JAVA_DIAGNOSTICS="+([...categories].join(",")||"UNKNOWN"));
+  log("JAVA_EXIT_CODE="+(Number.isInteger(exitCode)?exitCode:"unknown")+" SIGNAL="+(["SIGTERM","SIGKILL","SIGINT","SIGABRT","SIGSEGV"].includes(exitSignal)?exitSignal:"none"));
+  throw e;
  }finally{
   clearTimeout(timer);
   for(const [sig,fn] of signalHandlers)process.removeListener(sig,fn);
@@ -116,4 +140,4 @@ async function main(){
  log("END");
 }
 if(require.main===module)main().catch(e=>{log("RESULT=FAILED CODE="+(typeof e.code==="string"&&/^[A-Z_0-9]{1,60}$/.test(e.code)?e.code:"OAUTH_FAILED"));process.exitCode=1;});
-module.exports={parseOAuthLine};
+module.exports={parseOAuthLine,startupCategory};
