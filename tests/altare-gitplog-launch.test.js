@@ -307,14 +307,13 @@ test("AI release updates only the activated Gitplog checkout with exact reviewed
   try{
    const app=path.join(root,"runner-gitplog-a6350f2"),auth=path.join(app,"src/sessions/local-session-nova");
    fs.mkdirSync(auth,{recursive:true});fs.writeFileSync(path.join(auth,"creds.json"),'{"registered":true,"fixture":"current"}');
-   const before=inventory(auth),calls=[];let current=base,changed=paths,dirty="",badFetch=false,fail=false;
-   const options={root,ensureStopped(){},beginPackage(){return {commit(){},rollback(){}};},verifyPackage(){},verifyAuth(cwd,dir){assert.equal(cwd,app);assert.equal(dir,auth);},execute(cwd,cmd,args){
+   const before=inventory(auth),calls=[];let current=base,changed=paths,dirty="",badFetch=false,fail=false,packageFail=false,commits=0,rollbacks=0;
+   const options={root,ensureStopped(){},beginPackage(){if(packageFail)throw Error("package fixture");return {commit(){commits++;},rollback(){rollbacks++;}};},verifyPackage(){},verifyAuth(cwd,dir){assert.equal(cwd,app);assert.equal(dir,auth);if(fail)throw Error("auth fixture");},execute(cwd,cmd,args){
     assert.equal(cwd,app);assert.notEqual(cmd,"npm");calls.push(args);
     if(args[0]==="rev-parse")return args[1]==="FETCH_HEAD"?(badFetch?base:AI_REVISION):current;
     if(args[0]==="status")return dirty;
     if(args[0]==="diff")return changed.join("\n");
     if(args.includes("checkout")){assert.ok(!args.includes("--force"));current=args.at(-1);}
-    if(args[0]==="--check"&&fail)throw Error("fixture");
    }};
    assert.throws(()=>upgradeExistingAi(options),/AI_UPDATE_REQUIRES_MIGRATED_SESSION/);
    recordActivation(root);
@@ -324,7 +323,9 @@ test("AI release updates only the activated Gitplog checkout with exact reviewed
    changed=paths;dirty=" M src/utils/aiChatbot.js";assert.throws(()=>upgradeExistingAi(options),/AI_UPDATE_LOCAL_CHANGES/);assert.equal(current,base);
    dirty="";badFetch=true;assert.throws(()=>upgradeExistingAi(options),/AI_UPDATE_FETCH_MISMATCH/);assert.equal(current,base);
    badFetch=false;fail=true;assert.throws(()=>upgradeExistingAi(options),/AI_UPDATE_CHECK_FAILED_ROLLED_BACK/);assert.equal(current,base);
-   fail=false;upgradeExistingAi(options);assert.equal(current,AI_REVISION);assert.deepEqual(inventory(auth),before);
+   assert.equal(rollbacks,1);assert.equal(commits,0);assert.deepEqual(inventory(auth),before);
+   fail=false;packageFail=true;assert.throws(()=>upgradeExistingAi(options),/AI_UPDATE_CHECK_FAILED_ROLLED_BACK/);assert.equal(current,base);assert.equal(commits,0);
+   packageFail=false;upgradeExistingAi(options);assert.equal(current,AI_REVISION);assert.equal(commits,1);assert.deepEqual(inventory(auth),before);
    const expectedChecks=paths.filter(p=>/\.(?:js|cjs|mjs)$/.test(p));
    for(const name of expectedChecks)assert.ok(calls.some(a=>a[0]==="--check"&&a[1]===name),"missing syntax validation: "+name);
    if(base==="281bead68258b86f9291a1360052dccdae09b200"){
