@@ -10,14 +10,16 @@ test("disabled by default even when public SDK method exists",async()=>{
  await assert.rejects(a.sendTable("123@s.whatsapp.net",input),{code:"GITPLOG_TRANSPORT_UNAVAILABLE"});
  assert.equal(calls,0);
 });
-test("uses exact destination, public method, normalized data, and attribution",async()=>{
+test("uses exact destination, public method and clean normalized table",async()=>{
  const calls=[];
  const socket={async sendRichAIResponse(...args){assert.equal(this,socket);calls.push(args);}};
  const a=createGitplogTableAdapter(socket,{enabled:true});
  const result=await a.sendTable("123-456@g.us",input);
  assert.deepEqual(result,{status:"submitted_unverified",provider:"gitplog"});
- assert.deepEqual(calls,[["123-456@g.us",{table:{title:"Teste Runner",headers:["Campo","Valor"],rows:[["Status","Ativado"],["Itens","2"]],footer:credit}}]]);
+ assert.deepEqual(calls,[["123-456@g.us",{table:{title:"Teste Runner",headers:["Campo","Valor"],rows:[["Status","Ativado"],["Itens","2"]]}}]]);
  assert.equal(input.rows[0][1],true);
+ assert.equal(Object.hasOwn(calls[0][1].table,"footer"),false);
+ assert.equal(credit,"Based on @gitplog/GO by Gitplog");
  assert.equal(a.capabilities.rendering,"unverified");
 });
 test("ordinary table helpers and missing SDK methods cannot substitute",async()=>{
