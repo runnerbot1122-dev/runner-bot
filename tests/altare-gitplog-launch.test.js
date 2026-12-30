@@ -317,7 +317,16 @@ test("AI release updates only the activated Gitplog checkout with exact reviewed
    }};
    assert.throws(()=>upgradeExistingAi(options),/AI_UPDATE_REQUIRES_MIGRATED_SESSION/);
    recordActivation(root);
-   assert.ok(paths.includes("package.json")&&paths.includes("package-lock.json"));
+   const currentPackageBases=["d46296daff8fae767861ad0aa364b246e62bc7ec","b83e801ce6837934b54f0423eeb6884f58fe60cf"];
+   const needsDependencyUpdate=!currentPackageBases.includes(base);
+   assert.equal(paths.includes("package.json"),needsDependencyUpdate);
+   assert.equal(paths.includes("package-lock.json"),needsDependencyUpdate);
+   if(!needsDependencyUpdate){
+    assert.ok(paths.includes("src/utils/runnerLocalMedia.js"));
+    assert.ok(paths.includes("src/utils/runnerMediaFlow.js"));
+    assert.ok(paths.includes("tests/runner-local-media.test.js"));
+    assert.ok(paths.includes("tests/runner-media-current-flow.test.js"));
+   }
    assert.ok(!paths.some(p=>/^src\/(?:sessions|config|database\/storage)\//.test(p)));
    changed=[...paths,"unreviewed.js"];assert.throws(()=>upgradeExistingAi(options),/AI_UPDATE_SCOPE_MISMATCH/);assert.equal(current,base);
    changed=paths;dirty=" M src/utils/aiChatbot.js";assert.throws(()=>upgradeExistingAi(options),/AI_UPDATE_LOCAL_CHANGES/);assert.equal(current,base);
@@ -335,7 +344,7 @@ test("AI release updates only the activated Gitplog checkout with exact reviewed
     assert.ok(!paths.includes("src/utils/aiProviders.js"));
    }
    if(base==="d0985de5ba829d6af11159a105f154e5d23ae10b"){
-    assert.equal(paths.length,12);
+    assert.equal(paths.length,13);
     assert.ok(paths.includes("src/utils/runnerApi.js"));
     assert.ok(paths.includes("packages/runner-baileys/gitplog-sound-sticker.js"));
     assert.ok(!paths.includes("figurinha-com-som/lib/soundSticker.mjs"));
