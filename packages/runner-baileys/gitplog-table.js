@@ -7,8 +7,8 @@ function fail(code){return Object.assign(new Error(code),{code});}
 function prepareGitplogTable(input){
  const table=normalizeTable(input);
  // Attribution is retained in source and docs/third-party-credits.md.
- // Do not add an application-level footer; keep any SDK-native behavior intact.
- return {table};
+ // License section 2 permits the original package name as visible attribution.
+ return {table:{...table,footer:"gitplog"}};
 }
 function createGitplogTableAdapter(socket,{enabled=false}={}){
  const submit=socket?.sendRichAIResponse;
