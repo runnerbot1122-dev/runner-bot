@@ -441,7 +441,7 @@ function upgradeExistingMenu({root=__dirname,execute=run,ensureStopped=assertSto
  console.log("[GITPLOG] MENU_UPDATE_OK "+MENU_REVISION);
 }
 
-const AI_REVISION="0b782586d327775903b4a72ea26453e57831f93e";
+const AI_REVISION="e663098a5ff8b59894070cebf3cc156b681fb09b";
 const AI_UPDATE_PATHS=Object.freeze({
   "a6350f273cbd46d586ce6b4efde6799a1f4ffdcc": [
     ".github/workflows/ai-terminal-v2.yml",
@@ -452,6 +452,7 @@ const AI_UPDATE_PATHS=Object.freeze({
     "packages/runner-baileys/gitplog-menu.js",
     "packages/runner-baileys/gitplog-sound-sticker.js",
     "scripts/altare-gitplog-launch.cjs",
+    "src/commands/member/play.js",
     "src/commands/menu/menu.js",
     "src/utils/aiChatbot.js",
     "src/utils/aiCodeAnswer.js",
@@ -487,6 +488,7 @@ const AI_UPDATE_PATHS=Object.freeze({
     "src/utils/gitplogPublicPoll.js",
     "src/utils/gitplogTablePilot.js",
     "src/utils/runnerApi.js",
+    "src/utils/runnerLocalMedia.js",
     "src/utils/runnerMediaFlow.js",
     "tests/ai-chatbot.test.js",
     "tests/ai-clarification.test.js",
@@ -517,6 +519,7 @@ const AI_UPDATE_PATHS=Object.freeze({
     "tests/gitplog-public-poll.test.js",
     "tests/gitplog-table-pilot.test.js",
     "tests/runner-api-auth.test.js",
+    "tests/runner-local-media.test.js",
     "tests/runner-media-current-flow.test.js"
   ],
   "ce76cb79c58398470aa3cb3e038fa5078295bd92": [
@@ -526,6 +529,7 @@ const AI_UPDATE_PATHS=Object.freeze({
     "figurinha-com-som/lib/soundSticker.mjs",
     "packages/runner-baileys/gitplog-sound-sticker.js",
     "scripts/altare-gitplog-launch.cjs",
+    "src/commands/member/play.js",
     "src/utils/aiChatbot.js",
     "src/utils/aiCodeAnswer.js",
     "src/utils/aiCommandDiscovery.js",
@@ -559,6 +563,7 @@ const AI_UPDATE_PATHS=Object.freeze({
     "src/utils/gitplogPublicPoll.js",
     "src/utils/gitplogTablePilot.js",
     "src/utils/runnerApi.js",
+    "src/utils/runnerLocalMedia.js",
     "src/utils/runnerMediaFlow.js",
     "tests/ai-chatbot.test.js",
     "tests/ai-clarification.test.js",
@@ -588,6 +593,7 @@ const AI_UPDATE_PATHS=Object.freeze({
     "tests/gitplog-public-poll.test.js",
     "tests/gitplog-table-pilot.test.js",
     "tests/runner-api-auth.test.js",
+    "tests/runner-local-media.test.js",
     "tests/runner-media-current-flow.test.js"
   ],
   "b62cd1d890c48714a92a28744afa2a56c5b45713": [
@@ -595,6 +601,7 @@ const AI_UPDATE_PATHS=Object.freeze({
     "figurinha-com-som/lib/soundSticker.mjs",
     "packages/runner-baileys/gitplog-sound-sticker.js",
     "scripts/altare-gitplog-launch.cjs",
+    "src/commands/member/play.js",
     "src/utils/aiConversation.js",
     "src/utils/aiFunctionCalling.js",
     "src/utils/aiLocalVoiceReply.js",
@@ -608,6 +615,7 @@ const AI_UPDATE_PATHS=Object.freeze({
     "src/utils/gitplogPublicPoll.js",
     "src/utils/gitplogTablePilot.js",
     "src/utils/runnerApi.js",
+    "src/utils/runnerLocalMedia.js",
     "src/utils/runnerMediaFlow.js",
     "tests/ai-natural-recovery.test.js",
     "tests/ai-plan-dependencies.test.js",
@@ -617,6 +625,7 @@ const AI_UPDATE_PATHS=Object.freeze({
     "tests/gitplog-public-poll.test.js",
     "tests/gitplog-table-pilot.test.js",
     "tests/runner-api-auth.test.js",
+    "tests/runner-local-media.test.js",
     "tests/runner-media-current-flow.test.js"
   ],
   "281bead68258b86f9291a1360052dccdae09b200": [
@@ -624,26 +633,46 @@ const AI_UPDATE_PATHS=Object.freeze({
     "figurinha-com-som/lib/soundSticker.mjs",
     "packages/runner-baileys/gitplog-sound-sticker.js",
     "scripts/altare-gitplog-launch.cjs",
+    "src/commands/member/play.js",
     "src/utils/aiRichTable.js",
     "src/utils/gitplogPublicPoll.js",
     "src/utils/gitplogTablePilot.js",
     "src/utils/runnerApi.js",
+    "src/utils/runnerLocalMedia.js",
     "src/utils/runnerMediaFlow.js",
     "tests/altare-gitplog-launch.test.js",
     "tests/gitplog-native-sound-sticker.test.js",
     "tests/gitplog-public-poll.test.js",
     "tests/gitplog-table-pilot.test.js",
     "tests/runner-api-auth.test.js",
+    "tests/runner-local-media.test.js",
     "tests/runner-media-current-flow.test.js"
   ],
   "d0985de5ba829d6af11159a105f154e5d23ae10b": [
     "packages/runner-baileys/gitplog-sound-sticker.js",
     "scripts/altare-gitplog-launch.cjs",
+    "src/commands/member/play.js",
     "src/utils/runnerApi.js",
+    "src/utils/runnerLocalMedia.js",
     "src/utils/runnerMediaFlow.js",
     "tests/altare-gitplog-launch.test.js",
     "tests/gitplog-native-sound-sticker.test.js",
-    "tests/runner-api-auth.test.js"
+    "tests/runner-api-auth.test.js",
+    "tests/runner-local-media.test.js"
+  ],
+  "0b782586d327775903b4a72ea26453e57831f93e": [
+    "scripts/altare-gitplog-launch.cjs",
+    "src/commands/member/play.js",
+    "src/utils/runnerLocalMedia.js",
+    "src/utils/runnerMediaFlow.js",
+    "tests/altare-gitplog-launch.test.js",
+    "tests/runner-local-media.test.js"
+  ],
+  "2c8c210ddb6b8561c0598a59ded943297bbe3763": [
+    "src/commands/member/play.js",
+    "src/utils/runnerLocalMedia.js",
+    "src/utils/runnerMediaFlow.js",
+    "tests/runner-local-media.test.js"
   ]
 });
 // Upgrade the already activated checkout in place; no dependency install,
@@ -825,7 +854,7 @@ async function main(release){
  console.log('[LAUNCH] IA configurada: '+['GEMINI_API_KEY','GROQ_API_KEY','OPENROUTER_API_KEY','ANTHROPIC_API_KEY','NVIDIA_API_KEY'].filter(k=>Boolean(live[k])).length+' provedor(es)');
  console.log('[LAUNCH] Media Engine configurado: '+Boolean(live.RUNNER_MEDIA_API_KEY));
  console.log('[LAUNCH] Multimidia independente: true');
- console.log('[LAUNCH] Provedor Play atual preservado.');
+ console.log('[LAUNCH] PLAY_LOCAL_DISTUBE_ENABLED');
  console.log('[LAUNCH] Numero de pareamento configurado: '+Boolean(live.PAIRING_PHONE_NUMBER));
  if(live.RUNNER_ALTARE_LIVE!=='true'){
    console.log('[LAUNCH] ALTARE_CONFIG_OK; WhatsApp DESATIVADO');
