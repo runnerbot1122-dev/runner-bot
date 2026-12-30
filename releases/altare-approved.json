@@ -1,12 +1,10 @@
 {
   "schema": 1,
-  "revision": "5a4e012d1762fb447b1c0045f160daeeeaf99b53",
+  "revision": "ac31a06511345e0038281dd70587bd124e46307d",
   "from": {
-    "1005140edec24834b15b6fdbcbd551befcaa6241": [
+    "5a4e012d1762fb447b1c0045f160daeeeaf99b53": [
       "docs/altare-permanent-manager.md",
-      "scripts/altare-durable-release.cjs",
       "scripts/altare-permanent-launch.cjs",
-      "scripts/altare-reviewed-release.cjs",
       "tests/altare-bootstrap-integration.test.js"
     ]
   }
