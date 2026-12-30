@@ -18,6 +18,10 @@ description:
 
 
 execute: async(ctx)=>{
+    if(process.env.RUNNER_HOST==="altare"&&process.env.RUNNER_SUPERVISOR==="true"){
+        return require("../../utils/altareSupervisorCommands").createCommand("reiniciar","restart").execute(ctx);
+    }
+
 
 
 if(!ctx.isOwner){
