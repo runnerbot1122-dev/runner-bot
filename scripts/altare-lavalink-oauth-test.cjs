@@ -5,6 +5,7 @@ const fs=require("node:fs"),fsp=require("node:fs/promises");
 const path=require("node:path"),{pathToFileURL}=require("node:url");
 const {spawn,spawnSync}=require("node:child_process");
 const {createHash}=require("node:crypto");
+const {createInterface}=require("node:readline");
 const {setTimeout:sleep}=require("node:timers/promises");
 const root=path.join(__dirname,"runner-lavalink-runtime");
 const server=path.join(root,"lavalink-4.3.0");
@@ -262,16 +263,32 @@ module.exports={createLavalinkMedia,lavalinkMedia:createLavalinkMedia(),convertO
  })(module,module.exports,require);
  return module.exports;
 }
+function oauthEvent(line){
+ const s=String(line).slice(0,16384);
+ if(/YouTube access token refreshed successfully/.test(s))return "REFRESH_OK";
+ if(/Refreshing YouTube access token failed|invalid_grant|invalid_client|invalid_token|unauthorized_client/i.test(s))return "REFRESH_FAILED";
+ if(/OAUTH INTEGRATION: To give youtube-source access/i.test(s))return "UNEXPECTED_ENROLLMENT";
+ if(/SSLHandshakeException|PKIX path building failed/i.test(s))return "TLS_ERROR";
+ if(/UnknownHostException|SocketTimeoutException|ConnectException/i.test(s))return "NETWORK_ERROR";
+ return null;
+}
 async function withServer(password,token,config,callback){
  const child=spawn(java,["-Xms128M","-Xmx512M","-jar",jar,
- "--spring.config.additional-location="+pathToFileURL(config).href],
+ "--spring.config.additional-location="+pathToFileURL(config).href,
+ "--logging.level.dev.lavalink.youtube.http.YoutubeOauth2Handler=INFO",
+ "--logging.level.root=INFO", "--logging.file.name="],
  {cwd:server,env:{...safeEnv,LAVALINK_PORT:"2333",LAVALINK_PASSWORD:password,YOUTUBE_REFRESH_TOKEN:token},
  stdio:["ignore","pipe","pipe"]});
  let closed=false,spawnFailed=false;
  const done=new Promise(resolve=>child.once("close",()=>{closed=true;resolve();}));
  child.on("error",()=>{spawnFailed=true;});
- // OAuth and upstream exceptions can contain secrets; never expose Java logs.
- child.stdout.resume();child.stderr.resume();
+ // Only emit fixed status labels, never copy upstream log text.
+ const events=new Set();
+ const readers=[child.stdout,child.stderr].map(stream=>createInterface({input:stream,crlfDelay:Infinity}));
+ for(const reader of readers)reader.on("line",line=>{
+  const event=oauthEvent(line);
+  if(event&&!events.has(event)){events.add(event);log("OAUTH_EVENT="+event);}
+ });
  try{
   const until=Date.now()+120000;
   while(Date.now()<until){
@@ -285,6 +302,13 @@ async function withServer(password,token,config,callback){
    if(info){
     if(info.version?.semver!=="4.3.0"||!info.plugins?.some(p=>p.name==="youtube-plugin"&&p.version==="1.18.2"))throw fail("SERVER_VERSION_MISMATCH");
     log("REST_OK VERSION=4.3.0");log("PLUGIN_OK VERSION=1.18.2");
+    // This is an authentication-only diagnostic. Do not retry media resolution
+    // after an upstream denial or select alternate clients to evade restrictions.
+    await sleep(500);
+    if(events.has("UNEXPECTED_ENROLLMENT"))throw fail("UNEXPECTED_ENROLLMENT");
+    if(events.has("REFRESH_FAILED"))throw fail("OAUTH_REFRESH_FAILED");
+    if(!events.has("REFRESH_OK"))throw fail("OAUTH_REFRESH_UNCONFIRMED");
+    log("OAUTH_REFRESH_CONFIRMED");
     await callback();return;
    }
    await sleep(1200);
@@ -292,6 +316,7 @@ async function withServer(password,token,config,callback){
   throw fail("SERVER_READY_TIMEOUT");
  }finally{
   if(!closed&&!spawnFailed){child.kill("SIGTERM");await Promise.race([done,sleep(8000)]);if(!closed){child.kill("SIGKILL");await done;}}
+  for(const reader of readers)reader.close();
   log("SERVER_STOPPED");
  }
 }
@@ -311,9 +336,7 @@ async function main(){
  if(!token&&fs.existsSync(credentialFile))token=await privateFile(credentialFile,4096);
  if(!token){log("RESULT=OAUTH_TOKEN_NOT_CONFIGURED");log("END");return;}
  if(token.length<16||token.length>4096||/\s/.test(token))throw fail("OAUTH_TOKEN_INVALID");
- const idFile=path.join(root,"authorized-video-id.txt");
- const id=(await fsp.readFile(idFile,"utf8")).trim();
- if(!/^[A-Za-z0-9_-]{11}$/.test(id))throw fail("FIXTURE_INVALID");
+
  const password=await privateFile(path.join(server,".lavalink-password"),128);
  if(!/^[a-f0-9]{64}$/.test(password))throw fail("PASSWORD_FILE_INVALID");
  const lock=path.join(root,"setup.lock");
@@ -324,13 +347,8 @@ async function main(){
   const cfg=path.join(temp,"application.yml");
   await fsp.writeFile(cfg,YAML,{mode:0o600,flag:"wx"});
   log("OAUTH_PROFILE_CONFIGURED");
-  await withServer(password,token,cfg,async()=>{
-   const {createLavalinkMedia}=loadMedia();
-   const media=createLavalinkMedia({env:{LAVALINK_PASSWORD:password,LAVALINK_PORT:"2333",LAVALINK_CLIENT_DIR:clientDir}});
-   const track=await media.downloadTrack("https://www.youtube.com/watch?v="+id);
-   log("STREAM_OK FORMAT="+track.format+" BYTES="+track.buffer.length);
-  });
-  log("RESULT=STREAM_READY");log("END");
+  await withServer(password,token,cfg,async()=>{log("MEDIA_REQUEST=SKIPPED");});
+  log("RESULT=AUTHENTICATION_CONFIRMED");log("END");
  }finally{if(temp)await fsp.rm(temp,{recursive:true,force:true});await fd.close();await fsp.rm(lock,{force:true});}
 }
 if(require.main===module)main().catch(e=>{
@@ -338,3 +356,5 @@ if(require.main===module)main().catch(e=>{
  log("RESULT=FAILED CODE="+safe(e.code)+" PHASE="+safe(String(e.localPhase||"").toUpperCase())+" PROVIDER="+safe(e.providerCode));
  process.exitCode=1;
 });
+
+module.exports={oauthEvent};

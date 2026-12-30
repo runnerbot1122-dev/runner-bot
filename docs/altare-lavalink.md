@@ -91,3 +91,6 @@ reports allowlisted diagnostic categories and the child exit code/signal.
 No raw logs, token strings, device authorization codes or credentials are
 included in the failure report. If Java fails, do not retry authentication
 until the startup cause is understood. No change is made to production.
+
+## Authentication-only follow-up
+After a media request is denied, the panel diagnostic verifies the plugin's refresh event and REST readiness without resolving or downloading media again. It reports fixed labels only, never upstream messages or credentials. A successful refresh does not imply playback permission. Stop if the provider refuses access; do not use alternate accounts or client switching to evade restrictions.

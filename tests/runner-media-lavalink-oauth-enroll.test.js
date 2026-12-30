@@ -25,3 +25,11 @@ test("startup diagnostics classify errors without copying raw log data",()=>{
  assert.equal(startupCategory("OAuth access token is secret"),null);
  assert.equal(startupCategory("java.lang.NoClassDefFoundError: fixture"),"PLUGIN_CLASS_LOADING");
 });
+
+test("refresh event diagnostics do not echo credentials",()=>{
+ const {oauthEvent}=require("../scripts/altare-lavalink-oauth-test.cjs");
+ assert.equal(oauthEvent("YouTube access token refreshed successfully"),"REFRESH_OK");
+ assert.equal(oauthEvent("invalid_grant: sensitive fixture"),"REFRESH_FAILED");
+ assert.equal(oauthEvent("OAuth access token is secret"),null);
+ assert.equal(oauthEvent("OAUTH INTEGRATION: To give youtube-source access"),"UNEXPECTED_ENROLLMENT");
+});
