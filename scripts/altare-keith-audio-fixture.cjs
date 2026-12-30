@@ -62,11 +62,11 @@ async function main(){
   await new Promise((resolve,reject)=>{
    let req;
    const timer=setTimeout(()=>{req?.destroy();reject(err("TIMEOUT"));},45000);
-   req=https.request(media,{method:"HEAD",agent:false,headers:{"User-Agent":"Altare-Audio-Fixture/1.1"}},res=>{
+   req=https.request(media,{method:"GET",agent:false,headers:{"Accept":"*/*","User-Agent":"Altare-Audio-Fixture/1.0"}},res=>{
     clearTimeout(timer);
     const status=res.statusCode||0;
     const type=String(res.headers["content-type"]||"").split(";")[0].toLowerCase();
-    console.log("[AUDIO_CHECK] API_CLOUD HEAD HTTP="+status+" type="+(/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(type)?type:"unknown"));
+    console.log("[AUDIO_CHECK] API_CLOUD GET HTTP="+status+" type="+(/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(type)?type:"unknown"));
     if(status>=300&&status<400){
      try{
       if(typeof res.headers.location!=="string"||!res.headers.location)throw err("MISSING_LOCATION");
@@ -82,7 +82,7 @@ async function main(){
    req.on("error",e=>{clearTimeout(timer);reject(e);});
    req.end();
   });
-  console.log("[AUDIO_CHECK] HEADERS_ONLY");
+  console.log("[AUDIO_CHECK] HEADERS_ONLY_NO_MEDIA");
  }catch(e){
   const code=/^[A-Z0-9_]{1,50}$/.test(String(e?.code||""))?e.code:"UNKNOWN";
   console.log("[AUDIO_CHECK] FAIL stage="+stage+" code="+code);
