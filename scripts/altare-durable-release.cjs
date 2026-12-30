@@ -74,7 +74,7 @@ function createDurableRelease({store,git,ensureStopped,validate,checkWorkingTree
   const paths=changedPaths(git(["diff","--name-status","--no-renames","-z",from,target,"--"]));
   if(!paths.length)throw fail("RELEASE_DIFF_MISMATCH");
   verifyTree(git,target,paths);check(paths);
-  git(["-c","core.hooksPath=/dev/null","checkout","--detach",target]);
+  git(["-c","core.hooksPath=/dev/null","checkout","--no-overwrite-ignore","--detach",target]);
   if(head()!==target)throw fail("RELEASE_HEAD_MISMATCH");
   validate({revision:target,paths:paths.filter(p=>String(git(["ls-tree","-z",target,"--",p])).length>0)});
  }
