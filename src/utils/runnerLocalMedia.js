@@ -41,7 +41,7 @@ function createLocalMedia({search=async query=>require("yt-search")(query),loadS
  async function searchTracks(query){
   if(searching)throw fail("PLAY_BUSY");
   if(typeof query!=="string"||!query.trim()||query.length>200)throw fail("PLAY_QUERY_TOO_LONG");
-  const direct=videoId(query);
+  const direct=videoId(query.trim());
   searching=true;
   let timer;
   // Keep the slot until the underlying search settles, even after the caller times out.
@@ -70,7 +70,7 @@ function createLocalMedia({search=async query=>require("yt-search")(query),loadS
    const yt=new Ytdl({timeoutMs:15000});
    const info=await yt.getInfo(watch(id),{signal:AbortSignal.any([signal,AbortSignal.timeout(30000)])});
    const details=info?.videoDetails;
-   if(details?.videoId!==id)throw fail("PLAY_INVALID_VIDEO");
+   if(details?.id!==id)throw fail("PLAY_INVALID_VIDEO");
    const seconds=Number(details.lengthSeconds);
    if(!Number.isFinite(seconds)||seconds<=0||seconds>MAX_SECONDS||details.isLive)throw fail("PLAY_DURATION_LIMIT");
    if(!info.formats?.some(f=>f.hasAudio&&!f.hasVideo&&!f.isDrm&&!f.isLive))throw fail("PLAY_NO_AUDIO");
