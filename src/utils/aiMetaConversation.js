@@ -17,7 +17,10 @@ function platformText(ctx){
 function createBridge({now=Date.now,botName=()=>require("./botNameStore").getBotName(),config=ctx=>require("./aiChatbot").settings.get(ctx),addressed=(ctx,name)=>require("./aiChatbot").addressed(ctx,name),allowed=ctx=>require("./aiOwnerChatAccess").allowedOwnerChat(ctx),permitted=ctx=>{
  const blocks=require("../database/blockRules");
  const setting=require("./groups").getSetting;
- return !setting(ctx.chat,"botOff")&&!blocks.isGroupBlocked(ctx.chat)&&!blocks.isUserBlocked(META)&&!require("./soadm").status(ctx.chat)&&!require("./mutes").estaMutado(ctx.chat,META);
+ const rentals=require("../database/rentals");
+ if(rentals.getRentalMode()&&!rentals.getRental(ctx.chat))return false;
+ if(require("../database/securityGroups").isSoDonoEnabled(ctx.chat))return false;
+ return !setting(ctx.chat,"botOff")&&!blocks.isGroupBlocked(ctx.chat)&&!blocks.listBlockedUsers().includes(META)&&!require("./soadm").status(ctx.chat)&&!require("./mutes").estaMutado(ctx.chat,META);
 },ask=messages=>require("./aiProviders").askWithFallback("auto",messages),send=(ctx,text)=>ctx.sock.sendMessage(ctx.chat,{text},{quoted:ctx.message})}={}){
  const active=new Map();
  function clean(){for(const [key,value] of active)if(value.until<=now())active.delete(key);}

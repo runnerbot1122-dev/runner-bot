@@ -14,7 +14,7 @@ const replyNYX = require("../utils/replyNYX");
 
 
 // These commands parse textual subcommands themselves.
-const RAW_AI_ARGS = new Set(["modoia", "memoriaia", "chatbot", "gemini", "ia", "deepseek", "gpt", "claude", "cloude"]);
+const RAW_AI_ARGS = new Set(["modoia", "memoriaia", "chatbot", "metachat", "gemini", "ia", "deepseek", "gpt", "claude", "cloude"]);
 function normalizeCommandArguments(ctx) {
     if (RAW_AI_ARGS.has(ctx.command) || ctx.aiToolCall === true || !ctx.args?.length) return;
     const arg0=String(ctx.args[0]).toLowerCase();
