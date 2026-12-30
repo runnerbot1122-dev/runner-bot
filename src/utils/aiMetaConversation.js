@@ -112,11 +112,29 @@ function createBridge({now=Date.now,botName=()=>require("./botNameStore").getBot
  const metadata=await ctx.sock.groupMetadata(ctx.chat);
  return (!metadata?.id||metadata.id===ctx.chat)&&Array.isArray(metadata?.participants)&&metadata.participants.some(p=>normalizedMeta(p?.id)||normalizedMeta(p?.jid));
 }}={}){
- const active=new Map();
- function clean(){for(const [key,value] of active)if(value.until<=now())active.delete(key);}
+ const active=new Map(),presence=new Map();
+ const PRESENCE_TTL=120000;
+ function clean(){
+  const at=now();
+  for(const [key,value] of active)if(value.until<=at)active.delete(key);
+  for(const [key,value] of presence)if(value.until<=at)presence.delete(key);
+ }
+ function notePresence(ctx){
+  const key=scope(ctx);
+  if(!key||!ctx.sock||!metaIdentity(ctx)||typeof ctx.message?.key?.id!=="string"||!ctx.message.key.id||ctx.message.key.id.length>128)return;
+  if(!presence.has(key)&&presence.size>=MAX_GROUPS)presence.delete(presence.keys().next().value);
+  presence.set(key,{socket:ctx.sock,until:now()+PRESENCE_TTL});
+ }
+ function recentPresence(ctx){const seen=presence.get(scope(ctx));return seen?.socket===ctx.sock&&seen.until>now();}
+ function participantUpdate(ctx,update){
+  if(update?.action!=="remove"||update.id!==ctx.chat||!Array.isArray(update.participants)||!update.participants.some(p=>normalizedMeta(typeof p==="string"?p:p?.id)||normalizedMeta(p?.jid)))return;
+  const key=scope(ctx);if(!key)return;
+  presence.delete(key);active.delete(key);
+ }
  function policy(ctx){try{return ["tag","all"].includes(config(ctx).mode)&&permitted(ctx);}catch{return false;}}
  function observe(ctx,type){
-  clean();const state=active.get(scope(ctx));
+  clean();if(type==="notify")notePresence(ctx);
+  const state=active.get(scope(ctx));
   if(!state||ctx.message?.key?.fromMe!==false||ctx.message?.key?.remoteJid!==ctx.chat)return;
   const d=state.diag;
   d.events++;
@@ -137,7 +155,7 @@ function createBridge({now=Date.now,botName=()=>require("./botNameStore").getBot
   return "Diagnóstico da citação: domínio "+safe+"; identificador Meta conhecido: "+(typeof raw==="string"&&raw.replace(/:\d{1,5}@bot$/,"@bot")===META?"sim":"não")+"; texto acessível: "+(shape&&(shape.conversation||shape.extendedTextMessage?.text)?"sim":"não")+". Nenhum conteúdo ou número foi registrado.";
  }
  function arm(key){
-  active.set(key,{until:now()+DURATION,left:MAX_TURNS,seen:new Set(),pending:new Map(),denied:new Set(),busy:false,invited:false,diag:{events:0,other:0,meta:0,sent:0,last:"aguardando",shape:"não observado"}});
+  active.set(key,{until:now()+DURATION,left:MAX_TURNS,seen:new Set(),pending:new Map(),denied:new Set(),busy:false,invited:false,awaitingPresence:false,diag:{events:0,other:0,meta:0,sent:0,last:"aguardando",shape:"não observado"}});
  }
  function control(ctx,action){
   if(!allowed(ctx)||ctx.isGroup!==true||ctx.isInternal||ctx.aiToolCall===true||!GROUP.test(ctx.chat||""))return "Comando exclusivo do dono em grupos.";
@@ -150,6 +168,24 @@ function createBridge({now=Date.now,botName=()=>require("./botNameStore").getBot
   if(!active.has(key)&&active.size>=MAX_GROUPS)return "Capacidade de conversas atingida.";
   arm(key);
   return "Conversa com Meta AI ativa por 5 minutos, até 3 respostas. Peça à Meta AI para falar comigo pelo nome.";
+ }
+ async function greet(ctx,key,current){
+  if(active.get(key)!==current||current.until<=now()||!policy(ctx)||!current.left||current.busy||current.invited)return false;
+  current.awaitingPresence=false;
+  // The owner explicitly asked us to address Meta. A local introduction
+  // needs no provider and does not claim to have read an unavailable event.
+  // Mark before submission; never retry an uncertain greeting.
+  current.invited=true;current.left--;
+  const name=String(botName()||"").replace(/[\p{C}@]/gu,"").trim().slice(0,40)||"Bot";
+  const payload={text:"Oi, @"+META.split("@")[0]+"! Sou o "+name+". Bora conversar?",mentions:[META]};
+  try{
+   const receipt=await invite(ctx,payload);
+   if(active.get(key)===current){
+    if(receipt?.key?.fromMe===true&&receipt.key.remoteJid===ctx.chat&&receipt.key.id){current.diag.sent++;current.diag.last="convite_confirmado";}
+    else current.diag.last="convite_sem_recibo";
+   }
+  }catch{if(active.get(key)===current)current.diag.last="convite_incerto";}
+  return true;
  }
  async function handle(ctx,{explicit=false}={}){
   clean();const key=scope(ctx),state=key&&active.get(key);
@@ -170,11 +206,16 @@ function createBridge({now=Date.now,botName=()=>require("./botNameStore").getBot
     if(state.pending.size>=8)state.pending.delete(state.pending.keys().next().value);
     state.pending.set(id,META); // identity was verified above, including device suffix
    }
+   // A live verified ordinary/metadata-only notification can confirm a
+   // pending owner invitation. The greeting is independent of its missing
+   // content, never a purported answer to it.
+   if(!explicit&&!decoded.protected&&state.awaitingPresence&&recentPresence(ctx))await greet(ctx,key,state);
    return false;
   }
   if(!state.left||state.busy||state.seen.has(ctx.message.key.id)||state.denied.has(ctx.message.key.id))return false;
   if(!policy(ctx)){d.last="politica_bloqueou";return false;}
-  if(!explicit&&!addressed({...ctx,text,message:{...ctx.message,message:ordinaryContent(ctx.message.message)}},botName())){d.last="sem_chamada";state.pending.delete(ctx.message.key.id);return false;}
+  if(!explicit&&!addressed({...ctx,text,message:{...ctx.message,message:ordinaryContent(ctx.message.message)}},botName())){d.last="sem_chamada";state.pending.delete(ctx.message.key.id);if(state.awaitingPresence&&recentPresence(ctx))await greet(ctx,key,state);return false;}
+  state.awaitingPresence=false;
   d.last="gerando";
   // Consume before generation and never retry an uncertain send. No tools,
   // user memories, commands, or administrative identity enter this route.
@@ -235,10 +276,12 @@ function createBridge({now=Date.now,botName=()=>require("./botNameStore").getBot
   const intent=invitationIntent(raw,botName());
   if(!intent)return false;
   const actualMention=Array.isArray(info?.mentionedJid)&&info.mentionedJid.some(normalizedMeta);
+  let confirmed=actualMention;
   if(intent==="to_bot_named"){
-   // Verify the destination through the normal SDK membership API; never
-   // treat the spelling of a name as evidence that the participant exists.
-   try{if(!await metaPresent(ctx))return false;}catch{return false;}
+   // A current SDK notification is evidence even if groupMetadata omits
+   // platform bots. No message bodies or arbitrary identifiers are retained.
+   confirmed=recentPresence(ctx);
+   if(!confirmed){try{confirmed=await metaPresent(ctx)===true;}catch{confirmed=false;}}
    if(!allowed(ctx)||!policy(ctx))return false;
   }else if(!actualMention)return false;
   clean();
@@ -246,23 +289,14 @@ function createBridge({now=Date.now,botName=()=>require("./botNameStore").getBot
   if(!active.has(key))arm(key);
   const current=active.get(key);
   if(intent==="to_meta")return true; // recipient is Meta, not us
-  if(!current.left||current.busy||current.invited)return true;
-  // The owner explicitly asked us to address Meta. A local introduction
-  // needs no provider and does not claim to have read an unavailable event.
-  // Mark before submission; never retry an uncertain greeting.
-  current.invited=true;current.left--;
-  const name=String(botName()||"").replace(/[\p{C}@]/gu,"").trim().slice(0,40)||"Bot";
-  const payload={text:"Oi, @"+META.split("@")[0]+"! Sou o "+name+". Bora conversar?",mentions:[META]};
-  try{
-   const receipt=await invite(ctx,payload);
-   if(active.get(key)===current){
-    if(receipt?.key?.fromMe===true&&receipt.key.remoteJid===ctx.chat&&receipt.key.id){current.diag.sent++;current.diag.last="convite_confirmado";}
-    else current.diag.last="convite_sem_recibo";
-   }
-  }catch{if(active.get(key)===current)current.diag.last="convite_incerto";}
+  if(!confirmed&&!recentPresence(ctx)){
+   if(!current.invited&&current.left>0){current.awaitingPresence=true;current.diag.last="aguardando_presenca_meta";}
+   return true;
+  }
+  await greet(ctx,key,current);
   return true;
  }
- return {control,handle,observe,replyQuoted,complete,natural};
+ return {control,handle,observe,replyQuoted,complete,natural,participantUpdate};
 }
 const bridge=createBridge();
-module.exports={META,invitationIntent,createBridge,platformText,metaIdentity,decodeContent,handle:bridge.handle,control:bridge.control,observe:bridge.observe,replyQuoted:bridge.replyQuoted,complete:bridge.complete,natural:bridge.natural};
+module.exports={META,invitationIntent,createBridge,platformText,metaIdentity,decodeContent,handle:bridge.handle,control:bridge.control,observe:bridge.observe,replyQuoted:bridge.replyQuoted,complete:bridge.complete,natural:bridge.natural,participantUpdate:bridge.participantUpdate};

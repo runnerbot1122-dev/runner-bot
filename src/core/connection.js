@@ -283,6 +283,7 @@ async function iniciarConexao(id, cicloVida = {}){
     });
 
     sock.ev.on("group-participants.update", lifecycle.track(async (update) => {
+        if(socketAindaAtual(sock, geracao, cicloVida))require("../utils/aiMetaConversation").participantUpdate({sock,chat:update?.id,sessionId:id},update);
         console.log("[DIAG-PARTICIPANTES] Evento recebido:", {
             id: update?.id,
             action: update?.action,
