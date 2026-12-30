@@ -308,7 +308,7 @@ test("AI release updates only the activated Gitplog checkout with exact reviewed
    const app=path.join(root,"runner-gitplog-a6350f2"),auth=path.join(app,"src/sessions/local-session-nova");
    fs.mkdirSync(auth,{recursive:true});fs.writeFileSync(path.join(auth,"creds.json"),'{"registered":true,"fixture":"current"}');
    const before=inventory(auth),calls=[];let current=base,changed=paths,dirty="",badFetch=false,fail=false;
-   const options={root,ensureStopped(){},verifyAuth(cwd,dir){assert.equal(cwd,app);assert.equal(dir,auth);},execute(cwd,cmd,args){
+   const options={root,ensureStopped(){},beginPackage(){return {commit(){},rollback(){}};},verifyPackage(){},verifyAuth(cwd,dir){assert.equal(cwd,app);assert.equal(dir,auth);},execute(cwd,cmd,args){
     assert.equal(cwd,app);assert.notEqual(cmd,"npm");calls.push(args);
     if(args[0]==="rev-parse")return args[1]==="FETCH_HEAD"?(badFetch?base:AI_REVISION):current;
     if(args[0]==="status")return dirty;
@@ -318,8 +318,9 @@ test("AI release updates only the activated Gitplog checkout with exact reviewed
    }};
    assert.throws(()=>upgradeExistingAi(options),/AI_UPDATE_REQUIRES_MIGRATED_SESSION/);
    recordActivation(root);
-   assert.ok(!paths.some(p=>/^(?:package(?:-lock)?\.json|src\/sessions\/|src\/config\/|src\/database\/storage\/)/.test(p)));
-   changed=[...paths,"package-lock.json"];assert.throws(()=>upgradeExistingAi(options),/AI_UPDATE_SCOPE_MISMATCH/);assert.equal(current,base);
+   assert.ok(paths.includes("package.json")&&paths.includes("package-lock.json"));
+   assert.ok(!paths.some(p=>/^src\/(?:sessions|config|database\/storage)\//.test(p)));
+   changed=[...paths,"unreviewed.js"];assert.throws(()=>upgradeExistingAi(options),/AI_UPDATE_SCOPE_MISMATCH/);assert.equal(current,base);
    changed=paths;dirty=" M src/utils/aiChatbot.js";assert.throws(()=>upgradeExistingAi(options),/AI_UPDATE_LOCAL_CHANGES/);assert.equal(current,base);
    dirty="";badFetch=true;assert.throws(()=>upgradeExistingAi(options),/AI_UPDATE_FETCH_MISMATCH/);assert.equal(current,base);
    badFetch=false;fail=true;assert.throws(()=>upgradeExistingAi(options),/AI_UPDATE_CHECK_FAILED_ROLLED_BACK/);assert.equal(current,base);
@@ -327,13 +328,13 @@ test("AI release updates only the activated Gitplog checkout with exact reviewed
    const expectedChecks=paths.filter(p=>/\.(?:js|cjs|mjs)$/.test(p));
    for(const name of expectedChecks)assert.ok(calls.some(a=>a[0]==="--check"&&a[1]===name),"missing syntax validation: "+name);
    if(base==="281bead68258b86f9291a1360052dccdae09b200"){
-    assert.equal(paths.length,18);
+    assert.equal(paths.length,20);
     assert.ok(paths.includes("figurinha-com-som/lib/soundSticker.mjs"));
     assert.ok(paths.includes("src/utils/runnerMediaFlow.js"));
     assert.ok(!paths.includes("src/utils/aiProviders.js"));
    }
    if(base==="d0985de5ba829d6af11159a105f154e5d23ae10b"){
-    assert.equal(paths.length,10);
+    assert.equal(paths.length,12);
     assert.ok(paths.includes("src/utils/runnerApi.js"));
     assert.ok(paths.includes("packages/runner-baileys/gitplog-sound-sticker.js"));
     assert.ok(!paths.includes("figurinha-com-som/lib/soundSticker.mjs"));
@@ -377,4 +378,21 @@ test("Git status capture preserves the leading unstaged status column",()=>{
  const {run}=require("../scripts/altare-gitplog-launch.cjs");
  const out=run("/fixture","git",["status","--porcelain"],{capture:true,log(){},invoke:()=>({status:0,stdout:" M src/config/bot-name.json\n"})});
  assert.equal(out," M src/config/bot-name.json");
+});
+
+test("DisTube isolated package update rejects a tampered archive without replacing installed SDK",()=>{
+ const {beginDistubeUpdate}=require("../scripts/altare-gitplog-launch.cjs");
+ const app=fs.mkdtempSync(path.join(os.tmpdir(),"distube-update-"));
+ try{
+  const installed=path.join(app,"node_modules","@distube","ytdl-core");
+  fs.mkdirSync(installed,{recursive:true});
+  const original=JSON.stringify({name:"@distube/ytdl-core",version:"5.2.1"});
+  fs.writeFileSync(path.join(installed,"package.json"),original);
+  assert.throws(()=>beginDistubeUpdate(app,(cwd,cmd,args)=>{
+   assert.equal(cmd,"npm");assert.equal(args[0],"pack");assert.ok(args.includes("--ignore-scripts"));
+   fs.writeFileSync(path.join(cwd,"distube-ytdl-core-5.2.3.tgz"),"tampered fixture");
+  }),/DISTUBE_INTEGRITY_MISMATCH/);
+  assert.equal(fs.readFileSync(path.join(installed,"package.json"),"utf8"),original);
+  assert.deepEqual(fs.readdirSync(path.dirname(installed)),["ytdl-core"]);
+ }finally{fs.rmSync(app,{recursive:true,force:true});}
 });
