@@ -213,10 +213,15 @@ function providerLogDetails(error){
     return details;
 }
 async function askWithFallback(primary, messages, fallback = [], options) {
-    const chain = [primary, ...fallback].filter((name, index, list) => name && list.indexOf(name) === index);
+    // Automatic text routing starts with the live-verified OpenRouter route
+    // when configured; all configured existing providers remain eligible.
+    const automatic=primary==="auto";
+    const keys={openrouter:"OPENROUTER_API_KEY",gemini:"GEMINI_API_KEY",nvidia:"NVIDIA_API_KEY",groq:"GROQ_API_KEY",claude:"ANTHROPIC_API_KEY"};
+    const candidates=automatic?Object.keys(keys).filter(name=>key(keys[name])):[primary,...fallback];
+    const chain = candidates.filter((name, index, list) => name && list.indexOf(name) === index);
     const errors = [];
     const {health}=require("./aiProviderHealth");
-    const ordered=health.order(chain);
+    const ordered=automatic?health.automatic(chain):health.order(chain);
     const policy=latencySettings(options),deadline=monotonicNow()+policy.budget;
     for (const [index,provider] of ordered.entries()) {
         const remaining=Math.floor(deadline-monotonicNow());
@@ -263,7 +268,7 @@ async function askWithFallback(primary, messages, fallback = [], options) {
             }
         }
     }
-    const last = errors[errors.length - 1] || new AIProviderError("Nenhum provedor disponível");
+    const last = errors[errors.length - 1] || new AIProviderError("Nenhum provedor disponível",{code:automatic?"not_configured":"provider_error"});
     last.attempts = errors;
     throw last;
 }

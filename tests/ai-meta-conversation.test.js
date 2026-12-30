@@ -1,0 +1,30 @@
+"use strict";
+const test=require("node:test"),assert=require("node:assert/strict");
+const {createBridge,META}=require("../src/utils/aiMetaConversation");
+const chat="123-456@g.us",sock={user:{id:"111@s.whatsapp.net"}};
+const owner={chat,sock,isOwner:true,isGroup:true,prefix:"7",sessionId:"test"};
+const incoming=(id,text="Oi Berserk!",participant=META)=>({chat,sock,sessionId:"test",message:{key:{id,remoteJid:chat,participant,fromMe:false},message:{conversation:text}}});
+test("Meta bridge is opt-in, scoped, addressed, bounded, and text only",async()=>{
+ const calls=[],sent=[];let at=0;
+ const b=createBridge({now:()=>at,botName:()=>"Berserk",config:()=>({mode:"tag"}),allowed:c=>c.isOwner===true,permitted:()=>true,addressed:c=>c.text.includes("Berserk"),ask:async m=>{calls.push(m);return {text:"Salve, Meta!"};},send:async(c,t)=>sent.push([c.chat,t])});
+ assert.equal(await b.handle(incoming("a")),false);
+ assert.match(b.control({...owner,isOwner:false},"on"),/exclusivo/);
+ assert.match(b.control(owner,"on"),/3 respostas/);
+ assert.equal(await b.handle(incoming("a","Oi Berserk","999@bot")),false);
+ assert.equal(await b.handle(incoming("b","Oi pessoal")),false);
+ assert.equal(await b.handle({...incoming("c"),sessionId:"other"}),false);
+ assert.equal(await b.handle(incoming("d")),true);
+ assert.equal(await b.handle(incoming("d")),false);
+ assert.equal(await b.handle(incoming("e")),true);
+ assert.equal(await b.handle(incoming("f")),true);
+ assert.equal(await b.handle(incoming("g")),false);
+ assert.equal(calls.length,3);assert.equal(sent.length,3);
+ assert.ok(calls.every(m=>m.length===2&&m[1].content==="Oi Berserk!"));
+ b.control(owner,"on");at=300001;assert.equal(await b.handle(incoming("h")),false);
+});
+test("off and group policy changes prevent a pending send",async()=>{
+ let release,sends=0,mode="tag";
+ const b=createBridge({botName:()=>"Berserk",config:()=>({mode}),allowed:c=>c.isOwner===true,permitted:()=>true,addressed:()=>true,ask:()=>new Promise(r=>{release=r;}),send:async()=>{sends++;}});
+ b.control(owner,"on");const pending=b.handle(incoming("a"));b.control(owner,"off");release({text:"oi"});await pending;assert.equal(sends,0);
+ b.control(owner,"on");mode="off";assert.equal(await b.handle(incoming("b")),false);
+});

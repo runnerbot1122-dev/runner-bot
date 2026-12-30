@@ -55,6 +55,14 @@ async function handler(sock, m, opcoes = {}) {
 
         const chat = m.key.remoteJid;
 
+        // Platform bot participants must not be interpreted as human owners,
+        // game players, automations, or native command callers.
+        if(typeof m.key.participant==="string"&&m.key.participant.endsWith("@bot")){
+            const bridge=require("../utils/aiMetaConversation");
+            await bridge.handle({sock,chat,message:m,sessionId:opcoes.sessionId||null});
+            return;
+        }
+
         // 👁️ X9 VISUALIZAÇÃO ÚNICA
         if (chat.endsWith("@g.us")) {
             const { getSetting: getSettingX9 } = require("../utils/groups");

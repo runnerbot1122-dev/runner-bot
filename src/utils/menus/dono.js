@@ -41,6 +41,7 @@ ${secao("ᴀᴛᴜᴀʟɪᴢᴀᴄᴀᴏ / ᴍᴀɴᴜᴛᴇɴᴄᴀᴏ", [
     "versao",
     "diagnostico",
     "aicheck",
+    "metachat",
     "logs"
 ])}
 

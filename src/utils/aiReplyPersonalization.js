@@ -32,6 +32,9 @@ function createPersonalizer({now=Date.now,random=Math.random,enabled=()=>process
   const plain={text};
   if(typeof text!=="string"||!text.trim()||text.length>3960||/^\s*(?:[-*#>\x60]|\d+[.)])|[@\x60]|https?:\/\/|www\./iu.test(text))return plain;
   if(!enabled()||!senderIdentity(ctx))return plain;
+  // A greeting directed to another participant should not be prefixed with
+  // the human sender's name.
+  if(/\bmeta ai\b/i.test(String(ctx.text||""))&&/\b(?:apresent|conhe[cç])\p{L}*/iu.test(String(ctx.text||"")))return plain;
   let key;try{key=scopeFor(ctx).key;}catch{return plain;}
   const t=now();
   for(const [k,at] of recent)if(t-at>=COOLDOWN)recent.delete(k);

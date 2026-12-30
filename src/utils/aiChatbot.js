@@ -137,7 +137,7 @@ function createRouter({settings,allow,botName,getMode,answer,sendSticker,queue=c
                 await queue(ctx,async()=>{
                     // Respect a mode change that occurs while a request is waiting.
                     const latest=settings.get(ctx),current=getMode(ctx);
-                    if(decide(ctx,latest,botName(),!!current)==="ai")await answer(ctx,current?.provider||"gemini");
+                    if(decide(ctx,latest,botName(),!!current)==="ai")await answer(ctx,current?.provider||"auto");
                 });
             }catch(error){
                 if(error?.code!=="ai_queue_full")throw error;
