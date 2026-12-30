@@ -24,7 +24,7 @@ function progressKey(key,chat){
 }
 const errors={RELEASE_ALREADY_CURRENT:"Você já está na última revisão aprovada.",SUPERVISOR_UNAVAILABLE:"Launcher permanente ainda não está ativo.",SUPERVISOR_BUSY:"Já existe uma operação administrativa.",SUPERVISOR_TIMEOUT:"Consulta ao launcher expirou.",RELEASE_PLAN_UNAVAILABLE:"Nenhuma revisão aprovada disponível.",RELEASE_BASE_NOT_APPROVED:"A revisão atual não possui atualização aprovada.",INVALID_TICKET:"Solicitação expirada."};
 function createUpdateCommand({client=createClient(),isAltare=()=>process.env.RUNNER_HOST==="altare",getName=()=>require("./botNameStore").getBotName()}={}){
- return {name:"atualizar",description:"Atualiza pelo launcher com progresso ao vivo",async execute(ctx){
+ return {name:["atualizar","update","upgrade"],description:"Atualiza pelo launcher com progresso ao vivo",async execute(ctx){
   if(!allowed(ctx)||ctx.isInternal||ctx.aiToolCall===true){await ctx.reply("Disponível somente no privado do dono.");return {ok:false};}
   if(ctx.args?.length){await ctx.reply("Use "+ctx.prefix+"atualizar sem argumentos.");return {ok:false};}
   if(!isAltare()){await ctx.reply("Gerenciador disponível somente na Altare.");return {ok:false};}

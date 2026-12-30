@@ -1,2 +1,3 @@
 "use strict";
-module.exports=require("../../utils/altareSupervisorCommands").createCommand("rollback","rollback");
+const command=require("../../utils/altareSupervisorCommands").createCommand("rollback","rollback");
+module.exports={...command,name:["rollback","restoreversion"]};

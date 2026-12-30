@@ -8,6 +8,7 @@ module.exports = {
 name:[
     "reiniciar",
     "restart",
+    "reboot",
     "r"
 ],
 
