@@ -47,7 +47,9 @@ async function convertMp3(input,output,signal){
  }catch(e){if(e?.code==="PLAY_MP3_INVALID")throw e;throw fail(signal?.aborted?"PLAY_LOCAL_TIMEOUT":"PLAY_CONVERSION_FAILED");}
 }
 function createLocalMedia({search=async query=>require("yt-search")(query),loadSdk=()=>import("@distube/ytdl-core"),convert=convertMp3}={}){
- let searching=false,downloading=false;
+ let searching=false,downloading=false,sdkClient=null;
+ // One in-memory SDK instance per media service. Provider denials are returned
+ // unchanged through the existing diagnostics; no alternate identity or retry.
  async function searchTracks(query){
   if(searching)throw fail("PLAY_BUSY");
   if(typeof query!=="string"||!query.trim()||query.length>200)throw fail("PLAY_QUERY_TOO_LONG");
@@ -75,10 +77,13 @@ function createLocalMedia({search=async query=>require("yt-search")(query),loadS
   downloading=true;let dir,stream,phase="sdk_import";
   const signal=AbortSignal.timeout(75000);
   try{
-   const {Ytdl,Quality}=await loadSdk();
-   if(typeof Ytdl!=="function"||Quality?.HighestAudio===undefined)throw fail("PLAY_SDK_UNAVAILABLE");
-   phase="sdk_init";
-   const yt=new Ytdl({timeoutMs:15000});
+   if(!sdkClient){
+    const {Ytdl,Quality}=await loadSdk();
+    if(typeof Ytdl!=="function"||Quality?.HighestAudio===undefined)throw fail("PLAY_SDK_UNAVAILABLE");
+    phase="sdk_init";
+    sdkClient={yt:new Ytdl({timeoutMs:15000}),Quality};
+   }
+   const {yt,Quality}=sdkClient;
    phase="metadata";
    const info=await yt.getInfo(watch(id),{signal:AbortSignal.any([signal,AbortSignal.timeout(30000)])});
    const details=info?.videoDetails;

@@ -50,6 +50,7 @@ function createFlow({
 
     function message(error, stage) {
         if(error?.code === "PLAY_LOCAL_TIMEOUT") return "A consulta ou conversão demorou mais que o esperado.";
+        if(error?.providerCode === "BOT_CHECK" || error?.providerCause === "BOT_CHECK") return "O YouTube recusou a solicitação automatizada. Você pode abrir a faixa pelo link do menu.";
         if(error?.code === "PLAY_LOCAL_DOWNLOAD_FAILED") return "Não consegui receber o áudio do provedor.";
         if(error?.code === "PLAY_SEARCH_FAILED") return "Não consegui concluir a pesquisa.";
         if(error?.code === "PLAY_CONVERSION_FAILED") return "Não consegui converter o arquivo em MP3.";

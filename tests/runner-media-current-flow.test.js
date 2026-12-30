@@ -88,3 +88,12 @@ test("thumbnail failure has its own sanitized diagnostic and does not prevent a 
  });
  assert.equal(images,1);assert.equal(f.sent.length,1);assert.match(f.logs[0],/stage=thumbnail code=THUMBNAIL_FAILED/);assert.doesNotMatch(f.logs.join("\n"),/private fixture/);
 });
+
+test("play explains BOT_CHECK and does not send or retry media",async()=>{
+ let calls=0;
+ const f=setup({downloadTrack:async()=>{calls++;throw Object.assign(Error("private fixture"),{code:"PLAY_LOCAL_DOWNLOAD_FAILED",providerCode:"BOT_CHECK",localPhase:"metadata"});}});
+ await f.flow.search(f.ctx,f.render);const pick=f.pick();await f.flow.choose(pick,f.send);await f.flow.choose(pick,f.send);
+ assert.equal(calls,1);assert.equal(f.sent.length,0);
+ assert.match(f.logs[0],/provider=BOT_CHECK/);
+ assert.ok(f.replies.some(x=>/YouTube recusou/.test(x)));
+});
