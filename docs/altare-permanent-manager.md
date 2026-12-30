@@ -24,3 +24,5 @@ No approved release manifest is published by this PR.
 The new bootstrap includes owner-authorized maintenance in groups, bilingual aliases,
 and native Gitplog runtime tables. The release manifest must target a later
 reviewed revision; do not publish a manifest pointing back to the earlier base.
+
+Existing installations with the old registered 2dfee7e401026e3d9a90b4b1daf582bfa83724a7 or 1005140edec24834b15b6fdbcbd551befcaa6241 revision now advance automatically to 5a4e012d1762fb447b1c0045f160daeeeaf99b53 at startup, using a fixed exact scope. The previous private-only revision is not offered as a chat rollback target. Unknown registered revisions are not automatically changed. Never delete the local state file to force migration.
