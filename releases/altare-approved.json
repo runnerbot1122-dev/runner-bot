@@ -1,19 +1,28 @@
 {
   "schema": 1,
-  "revision": "01486aac15cb8139be7f47b87e223d2f2f44a2d8",
+  "revision": "b8487ebbec9ab18967afab5992c6d74b3a62dceb",
   "from": {
+    "01486aac15cb8139be7f47b87e223d2f2f44a2d8": [
+      "releases/altare-approved.json",
+      "src/core/connection.js",
+      "src/utils/aiMetaConversation.js",
+      "tests/ai-meta-conversation.test.js"
+    ],
     "24a45f635e7ca286ac915377350404531f796734": [
       "releases/altare-approved.json",
+      "src/core/connection.js",
       "src/utils/aiMetaConversation.js",
       "tests/ai-meta-conversation.test.js"
     ],
     "e849c2efab4fc102a29412fc6fbd851e1f70738a": [
       "releases/altare-approved.json",
+      "src/core/connection.js",
       "src/utils/aiMetaConversation.js",
       "tests/ai-meta-conversation.test.js"
     ],
     "8f39934dc33814d0d5b95d9c538b12efde9dba12": [
       "releases/altare-approved.json",
+      "src/core/connection.js",
       "src/utils/aiMetaConversation.js",
       "src/utils/aiNaturalConversation.js",
       "src/utils/aiProviders.js",
@@ -26,6 +35,7 @@
     ],
     "a1beca2dcf19f19ae7905563db63ca6690017c5b": [
       "releases/altare-approved.json",
+      "src/core/connection.js",
       "src/utils/aiConversation.js",
       "src/utils/aiLocalVoiceReply.js",
       "src/utils/aiMetaConversation.js",
