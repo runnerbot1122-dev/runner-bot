@@ -8,6 +8,7 @@ const EVENT=new Set(["boot","ready","update_requested","rollback_requested","res
 function fail(code){return Object.assign(Error(code),{code});}
 function isId(v){return typeof v==="string"&&ID.test(v);}
 function shape(m,keys){return m&&typeof m==="object"&&!Array.isArray(m)&&Object.keys(m).sort().join(",")===keys.split(",").sort().join(",");}
+function validReceipt(r){return shape(r,"remoteJid,id,fromMe")&&r.fromMe===true&&typeof r.remoteJid==="string"&&/^[0-9]+@(s\.whatsapp\.net|lid)$/.test(r.remoteJid)&&typeof r.id==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(r.id);}
 function errorCode(e){return typeof e?.code==="string"&&ERROR.test(e.code)?e.code:"SUPERVISOR_ERROR";}
 function createJournal({clock=()=>new Date().toISOString(),limit=20}={}){
  const items=[];
@@ -37,12 +38,13 @@ function attachSupervisor({child,prepare,execute,journal=createJournal(),clock=D
    finally{checking=false;}
    return;
   }
-  if(m.kind==="commit"&&shape(m,"protocol,id,kind,ticket")&&isId(m.ticket)){
+  if(m.kind==="commit"&&(shape(m,"protocol,id,kind,ticket")||shape(m,"protocol,id,kind,ticket,receipt"))&&isId(m.ticket)){
    if(!pending||pending.ticket!==m.ticket||running){reject(m.id,"INVALID_TICKET");return;}
+   if(Object.hasOwn(m,"receipt")&&(pending.action!=="update"||!validReceipt(m.receipt))){reject(m.id,"INVALID_RECEIPT");return;}
    const job=pending;pending=null;running=true;
    journal.add(job.action+"_requested");
    reply(m.id,{ok:true});
-   try{await execute(job.action,job.data);}
+   try{await execute(job.action,job.data,m.receipt);}
    catch(e){if(job.action==="update"||job.action==="rollback")journal.add(job.action+"_failed");}
    finally{running=false;}
    return;
@@ -75,6 +77,6 @@ function createClient({channel=process,timeout=20000}={}){
    catch{cleanup();reject(fail("SUPERVISOR_UNAVAILABLE"));}
   });
  }
- return {prepare(action){if(!ACTIONS.has(action))return Promise.reject(fail("INVALID_REQUEST"));return request("prepare",{action});},commit(ticket){if(!isId(ticket))return Promise.reject(fail("INVALID_TICKET"));return request("commit",{ticket});}};
+ return {prepare(action){if(!ACTIONS.has(action))return Promise.reject(fail("INVALID_REQUEST"));return request("prepare",{action});},commit(ticket,receipt){if(!isId(ticket))return Promise.reject(fail("INVALID_TICKET"));if(receipt!==undefined&&!validReceipt(receipt))return Promise.reject(fail("INVALID_RECEIPT"));return request("commit",receipt===undefined?{ticket}:{ticket,receipt});}};
 }
 module.exports={VERSION,createJournal,attachSupervisor,createClient};
