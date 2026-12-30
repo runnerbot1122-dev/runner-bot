@@ -441,7 +441,7 @@ function upgradeExistingMenu({root=__dirname,execute=run,ensureStopped=assertSto
  console.log("[GITPLOG] MENU_UPDATE_OK "+MENU_REVISION);
 }
 
-const AI_REVISION="e663098a5ff8b59894070cebf3cc156b681fb09b";
+const AI_REVISION="cee666bc93763b33d8720e51a20dbf43a01207de";
 const AI_UPDATE_PATHS=Object.freeze({
   "a6350f273cbd46d586ce6b4efde6799a1f4ffdcc": [
     ".github/workflows/ai-terminal-v2.yml",
@@ -669,7 +669,21 @@ const AI_UPDATE_PATHS=Object.freeze({
     "tests/runner-local-media.test.js"
   ],
   "2c8c210ddb6b8561c0598a59ded943297bbe3763": [
+    "scripts/altare-gitplog-launch.cjs",
     "src/commands/member/play.js",
+    "src/utils/runnerLocalMedia.js",
+    "src/utils/runnerMediaFlow.js",
+    "tests/altare-gitplog-launch.test.js",
+    "tests/runner-local-media.test.js"
+  ],
+  "e663098a5ff8b59894070cebf3cc156b681fb09b": [
+    "scripts/altare-gitplog-launch.cjs",
+    "src/utils/runnerLocalMedia.js",
+    "src/utils/runnerMediaFlow.js",
+    "tests/altare-gitplog-launch.test.js",
+    "tests/runner-local-media.test.js"
+  ],
+  "3fe325f0dc64ca1ef120bb74d529b4fa8dea62e4": [
     "src/utils/runnerLocalMedia.js",
     "src/utils/runnerMediaFlow.js",
     "tests/runner-local-media.test.js"
@@ -855,6 +869,7 @@ async function main(release){
  console.log('[LAUNCH] Media Engine configurado: '+Boolean(live.RUNNER_MEDIA_API_KEY));
  console.log('[LAUNCH] Multimidia independente: true');
  console.log('[LAUNCH] PLAY_LOCAL_DISTUBE_ENABLED');
+ console.log('[LAUNCH] PLAY_LOCAL_DIAGNOSTICS_ENABLED');
  console.log('[LAUNCH] Numero de pareamento configurado: '+Boolean(live.PAIRING_PHONE_NUMBER));
  if(live.RUNNER_ALTARE_LIVE!=='true'){
    console.log('[LAUNCH] ALTARE_CONFIG_OK; WhatsApp DESATIVADO');
