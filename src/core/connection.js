@@ -518,6 +518,7 @@ async function iniciarConexao(id, cicloVida = {}){
                 pollCanaryBinding?.open();
                 nativePollBinding?.open();
                 scheduler.registerSession(id, sock);
+                require("../utils/altareSupervisorDelivery").delivery.open(sock);
                 logger.success(`${id} conectado`);
             }
         }
@@ -532,6 +533,7 @@ async function iniciarConexao(id, cicloVida = {}){
             const erro = lastDisconnect?.error?.output?.statusCode;
             const loggedOut = erro === DisconnectReason.loggedOut;
             scheduler.unregisterSession(id, sock);
+            require("../utils/altareSupervisorDelivery").delivery.close(sock);
             if(loggedOut) logger.error("Sessão deslogada.");
             else logger.info("Reconectando sessão...");
             const notify=()=>{
