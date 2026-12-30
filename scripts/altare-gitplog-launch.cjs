@@ -441,7 +441,7 @@ function upgradeExistingMenu({root=__dirname,execute=run,ensureStopped=assertSto
  console.log("[GITPLOG] MENU_UPDATE_OK "+MENU_REVISION);
 }
 
-const AI_REVISION="cee666bc93763b33d8720e51a20dbf43a01207de";
+const AI_REVISION="d46296daff8fae767861ad0aa364b246e62bc7ec";
 const AI_UPDATE_PATHS=Object.freeze({
   "a6350f273cbd46d586ce6b4efde6799a1f4ffdcc": [
     ".github/workflows/ai-terminal-v2.yml",
@@ -449,6 +449,8 @@ const AI_UPDATE_PATHS=Object.freeze({
     "docs/gitplog-integration-status.md",
     "figurinha-com-som/lib/index.mjs",
     "figurinha-com-som/lib/soundSticker.mjs",
+    "package-lock.json",
+    "package.json",
     "packages/runner-baileys/gitplog-menu.js",
     "packages/runner-baileys/gitplog-sound-sticker.js",
     "scripts/altare-gitplog-launch.cjs",
@@ -527,6 +529,8 @@ const AI_UPDATE_PATHS=Object.freeze({
     "docs/gitplog-integration-status.md",
     "figurinha-com-som/lib/index.mjs",
     "figurinha-com-som/lib/soundSticker.mjs",
+    "package-lock.json",
+    "package.json",
     "packages/runner-baileys/gitplog-sound-sticker.js",
     "scripts/altare-gitplog-launch.cjs",
     "src/commands/member/play.js",
@@ -599,6 +603,8 @@ const AI_UPDATE_PATHS=Object.freeze({
   "b62cd1d890c48714a92a28744afa2a56c5b45713": [
     "figurinha-com-som/lib/index.mjs",
     "figurinha-com-som/lib/soundSticker.mjs",
+    "package-lock.json",
+    "package.json",
     "packages/runner-baileys/gitplog-sound-sticker.js",
     "scripts/altare-gitplog-launch.cjs",
     "src/commands/member/play.js",
@@ -631,6 +637,8 @@ const AI_UPDATE_PATHS=Object.freeze({
   "281bead68258b86f9291a1360052dccdae09b200": [
     "figurinha-com-som/lib/index.mjs",
     "figurinha-com-som/lib/soundSticker.mjs",
+    "package-lock.json",
+    "package.json",
     "packages/runner-baileys/gitplog-sound-sticker.js",
     "scripts/altare-gitplog-launch.cjs",
     "src/commands/member/play.js",
@@ -649,6 +657,8 @@ const AI_UPDATE_PATHS=Object.freeze({
     "tests/runner-media-current-flow.test.js"
   ],
   "d0985de5ba829d6af11159a105f154e5d23ae10b": [
+    "package-lock.json",
+    "package.json",
     "packages/runner-baileys/gitplog-sound-sticker.js",
     "scripts/altare-gitplog-launch.cjs",
     "src/commands/member/play.js",
@@ -661,6 +671,8 @@ const AI_UPDATE_PATHS=Object.freeze({
     "tests/runner-local-media.test.js"
   ],
   "0b782586d327775903b4a72ea26453e57831f93e": [
+    "package-lock.json",
+    "package.json",
     "scripts/altare-gitplog-launch.cjs",
     "src/commands/member/play.js",
     "src/utils/runnerLocalMedia.js",
@@ -669,6 +681,8 @@ const AI_UPDATE_PATHS=Object.freeze({
     "tests/runner-local-media.test.js"
   ],
   "2c8c210ddb6b8561c0598a59ded943297bbe3763": [
+    "package-lock.json",
+    "package.json",
     "scripts/altare-gitplog-launch.cjs",
     "src/commands/member/play.js",
     "src/utils/runnerLocalMedia.js",
@@ -677,6 +691,8 @@ const AI_UPDATE_PATHS=Object.freeze({
     "tests/runner-local-media.test.js"
   ],
   "e663098a5ff8b59894070cebf3cc156b681fb09b": [
+    "package-lock.json",
+    "package.json",
     "scripts/altare-gitplog-launch.cjs",
     "src/utils/runnerLocalMedia.js",
     "src/utils/runnerMediaFlow.js",
@@ -684,14 +700,77 @@ const AI_UPDATE_PATHS=Object.freeze({
     "tests/runner-local-media.test.js"
   ],
   "3fe325f0dc64ca1ef120bb74d529b4fa8dea62e4": [
+    "package-lock.json",
+    "package.json",
+    "scripts/altare-gitplog-launch.cjs",
     "src/utils/runnerLocalMedia.js",
     "src/utils/runnerMediaFlow.js",
+    "tests/altare-gitplog-launch.test.js",
     "tests/runner-local-media.test.js"
+  ],
+  "cee666bc93763b33d8720e51a20dbf43a01207de": [
+    "package-lock.json",
+    "package.json",
+    "scripts/altare-gitplog-launch.cjs",
+    "tests/altare-gitplog-launch.test.js"
+  ],
+  "de26d2663fe87b9e3d7dd3bd17a03e085a7e1460": [
+    "package-lock.json",
+    "package.json"
   ]
 });
 // Upgrade the already activated checkout in place; no dependency install,
 // old-session copy, pairing, or config rewrite. Only these exact diffs qualify.
-function upgradeExistingAi({root=__dirname,execute=run,ensureStopped=assertStopped,verifyAuth=checkAuthCopy}={}){
+const DISTUBE_VERSION="5.2.3";
+const DISTUBE_INTEGRITY="sha512-DG63xAwYcJhTpxzgATfybPJMsy+UD86rvb1j/adTUMn4JLdpNr+0ymQv2zHTiIX0x8p+gSJ3UouricjLsqElvQ==";
+function readDistubeManifest(dir){
+ assertDirectory(dir);
+ const p=path.join(dir,"package.json"),st=fs.lstatSync(p);
+ if(!st.isFile()||st.isSymbolicLink()||st.size>131072)throw Error("DISTUBE_MANIFEST_INVALID");
+ const m=JSON.parse(fs.readFileSync(p,"utf8"));
+ if(m.name!=="@distube/ytdl-core")throw Error("DISTUBE_MANIFEST_INVALID");
+ return m;
+}
+function verifyDistube(app,execute=run){
+ const lock=JSON.parse(fs.readFileSync(path.join(app,"package-lock.json"),"utf8"));
+ const entry=lock.packages?.["node_modules/@distube/ytdl-core"];
+ if(entry?.version!==DISTUBE_VERSION||entry.integrity!==DISTUBE_INTEGRITY||entry.resolved!=="https://registry.npmjs.org/@distube/ytdl-core/-/ytdl-core-5.2.3.tgz"||lock.packages?.[""]?.dependencies?.["@distube/ytdl-core"]!==DISTUBE_VERSION)throw Error("DISTUBE_LOCK_MISMATCH");
+ const dir=path.join(app,"node_modules","@distube","ytdl-core");
+ if(readDistubeManifest(dir).version!==DISTUBE_VERSION)throw Error("DISTUBE_INSTALLED_VERSION_MISMATCH");
+ execute(app,process.execPath,["-e","import('@distube/ytdl-core').then(m=>{if(typeof m.Ytdl!=='function'||m.Quality?.HighestAudio===undefined)throw Error('DISTUBE_EXPORTS');}).catch(()=>{process.exitCode=1;});"],{timeout:30000});
+}
+// Only the verified package is replaced. Keep its original directory until
+// the surrounding code and session validation have both succeeded.
+function beginDistubeUpdate(app,execute=run){
+ const modules=path.join(app,"node_modules"),scope=path.join(modules,"@distube"),installed=path.join(scope,"ytdl-core");
+ assertDirectory(modules);assertDirectory(scope);
+ if(fs.readdirSync(scope).some(n=>n.startsWith(".distube-stage-")))throw Error("DISTUBE_INTERRUPTED_UPDATE");
+ const previous=readDistubeManifest(installed);
+ if(previous.version===DISTUBE_VERSION){verifyDistube(app,execute);return {commit(){},rollback(){}};}
+ if(previous.version!=="5.2.1")throw Error("DISTUBE_UPDATE_BASE_MISMATCH");
+ const stage=fs.mkdtempSync(path.join(scope,".distube-stage-")),backup=path.join(stage,"previous"),candidate=path.join(stage,"candidate");
+ let moved=false,activated=false;
+ function rollback(){
+  if(activated){fs.rmSync(installed,{recursive:true,force:true});activated=false;}
+  if(moved){fs.renameSync(backup,installed);moved=false;}
+  fs.rmSync(stage,{recursive:true,force:true});
+ }
+ try{
+  execute(stage,"npm",["pack","@distube/ytdl-core@5.2.3","--ignore-scripts","--registry=https://registry.npmjs.org/"],{timeout:120000});
+  const archive=path.join(stage,"distube-ytdl-core-5.2.3.tgz"),st=fs.lstatSync(archive);
+  if(!st.isFile()||st.isSymbolicLink()||st.size<1||st.size>32*1024*1024)throw Error("DISTUBE_ARCHIVE_INVALID");
+  if("sha512-"+createHash("sha512").update(fs.readFileSync(archive)).digest("base64")!==DISTUBE_INTEGRITY)throw Error("DISTUBE_INTEGRITY_MISMATCH");
+  fs.mkdirSync(candidate,{mode:0o700});
+  execute(stage,"tar",["-xzf",archive,"-C",candidate,"--strip-components=1","--no-same-owner","--no-same-permissions"],{timeout:30000});
+  const next=readDistubeManifest(candidate);
+  if(next.version!==DISTUBE_VERSION||JSON.stringify(Object.entries(next.dependencies||{}).sort())!==JSON.stringify(Object.entries(previous.dependencies||{}).sort()))throw Error("DISTUBE_DEPENDENCY_MISMATCH");
+  fs.renameSync(installed,backup);moved=true;
+  fs.renameSync(candidate,installed);activated=true;
+  verifyDistube(app,execute);
+  return {commit(){fs.rmSync(stage,{recursive:true,force:true});},rollback};
+ }catch(e){rollback();throw e;}
+}
+function upgradeExistingAi({root=__dirname,execute=run,ensureStopped=assertStopped,verifyAuth=checkAuthCopy,beginPackage=beginDistubeUpdate,verifyPackage=verifyDistube}={}){
  const app=path.join(root,"runner-gitplog-a6350f2");
  if(!migrationRecord(root)||!fs.existsSync(app))throw Error("AI_UPDATE_REQUIRES_MIGRATED_SESSION");
  assertDirectory(app);ensureStopped(app);ensureStopped(path.join(root,"runner-candidate-5702786"));
@@ -701,24 +780,29 @@ function upgradeExistingAi({root=__dirname,execute=run,ensureStopped=assertStopp
  const changes=current===AI_REVISION?[...new Set(Object.values(AI_UPDATE_PATHS).flat())]:AI_UPDATE_PATHS[current];
  if(!changes)throw Error("AI_UPDATE_BASE_MISMATCH");
  if(execute(app,"git",["status","--porcelain","--untracked-files=all","--",...changes,...protectedPaths.slice(0,2)],{capture:true}))throw Error("AI_UPDATE_LOCAL_CHANGES");
- if(current===AI_REVISION)return;
+ if(current===AI_REVISION){verifyPackage(app,execute);return;}
  execute(app,"git",["-c","core.hooksPath=/dev/null","fetch","--depth=1",REPO,AI_REVISION]);
  if(execute(app,"git",["rev-parse","FETCH_HEAD"],{capture:true})!==AI_REVISION)throw Error("AI_UPDATE_FETCH_MISMATCH");
  const diff=execute(app,"git",["diff","--name-only","--no-renames",current,AI_REVISION,"--"],{capture:true}).split("\n").filter(Boolean).sort();
  if(JSON.stringify(diff)!==JSON.stringify(changes))throw Error("AI_UPDATE_SCOPE_MISMATCH");
  ensureStopped(app);
  execute(app,"git",["-c","core.hooksPath=/dev/null","checkout","--detach",AI_REVISION]);
+ let transaction;
  try{
   if(execute(app,"git",["rev-parse","HEAD"],{capture:true})!==AI_REVISION)throw Error("AI_UPDATE_HEAD_MISMATCH");
   execute(app,process.execPath,["scripts/prepare-gitplog-migration.cjs","check-lock","."]);
   for(const name of changes.filter(p=>/\.(?:js|cjs|mjs)$/.test(p)))execute(app,process.execPath,["--check",name]);
+  transaction=beginPackage(app,execute);
   verifyAuth(app,auth);
   if(JSON.stringify(inventory(auth))!==JSON.stringify(before))throw Error("AI_UPDATE_AUTH_CHANGED");
  }catch{
+  if(transaction)transaction.rollback();
   execute(app,"git",["-c","core.hooksPath=/dev/null","checkout","--detach",current]);
   if(execute(app,"git",["rev-parse","HEAD"],{capture:true})!==current)throw Error("AI_UPDATE_ROLLBACK_FAILED");
   throw Error("AI_UPDATE_CHECK_FAILED_ROLLED_BACK");
  }
+ transaction.commit();
+ console.log("[GITPLOG] DISTUBE_VERSION_OK "+DISTUBE_VERSION);
  console.log("[GITPLOG] AI_UPDATE_OK "+AI_REVISION);
 }
 // The bot name is mutable runtime data, not executable code. Permit only
@@ -923,4 +1007,4 @@ if(require.main===module){
  catch{console.error("[GITPLOG] MIGRATION_LOCKED");process.exit(1);}
  main(release).catch(e=>{release();const message=String(e.code||e.message||"UNKNOWN");console.error("[GITPLOG] LAUNCH_FAILED "+(/^[A-Z0-9_]{1,80}$/.test(message)?message:"VERIFICATION_FAILED"));process.exitCode=1;});
 }
-module.exports={TARGET,applyGitplogProfile,acquireLock,inventory,copyAuth,applyLocalVoicePolicy,summarizeAiRuntime,prepareInstall,recordActivation,assertMigrationContinuity,checkAuthCopy,run,commandStage,failureReason,nativeFailurePackage,installDependencies,recoverCanvas,assertReviewedLifecycles,smokeNativeDependencies,npmErrorCode,npmTransportEnv,npmDiagnosticLines,createNpmInstallPolicy,authInventorySummary,validateAuthInventory,safeAuthBasename,MENU_REVISION,MENU_UPDATE_PATHS,upgradeExistingMenu,AI_REVISION,AI_UPDATE_PATHS,upgradeExistingAi,validateRuntimeChanges};
+module.exports={TARGET,applyGitplogProfile,acquireLock,inventory,copyAuth,applyLocalVoicePolicy,summarizeAiRuntime,prepareInstall,recordActivation,assertMigrationContinuity,checkAuthCopy,run,commandStage,failureReason,nativeFailurePackage,installDependencies,recoverCanvas,assertReviewedLifecycles,smokeNativeDependencies,npmErrorCode,npmTransportEnv,npmDiagnosticLines,createNpmInstallPolicy,authInventorySummary,validateAuthInventory,safeAuthBasename,MENU_REVISION,MENU_UPDATE_PATHS,upgradeExistingMenu,AI_REVISION,AI_UPDATE_PATHS,upgradeExistingAi,validateRuntimeChanges,beginDistubeUpdate,verifyDistube,DISTUBE_VERSION,DISTUBE_INTEGRITY};
