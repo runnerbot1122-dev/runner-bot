@@ -1,16 +1,31 @@
 {
   "schema": 1,
-  "revision": "8f39934dc33814d0d5b95d9c538b12efde9dba12",
+  "revision": "e849c2efab4fc102a29412fc6fbd851e1f70738a",
   "from": {
+    "8f39934dc33814d0d5b95d9c538b12efde9dba12": [
+      "releases/altare-approved.json",
+      "src/utils/aiMetaConversation.js",
+      "src/utils/aiNaturalConversation.js",
+      "src/utils/aiProviders.js",
+      "src/utils/aiVerifiedMentions.js",
+      "tests/ai-auto-provider.test.js",
+      "tests/ai-meta-conversation.test.js",
+      "tests/ai-natural-recovery.test.js",
+      "tests/ai-provider-health.test.js",
+      "tests/ai-verified-mentions.test.js"
+    ],
     "a1beca2dcf19f19ae7905563db63ca6690017c5b": [
       "releases/altare-approved.json",
       "src/utils/aiConversation.js",
       "src/utils/aiLocalVoiceReply.js",
       "src/utils/aiMetaConversation.js",
       "src/utils/aiNaturalConversation.js",
+      "src/utils/aiProviders.js",
       "src/utils/aiVerifiedMentions.js",
+      "tests/ai-auto-provider.test.js",
       "tests/ai-meta-conversation.test.js",
       "tests/ai-natural-recovery.test.js",
+      "tests/ai-provider-health.test.js",
       "tests/ai-verified-mentions.test.js"
     ],
     "de9bf337ba1570bea2cf4deef1646b0f913fa006": [
@@ -20,9 +35,12 @@
       "src/utils/aiLocalVoiceReply.js",
       "src/utils/aiMetaConversation.js",
       "src/utils/aiNaturalConversation.js",
+      "src/utils/aiProviders.js",
       "src/utils/aiVerifiedMentions.js",
+      "tests/ai-auto-provider.test.js",
       "tests/ai-meta-conversation.test.js",
       "tests/ai-natural-recovery.test.js",
+      "tests/ai-provider-health.test.js",
       "tests/ai-verified-mentions.test.js"
     ],
     "62a8a570fc7df58c420628d197f0153431d773cb": [
@@ -32,9 +50,12 @@
       "src/utils/aiLocalVoiceReply.js",
       "src/utils/aiMetaConversation.js",
       "src/utils/aiNaturalConversation.js",
+      "src/utils/aiProviders.js",
       "src/utils/aiVerifiedMentions.js",
+      "tests/ai-auto-provider.test.js",
       "tests/ai-meta-conversation.test.js",
       "tests/ai-natural-recovery.test.js",
+      "tests/ai-provider-health.test.js",
       "tests/ai-verified-mentions.test.js"
     ],
     "28815dddb122f353bd1f736d1f2d9564e8be0be4": [
@@ -45,9 +66,12 @@
       "src/utils/aiLocalVoiceReply.js",
       "src/utils/aiMetaConversation.js",
       "src/utils/aiNaturalConversation.js",
+      "src/utils/aiProviders.js",
       "src/utils/aiVerifiedMentions.js",
+      "tests/ai-auto-provider.test.js",
       "tests/ai-meta-conversation.test.js",
       "tests/ai-natural-recovery.test.js",
+      "tests/ai-provider-health.test.js",
       "tests/ai-verified-mentions.test.js"
     ],
     "bad3b96fa9ae2878f9ed60d62d409a0414b23749": [
@@ -60,10 +84,13 @@
       "src/utils/aiNaturalConversation.js",
       "src/utils/aiPersonality.js",
       "src/utils/aiProgressiveDelivery.js",
+      "src/utils/aiProviders.js",
       "src/utils/aiTextReplyDelivery.js",
       "src/utils/aiVerifiedMentions.js",
+      "tests/ai-auto-provider.test.js",
       "tests/ai-meta-conversation.test.js",
       "tests/ai-natural-recovery.test.js",
+      "tests/ai-provider-health.test.js",
       "tests/ai-verified-mentions.test.js"
     ],
     "599da85a8f2f78aa4ecb40a25cec30955b182775": [
@@ -77,10 +104,13 @@
       "src/utils/aiNaturalConversation.js",
       "src/utils/aiPersonality.js",
       "src/utils/aiProgressiveDelivery.js",
+      "src/utils/aiProviders.js",
       "src/utils/aiTextReplyDelivery.js",
       "src/utils/aiVerifiedMentions.js",
+      "tests/ai-auto-provider.test.js",
       "tests/ai-meta-conversation.test.js",
       "tests/ai-natural-recovery.test.js",
+      "tests/ai-provider-health.test.js",
       "tests/ai-verified-mentions.test.js"
     ],
     "51e9b2ac9e8ed54bec1832e475821f4b56e9406f": [
@@ -107,6 +137,7 @@
       "tests/ai-auto-provider.test.js",
       "tests/ai-meta-conversation.test.js",
       "tests/ai-natural-recovery.test.js",
+      "tests/ai-provider-health.test.js",
       "tests/ai-verified-mentions.test.js"
     ],
     "692ed042f3a421e9296cb893ea4f2867f770b4c2": [
