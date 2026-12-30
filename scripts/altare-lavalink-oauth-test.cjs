@@ -306,7 +306,9 @@ async function main(){
  log("PORTABLE_RUNTIME_OK");
  // Accept only a credential already obtained through a permitted authorization flow.
  // Never initiate authorization, prompt for a password, or generate tokens.
- const token=String(process.env.YOUTUBE_REFRESH_TOKEN||"").trim();
+ let token=String(process.env.YOUTUBE_REFRESH_TOKEN||"").trim();
+ const credentialFile=path.join(server,".youtube-refresh-token");
+ if(!token&&fs.existsSync(credentialFile))token=await privateFile(credentialFile,4096);
  if(!token){log("RESULT=OAUTH_TOKEN_NOT_CONFIGURED");log("END");return;}
  if(token.length<16||token.length>4096||/\s/.test(token))throw fail("OAUTH_TOKEN_INVALID");
  const idFile=path.join(root,"authorized-video-id.txt");

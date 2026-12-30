@@ -1,0 +1,17 @@
+"use strict";
+const test=require("node:test"),assert=require("node:assert/strict");
+const {parseOAuthLine}=require("../scripts/altare-lavalink-oauth-enroll.cjs");
+test("accepts the documented verification message only for known HTTPS verification URLs",()=>{
+ const prefix="OAUTH INTEGRATION: To give youtube-source access to your account, go to ";
+ assert.deepEqual(parseOAuthLine(prefix+"https://www.google.com/device and enter code ABCD-EFGH"),{type:"device",url:"https://www.google.com/device",code:"ABCD-EFGH"});
+ assert.deepEqual(parseOAuthLine(prefix+"https://evil.invalid/device and enter code ABCD-EFGH"),{type:"error",code:"UNEXPECTED_VERIFICATION_URL"});
+});
+test("parses token without exposing it or accepting unrelated log lines",()=>{
+ const token="fixture-token-not-a-credential";
+ assert.deepEqual(parseOAuthLine("OAUTH INTEGRATION: Token retrieved successfully. Store your refresh token as this can be reused. ("+token+")"),{type:"token",token});
+ assert.equal(parseOAuthLine("OAuth access token is "+token),null);
+});
+test("account denial and expiry stop enrollment",()=>{
+ assert.deepEqual(parseOAuthLine("OAUTH INTEGRATION: Account linking was denied. OAuth integration has been canceled."),{type:"error",code:"ACCOUNT_LINK_DENIED"});
+ assert.deepEqual(parseOAuthLine("OAUTH INTEGRATION: The device token has expired. OAuth integration has been canceled."),{type:"error",code:"DEVICE_CODE_EXPIRED"});
+});

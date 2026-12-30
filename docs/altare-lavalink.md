@@ -68,3 +68,18 @@ and the WhatsApp launcher/session. OAuth configuration alone does not prove
 successful authentication. Do not activate the production provider unless the
 real stream and Gitplog delivery have passed. Docker is not required for this
 portable profile.
+
+## Optional device authorization
+The plugin's documented device flow can request access to an account. It is a
+third-party integration and the upstream project warns that account restrictions
+or termination are possible. Only proceed for a use permitted by YouTube and
+with an account you are authorized to use; do not use this to evade restrictions.
+The panel-only `scripts/altare-lavalink-oauth-enroll.cjs` runs an isolated
+loopback profile and permits only known Google/YouTube HTTPS verification URLs.
+It shows a short-lived device code in the private hosting console, never a
+refresh token. It uses console-only Java logging, stores the credential in
+`runner-lavalink-runtime/lavalink-4.3.0/.youtube-refresh-token` with mode 0600,
+and terminates the Java child after enrollment or failure. Do not share console
+screenshots containing the device code or share the token file. Review consent
+and deny it if unexpected. The existing OAuth profile test can read this private
+file. No stream or production activation is implied by enrollment.
