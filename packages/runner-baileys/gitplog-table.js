@@ -6,7 +6,9 @@ const credit="Based on @gitplog/GO by Gitplog";
 function fail(code){return Object.assign(new Error(code),{code});}
 function prepareGitplogTable(input){
  const table=normalizeTable(input);
- return {table:{...table,footer:credit}};
+ // Attribution is retained in source and docs/third-party-credits.md.
+ // License section 2 permits the original package name as visible attribution.
+ return {table:{...table,footer:"gitplog"}};
 }
 function createGitplogTableAdapter(socket,{enabled=false}={}){
  const submit=socket?.sendRichAIResponse;
