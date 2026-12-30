@@ -3,8 +3,8 @@ const {validatePlan}=require("./altare-reviewed-release.cjs");
 const SHA=/^[a-f0-9]{40}$/;
 function fail(code){return Object.assign(Error(code),{code});}
 function validSha(value){return typeof value==="string"&&SHA.test(value);}
-function createSupervisorRuntime({readPlan,readRevision,apply,restore,launch,stop,waitReady,publish=async()=>{},journal,readPrevious=async()=>null,writePrevious=async()=>{},readSubject=async()=>""}){
- for(const f of [readPlan,readRevision,apply,restore,launch,stop,waitReady,publish,readPrevious,writePrevious,readSubject])if(typeof f!=="function")throw fail("SUPERVISOR_ADAPTER_REQUIRED");
+function createSupervisorRuntime({readPlan,readRevision,apply,restore,launch,stop,waitReady,publish=async()=>{},journal,readPrevious=async()=>null,writePrevious=async()=>{},readSubject=async()=>"",settleRecovered=async()=>{}}){
+ for(const f of [readPlan,readRevision,apply,restore,launch,stop,waitReady,publish,readPrevious,writePrevious,readSubject,settleRecovered])if(typeof f!=="function")throw fail("SUPERVISOR_ADAPTER_REQUIRED");
  if(typeof journal?.add!=="function")throw fail("SUPERVISOR_JOURNAL_REQUIRED");
  let child=null,revision=null,ready=false,busy=false;
  const approvedJobs=new WeakSet();
@@ -81,6 +81,7 @@ function createSupervisorRuntime({readPlan,readRevision,apply,restore,launch,sto
      await restore(job.before,actual);
     }
     await boot(job.before);
+    await settleRecovered(job.before);
     if(action!=="restart")journal.add(action+"_failed");
     await notify(receipt,{ready:true,applied:false,revision:job.before});
     return {status:"recovered",revision:job.before};
