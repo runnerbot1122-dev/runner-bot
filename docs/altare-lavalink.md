@@ -106,3 +106,12 @@ The CI test exercises real Gitplog protobuf generation and the current
 sendNYXMedia sender with simulated upload/relay callbacks. Neither test sends a
 real WhatsApp message or establishes that the YouTube provider can deliver audio.
 The existing production launcher and provider selection remain unchanged.
+
+## Live Gitplog pilot
+The candidate adds the owner-only private command `audioteste audio` or
+`audioteste documento`. It generates a quiet two-second original tone, validates
+Opus, and uses the existing Gitplog sender. No external media or credentials
+are used. It rejects AI/internal calls, enforces a cooldown, and does not retry
+uncertain delivery. A successful submission is not evidence of client playback.
+This command is only available after a reviewed release; do not install the
+whole unapproved PR over the live bot. Verify playback manually in the owner DM.
