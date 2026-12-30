@@ -1,0 +1,19 @@
+name: Verify DisTube release metadata
+on:
+  push:
+    branches: ['chore/distube-523-verification']
+permissions:
+  contents: read
+jobs:
+  registry-metadata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Read official npm release manifest
+        run: |
+          npm view @distube/ytdl-core@5.2.3 version dist.integrity dist.tarball dependencies engines license --json --registry=https://registry.npmjs.org/
+          node --version
+          npm --version
