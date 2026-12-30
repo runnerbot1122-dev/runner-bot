@@ -16,13 +16,35 @@ function metaIdentity(ctx){
 }
 // Decode only ordinary public text and known platform Rich text blocks.
 // Do not inspect hidden/expiring messages, tool payloads or quoted metadata.
-function protectedContent(m){
- return !m||typeof m!=="object"||m.ephemeralMessage||m.viewOnceMessage||m.viewOnceMessageV2||m.viewOnceMessageV2Extension||m.editedMessage||m.protocolMessage||m.messageContextInfo?.expiration||m.messageContextInfo?.ephemeralSettingTimestamp||m.extendedTextMessage?.contextInfo?.expiration||m.extendedTextMessage?.contextInfo?.ephemeralSettingTimestamp||m.richResponseMessage?.contextInfo?.expiration||m.richResponseMessage?.contextInfo?.ephemeralSettingTimestamp;
+// Protobuf timestamps can be Long objects: a zero-valued Long is truthy
+// in JavaScript but does not indicate expiration. Unknown representations
+// remain blocked rather than being coerced to zero.
+function activeMarker(v){
+ if(v===undefined||v===null||v===false||v===0||v===0n||v==="0")return false;
+ if(typeof v==="object"&&Number.isInteger(v.low)&&Number.isInteger(v.high)&&typeof v.unsigned==="boolean")return v.low!==0||v.high!==0;
+ return true;
+}
+function contextProtection(info){
+ if(activeMarker(info?.expiration))return "expiration";
+ if(activeMarker(info?.ephemeralSettingTimestamp))return "ephemeralSettingTimestamp";
+ return "";
+}
+function protectionReason(m){
+ if(!m||typeof m!=="object"||Array.isArray(m))return "objeto_ausente";
+ for(const k of ["ephemeralMessage","viewOnceMessage","viewOnceMessageV2","viewOnceMessageV2Extension","editedMessage","protocolMessage"])if(m[k])return k;
+ for(const [label,info] of [["messageContextInfo",m.messageContextInfo],["extendedTextMessage",m.extendedTextMessage?.contextInfo],["richResponseMessage",m.richResponseMessage?.contextInfo]]){
+  const reason=contextProtection(info);if(reason)return label+"."+reason;
+ }
+ return "";
+}
+function normalizedMeta(value){
+ return typeof value==="string"&&value.replace(/:\d{1,5}@bot$/,"@bot")===META;
 }
 function decodeContent(m){
  const path=[];let node=m;
  for(let i=0;i<4;i++){
-  if(protectedContent(node))return {text:"",shape:"protegido",protected:true};
+  const reason=protectionReason(node);
+  if(reason)return {text:"",shape:[...path,"protegido:"+reason].join(">"),protected:true};
   if(node.botForwardedMessage?.message){path.push("botForwardedMessage");node=node.botForwardedMessage.message;continue;}
   const v=node.conversation||node.extendedTextMessage?.text;
   if(typeof v==="string"&&v.trim())return {text:v.trim().length<=1000?v.trim():"",shape:[...path,node.conversation?"conversation":"extendedTextMessage"].join(">"),node};
@@ -71,7 +93,7 @@ function createBridge({now=Date.now,botName=()=>require("./botNameStore").getBot
  }
  function inspect(ctx){
   const info=ctx.message?.message?.extendedTextMessage?.contextInfo;
-  if(!info?.quotedMessage||!info.stanzaId||info.expiration||info.ephemeralSettingTimestamp)return "Responda à mensagem da Meta AI com "+ctx.prefix+"metachat inspect.";
+  if(!info?.quotedMessage||!info.stanzaId||contextProtection(info))return "Responda à mensagem da Meta AI com "+ctx.prefix+"metachat inspect.";
   const raw=info.participant;
   const domain=typeof raw==="string"?raw.split("@").at(-1):"ausente";
   const safe=["bot","lid","s.whatsapp.net","c.us"].includes(domain)?domain:"outro/ausente";
@@ -97,12 +119,13 @@ function createBridge({now=Date.now,botName=()=>require("./botNameStore").getBot
   if(!explicit)d.shape=decoded.shape;
   if(!text){
    d.last="formato_sem_texto";
+   if(decoded.protected&&typeof ctx.message?.key?.id==="string")state.pending.delete(ctx.message.key.id);
    // Keep only the verified original message ID while active, not its
    // content. Never offer recovery for protected/disappearing content.
    const id=ctx.message?.key?.id;
    if(!decoded.protected&&typeof id==="string"&&id.length>0&&id.length<=128&&!state.seen.has(id)){
     if(state.pending.size>=8)state.pending.delete(state.pending.keys().next().value);
-    state.pending.set(id,ctx.message.key.participant===META?META:ctx.message.key.participantAlt===META?META:null);
+    state.pending.set(id,META); // identity was verified above, including device suffix
    }
    return false;
   }
@@ -129,7 +152,7 @@ function createBridge({now=Date.now,botName=()=>require("./botNameStore").getBot
   if(!allowed(ctx)||ctx.isGroup!==true||ctx.isInternal||ctx.aiToolCall===true||!policy(ctx))return "Conversa com Meta AI não autorizada neste grupo.";
   clean();const state=active.get(scope(ctx)),info=ctx.message?.message?.extendedTextMessage?.contextInfo;
   if(!state||!state.left||state.busy)return "Ative metachat on antes de responder.";
-  if(!info||info.participant!==META||info.remoteJid&&info.remoteJid!==ctx.chat||info.expiration||info.ephemeralSettingTimestamp||!state.pending.has(info.stanzaId)||state.pending.get(info.stanzaId)!==META)return "Cite uma mensagem da Meta AI recebida nesta ativação cujo texto original não pôde ser lido.";
+  if(!info||!normalizedMeta(info.participant)||info.remoteJid&&info.remoteJid!==ctx.chat||contextProtection(info)||!state.pending.has(info.stanzaId)||state.pending.get(info.stanzaId)!==META)return "Cite uma mensagem da Meta AI recebida nesta ativação cujo texto original não pôde ser lido.";
   const quoted=info.quotedMessage,decoded=decodeContent(quoted);
   if(!decoded.text||decoded.protected)return "O texto da citação está indisponível.";
   // The owner explicitly selected the already observed Meta message. Bind

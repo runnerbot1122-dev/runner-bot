@@ -109,3 +109,33 @@ test("owner recovery requires the actual observed unreadable Meta ID and is sing
  assert.equal(await b.handle(hidden),false);
  assert.match(await b.replyQuoted(quote("hidden2")),/Cite uma mensagem/);
 });
+
+test("zero-valued protobuf Long metadata is not expiration, actual protection is preserved",()=>{
+ const sdk=require("gitplog"),{decodeContent}=require("../src/utils/aiMetaConversation");
+ const round=message=>sdk.proto.Message.decode(sdk.proto.Message.encode(sdk.proto.Message.fromObject(message)).finish());
+ const plain=round({extendedTextMessage:{text:"Olá Berserk",contextInfo:{expiration:0,ephemeralSettingTimestamp:"0"}}});
+ assert.equal(decodeContent(plain).text,"Olá Berserk");
+ for(const info of [{expiration:60},{ephemeralSettingTimestamp:"1700000000"}]){
+  const protectedMessage=round({extendedTextMessage:{text:"private fixture",contextInfo:info}});
+  const parsed=decodeContent(protectedMessage);
+  assert.equal(parsed.protected,true);assert.equal(parsed.text,"");assert.match(parsed.shape,/protegido:extendedTextMessage\./);
+  assert.doesNotMatch(parsed.shape,/private fixture|1700000000/);
+ }
+ for(const key of ["ephemeralMessage","viewOnceMessage","viewOnceMessageV2","viewOnceMessageV2Extension","editedMessage","protocolMessage"]){
+  const parsed=decodeContent({[key]:{message:{conversation:"private fixture"}}});
+  assert.equal(parsed.protected,true);assert.equal(parsed.text,"");assert.equal(parsed.shape,"protegido:"+key);
+ }
+ assert.equal(decodeContent({extendedTextMessage:{text:"private",contextInfo:{ephemeralSettingTimestamp:{low:0,high:0}}}}).protected,true);
+ assert.equal(decodeContent(undefined).shape,"protegido:objeto_ausente");
+});
+test("a later protected original invalidates pending quote recovery",async()=>{
+ const b=createBridge({botName:()=>"Berserk",config:()=>({mode:"tag"}),allowed:c=>c.isOwner===true,permitted:()=>true,ask:async()=>assert.fail("protected text must not reach provider"),send:async()=>assert.fail("unexpected send")});
+ b.control(owner,"on");
+ const c=incoming("same");c.message.message={richResponseMessage:{submessages:[]}};
+ assert.equal(await b.handle(c),false);
+ c.message.message={ephemeralMessage:{message:{conversation:"private"}}};
+ assert.equal(await b.handle(c),false);
+ assert.match(b.control(owner,"status"),/protegido:ephemeralMessage/);
+ const q={...owner,message:{message:{extendedTextMessage:{contextInfo:{participant:META,stanzaId:"same",quotedMessage:{conversation:"private"}}}}}};
+ assert.match(await b.replyQuoted(q),/Cite uma mensagem/);
+});
