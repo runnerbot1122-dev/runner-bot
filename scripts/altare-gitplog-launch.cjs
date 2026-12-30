@@ -441,7 +441,7 @@ function upgradeExistingMenu({root=__dirname,execute=run,ensureStopped=assertSto
  console.log("[GITPLOG] MENU_UPDATE_OK "+MENU_REVISION);
 }
 
-const AI_REVISION="d46296daff8fae767861ad0aa364b246e62bc7ec";
+const AI_REVISION="9190ea7fa490c869110bb6d933bec5f0769f5ab1";
 const AI_UPDATE_PATHS=Object.freeze({
   "a6350f273cbd46d586ce6b4efde6799a1f4ffdcc": [
     ".github/workflows/ai-terminal-v2.yml",
@@ -668,7 +668,8 @@ const AI_UPDATE_PATHS=Object.freeze({
     "tests/altare-gitplog-launch.test.js",
     "tests/gitplog-native-sound-sticker.test.js",
     "tests/runner-api-auth.test.js",
-    "tests/runner-local-media.test.js"
+    "tests/runner-local-media.test.js",
+    "tests/runner-media-current-flow.test.js"
   ],
   "0b782586d327775903b4a72ea26453e57831f93e": [
     "package-lock.json",
@@ -678,7 +679,8 @@ const AI_UPDATE_PATHS=Object.freeze({
     "src/utils/runnerLocalMedia.js",
     "src/utils/runnerMediaFlow.js",
     "tests/altare-gitplog-launch.test.js",
-    "tests/runner-local-media.test.js"
+    "tests/runner-local-media.test.js",
+    "tests/runner-media-current-flow.test.js"
   ],
   "2c8c210ddb6b8561c0598a59ded943297bbe3763": [
     "package-lock.json",
@@ -688,7 +690,8 @@ const AI_UPDATE_PATHS=Object.freeze({
     "src/utils/runnerLocalMedia.js",
     "src/utils/runnerMediaFlow.js",
     "tests/altare-gitplog-launch.test.js",
-    "tests/runner-local-media.test.js"
+    "tests/runner-local-media.test.js",
+    "tests/runner-media-current-flow.test.js"
   ],
   "e663098a5ff8b59894070cebf3cc156b681fb09b": [
     "package-lock.json",
@@ -697,7 +700,8 @@ const AI_UPDATE_PATHS=Object.freeze({
     "src/utils/runnerLocalMedia.js",
     "src/utils/runnerMediaFlow.js",
     "tests/altare-gitplog-launch.test.js",
-    "tests/runner-local-media.test.js"
+    "tests/runner-local-media.test.js",
+    "tests/runner-media-current-flow.test.js"
   ],
   "3fe325f0dc64ca1ef120bb74d529b4fa8dea62e4": [
     "package-lock.json",
@@ -706,17 +710,42 @@ const AI_UPDATE_PATHS=Object.freeze({
     "src/utils/runnerLocalMedia.js",
     "src/utils/runnerMediaFlow.js",
     "tests/altare-gitplog-launch.test.js",
-    "tests/runner-local-media.test.js"
+    "tests/runner-local-media.test.js",
+    "tests/runner-media-current-flow.test.js"
   ],
   "cee666bc93763b33d8720e51a20dbf43a01207de": [
     "package-lock.json",
     "package.json",
     "scripts/altare-gitplog-launch.cjs",
-    "tests/altare-gitplog-launch.test.js"
+    "src/utils/runnerLocalMedia.js",
+    "src/utils/runnerMediaFlow.js",
+    "tests/altare-gitplog-launch.test.js",
+    "tests/runner-local-media.test.js",
+    "tests/runner-media-current-flow.test.js"
   ],
   "de26d2663fe87b9e3d7dd3bd17a03e085a7e1460": [
     "package-lock.json",
-    "package.json"
+    "package.json",
+    "scripts/altare-gitplog-launch.cjs",
+    "src/utils/runnerLocalMedia.js",
+    "src/utils/runnerMediaFlow.js",
+    "tests/altare-gitplog-launch.test.js",
+    "tests/runner-local-media.test.js",
+    "tests/runner-media-current-flow.test.js"
+  ],
+  "d46296daff8fae767861ad0aa364b246e62bc7ec": [
+    "scripts/altare-gitplog-launch.cjs",
+    "src/utils/runnerLocalMedia.js",
+    "src/utils/runnerMediaFlow.js",
+    "tests/altare-gitplog-launch.test.js",
+    "tests/runner-local-media.test.js",
+    "tests/runner-media-current-flow.test.js"
+  ],
+  "b83e801ce6837934b54f0423eeb6884f58fe60cf": [
+    "src/utils/runnerLocalMedia.js",
+    "src/utils/runnerMediaFlow.js",
+    "tests/runner-local-media.test.js",
+    "tests/runner-media-current-flow.test.js"
   ]
 });
 // Upgrade the already activated checkout in place; no dependency install,
@@ -954,6 +983,7 @@ async function main(release){
  console.log('[LAUNCH] Multimidia independente: true');
  console.log('[LAUNCH] PLAY_LOCAL_DISTUBE_ENABLED');
  console.log('[LAUNCH] PLAY_LOCAL_DIAGNOSTICS_ENABLED');
+ console.log('[LAUNCH] PLAY_SDK_LIFECYCLE_ENABLED');
  console.log('[LAUNCH] Numero de pareamento configurado: '+Boolean(live.PAIRING_PHONE_NUMBER));
  if(live.RUNNER_ALTARE_LIVE!=='true'){
    console.log('[LAUNCH] ALTARE_CONFIG_OK; WhatsApp DESATIVADO');
