@@ -21,9 +21,6 @@ function videoId(value){
   return ID.test(id||"")?id:null;
  }catch{return null;}
 }
-function approved(id,env){
- return Boolean(id&&String(env.RUNNER_MEDIA_AUTHORIZED_VIDEO_IDS||"").split(/[\s,]+/).some(x=>x===id));
-}
 function boundedInput(max){
  let total=0;
  return new Transform({transform(chunk,encoding,cb){total+=chunk.length;cb(total>max?fail("PLAY_INPUT_TOO_LARGE"):null,chunk);}});
@@ -39,14 +36,12 @@ async function convertMp3(input,output,signal){
   if(p.streams?.[0]?.codec_name!=="mp3"||!Number.isFinite(Number(p.format?.duration))||Number(p.format.duration)<=0||Number(p.format.duration)>MAX_SECONDS+2)throw fail("PLAY_MP3_INVALID");
  }catch(e){if(e?.code==="PLAY_MP3_INVALID")throw e;throw fail(signal?.aborted?"PLAY_LOCAL_TIMEOUT":"PLAY_CONVERSION_FAILED");}
 }
-function createLocalMedia({env=process.env,search=async query=>require("yt-search")(query),loadSdk=()=>import("@distube/ytdl-core"),convert=convertMp3}={}){
+function createLocalMedia({search=async query=>require("yt-search")(query),loadSdk=()=>import("@distube/ytdl-core"),convert=convertMp3}={}){
  let searching=false,downloading=false;
  async function searchTracks(query){
   if(searching)throw fail("PLAY_BUSY");
   if(typeof query!=="string"||!query.trim()||query.length>200)throw fail("PLAY_QUERY_TOO_LONG");
   const direct=videoId(query);
-  if(direct&&!approved(direct,env))throw fail("PLAY_MEDIA_NOT_APPROVED");
-  if(!String(env.RUNNER_MEDIA_AUTHORIZED_VIDEO_IDS||"").trim())throw fail("PLAY_MEDIA_NOT_APPROVED");
   searching=true;
   let timer;
   // Keep the slot until the underlying search settles, even after the caller times out.
@@ -57,7 +52,6 @@ function createLocalMedia({env=process.env,search=async query=>require("yt-searc
    const first=list[0];if(!first)return [];
    const id=videoId(first.videoId||first.url);
    if(!id||(direct&&id!==direct))throw fail("PLAY_SEARCH_FAILED");
-   if(!approved(id,env))throw fail("PLAY_MEDIA_NOT_APPROVED");
    const seconds=Number(first.seconds);
    if(!Number.isFinite(seconds)||seconds<=0||seconds>MAX_SECONDS)throw fail("PLAY_DURATION_LIMIT");
    return [{videoId:id,title:safeText(first.title,200)||"Áudio",artist:safeText(first.author?.name||first.author,120),link:watch(id),duration_ms:seconds*1000,thumbnailUrl:"https://i.ytimg.com/vi/"+id+"/hqdefault.jpg"}];
@@ -66,7 +60,7 @@ function createLocalMedia({env=process.env,search=async query=>require("yt-searc
  }
  async function downloadTrack(link){
   const id=videoId(link);
-  if(!approved(id,env))throw fail("PLAY_MEDIA_NOT_APPROVED");
+  if(!id)throw fail("PLAY_INVALID_VIDEO");
   if(downloading)throw fail("PLAY_BUSY");
   downloading=true;let dir,stream;
   const signal=AbortSignal.timeout(75000);
@@ -76,13 +70,13 @@ function createLocalMedia({env=process.env,search=async query=>require("yt-searc
    const yt=new Ytdl({timeoutMs:15000});
    const info=await yt.getInfo(watch(id),{signal:AbortSignal.any([signal,AbortSignal.timeout(30000)])});
    const details=info?.videoDetails;
-   if(details?.videoId!==id)throw fail("PLAY_MEDIA_NOT_APPROVED");
+   if(details?.videoId!==id)throw fail("PLAY_INVALID_VIDEO");
    const seconds=Number(details.lengthSeconds);
    if(!Number.isFinite(seconds)||seconds<=0||seconds>MAX_SECONDS||details.isLive)throw fail("PLAY_DURATION_LIMIT");
-   if(!info.formats?.some(f=>f.hasAudio&&!f.hasVideo))throw fail("PLAY_NO_AUDIO");
+   if(!info.formats?.some(f=>f.hasAudio&&!f.hasVideo&&!f.isDrm&&!f.isLive))throw fail("PLAY_NO_AUDIO");
    dir=await fs.mkdtemp(path.join(os.tmpdir(),"runner-local-play-"));
    const input=path.join(dir,"input.media"),output=path.join(dir,"output.mp3");
-   stream=yt.download(info,{quality:Quality.HighestAudio,filter:{hasAudio:true,hasVideo:false},signal});
+   stream=yt.download(info,{quality:Quality.HighestAudio,filter:{hasAudio:true,hasVideo:false,isDrm:false,isLive:false},signal});
    await pipeline(stream,boundedInput(MAX_INPUT),createWriteStream(input,{flags:"wx",mode:0o600}),{signal});
    await convert(input,output,signal);
    const st=await fs.stat(output);
