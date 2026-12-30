@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "revision": "38007ee4beb31020188263b83b56672d2620fda5",
+  "from": {
+    "2dfee7e401026e3d9a90b4b1daf582bfa83724a7": [
+      "docs/altare-permanent-manager.md",
+      "scripts/altare-permanent-launch.cjs",
+      "scripts/altare-reviewed-release.cjs",
+      "src/commands/owner/checkupdate.js",
+      "src/commands/owner/reiniciar.js",
+      "src/utils/altareReleasePreview.js",
+      "src/utils/altareSupervisorCommands.js",
+      "src/utils/altareUpdateProgress.js",
+      "src/utils/menus/dono.js",
+      "tests/altare-permanent-launch.test.js",
+      "tests/altare-release-preview.test.js"
+    ]
+  }
+}
