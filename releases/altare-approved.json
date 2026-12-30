@@ -1,9 +1,16 @@
 {
   "schema": 1,
-  "revision": "28815dddb122f353bd1f736d1f2d9564e8be0be4",
+  "revision": "62a8a570fc7df58c420628d197f0153431d773cb",
   "from": {
+    "28815dddb122f353bd1f736d1f2d9564e8be0be4": [
+      "releases/altare-approved.json",
+      "src/commands/owner/metachat.js",
+      "src/utils/aiMetaConversation.js",
+      "tests/ai-meta-conversation.test.js"
+    ],
     "bad3b96fa9ae2878f9ed60d62d409a0414b23749": [
       "releases/altare-approved.json",
+      "src/commands/owner/metachat.js",
       "src/core/connection.js",
       "src/utils/aiMetaConversation.js",
       "src/utils/aiPersonality.js",
