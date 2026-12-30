@@ -1,11 +1,35 @@
 {
   "schema": 1,
-  "revision": "ac31a06511345e0038281dd70587bd124e46307d",
+  "revision": "692ed042f3a421e9296cb893ea4f2867f770b4c2",
   "from": {
+    "ac31a06511345e0038281dd70587bd124e46307d": [
+      ".github/workflows/gitplog-frozen-validation.yml",
+      "docs/third-party-credits.md",
+      "packages/runner-baileys/gitplog-table.js",
+      "packages/runner-baileys/test/gitplog-table.test.js",
+      "releases/altare-approved.json",
+      "src/commands/admin/addmeta.js",
+      "src/utils/altareLogTable.js",
+      "src/utils/altareSupervisorCommands.js",
+      "src/utils/menus/admin.js",
+      "tests/addmeta-command.test.js",
+      "tests/altare-log-table.test.js"
+    ],
     "5a4e012d1762fb447b1c0045f160daeeeaf99b53": [
+      ".github/workflows/gitplog-frozen-validation.yml",
       "docs/altare-permanent-manager.md",
+      "docs/third-party-credits.md",
+      "packages/runner-baileys/gitplog-table.js",
+      "packages/runner-baileys/test/gitplog-table.test.js",
+      "releases/altare-approved.json",
       "scripts/altare-permanent-launch.cjs",
-      "tests/altare-bootstrap-integration.test.js"
+      "src/commands/admin/addmeta.js",
+      "src/utils/altareLogTable.js",
+      "src/utils/altareSupervisorCommands.js",
+      "src/utils/menus/admin.js",
+      "tests/addmeta-command.test.js",
+      "tests/altare-bootstrap-integration.test.js",
+      "tests/altare-log-table.test.js"
     ]
   }
 }
