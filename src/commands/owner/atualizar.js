@@ -1,2 +1,2 @@
 "use strict";
-module.exports=require("../../utils/altareSupervisorCommands").createCommand("atualizar","update");
+module.exports=require("../../utils/altareUpdateProgress").createUpdateCommand();
