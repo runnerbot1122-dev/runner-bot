@@ -193,6 +193,6 @@ async function renderPreview(ctx, track, caption) {
 
 module.exports = {
     name: ["play", "song", "ytplay", "playmusic"],
-    description: "Pesquisa faixas no YouTube e baixa áudio via youtubeAudio",
+    description: "Pesquisa faixas e processa áudio localmente",
     execute: ctx => flow.search(ctx, render, renderPreview)
 };
