@@ -53,3 +53,18 @@ The menu and existing Gitplog sender remain unchanged. This is a draft,
 not an approved deployment. No Docker availability on Altare or OAuth
 credential has been confirmed. The portable setup retains its original
 loopback-only, OAuth-disabled configuration and can still be used for diagnostics.
+
+## Portable OAuth profile preflight
+For an Altare panel without a terminal, `scripts/altare-lavalink-oauth-test.cjs`
+checks Docker availability and verifies the cached Java/JAR/SDK without installing
+anything again. It exits with OAUTH_TOKEN_NOT_CONFIGURED unless an already
+authorized refresh token is provided as a private environment variable
+`YOUTUBE_REFRESH_TOKEN`. Do not paste credentials into chat, GitHub, logs,
+or a publicly readable file. The script never generates tokens or initiates login.
+If a permitted credential and an authorized video fixture are present, the script
+uses a temporary loopback-only profile, checks REST/plugin readiness, tests that
+single stream and stops the process. It preserves the previous application.yml
+and the WhatsApp launcher/session. OAuth configuration alone does not prove
+successful authentication. Do not activate the production provider unless the
+real stream and Gitplog delivery have passed. Docker is not required for this
+portable profile.
