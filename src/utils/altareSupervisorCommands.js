@@ -1,11 +1,11 @@
 "use strict";
-const {allowed}=require("./aiDeveloperInspector");
+const {allowedOwnerChat:allowed}=require("./aiOwnerChatAccess");
 const {createClient}=require("./altareSupervisorProtocol");
 const labels={update:"Atualização",rollback:"Rollback",restart:"Reinicialização"};
 const errors={SUPERVISOR_UNAVAILABLE:"Launcher permanente ainda não está ativo.",SUPERVISOR_BUSY:"Já existe uma operação administrativa.",SUPERVISOR_TIMEOUT:"Launcher não respondeu à consulta.",RELEASE_PLAN_UNAVAILABLE:"Nenhuma revisão publicada para instalação.",RELEASE_BASE_NOT_APPROVED:"A revisão instalada não possui caminho de atualização aprovado.",NO_PREVIOUS_RELEASE:"Não existe revisão anterior disponível.",INVALID_TICKET:"Solicitação expirada; execute o comando novamente."};
 function createCommand(name,action,{client=createClient(),isAltare=()=>process.env.RUNNER_HOST==="altare"}={}){
  return {name,description:action==="logs"?"Consulta eventos do gerenciador":labels[action]+" pelo launcher permanente",async execute(ctx){
-  if(!allowed(ctx)||ctx.isInternal||ctx.aiToolCall===true){await ctx.reply("Disponível somente no privado do dono.");return {ok:false};}
+  if(!allowed(ctx)||ctx.isInternal||ctx.aiToolCall===true){await ctx.reply("Comando exclusivo do dono do bot.");return {ok:false};}
   if(ctx.args?.length){await ctx.reply("Use "+ctx.prefix+name+" sem argumentos.");return {ok:false};}
   if(!isAltare()){await ctx.reply("Gerenciador disponível somente na Altare.");return {ok:false};}
   let prepared;

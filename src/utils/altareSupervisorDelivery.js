@@ -10,13 +10,21 @@ function createDelivery({channel=process,revision=()=>process.env.BOT_BUILD_COMM
   if(m?.protocol!==VERSION||m.kind!=="delivery"||typeof m.id!=="string"||! /^[a-f0-9-]{36}$/.test(m.id)||handled.has(m.id))return;
   if(!enabled()||!socket)return;
   const result=m.outcome,key=progressKey(m.receipt,m.receipt?.remoteJid);
-  if(!key||!isOwner(key.remoteJid)||!result||result.ready!==true||typeof result.applied!=="boolean"||!SHA.test(result.revision)||result.revision!==revision()){
+  const group=key?.remoteJid.endsWith("@g.us");
+  const actor=group?m.receipt?.actor:key?.remoteJid;
+  if(!key||typeof actor!=="string"||!isOwner(actor)||!result||result.ready!==true||typeof result.applied!=="boolean"||!SHA.test(result.revision)||result.revision!==revision()){
    send({kind:"delivery_ack",id:m.id,ok:false});return;
   }
   if(handled.size>=64)handled.delete(handled.values().next().value);
   handled.add(m.id);
   const live=socket;
   try{
+   if(group){
+    const metadata=await live.groupMetadata(key.remoteJid);
+    const members=metadata?.participants;
+    if(!Array.isArray(members)||!members.some(p=>[p.id,p.jid,p.lid,p.phoneNumber].includes(actor)))throw Error("OWNER_NOT_IN_GROUP");
+    if(socket!==live||!isOwner(actor))throw Error("OWNER_CONTEXT_CHANGED");
+   }
    let text;
    if(result.applied)text=progressText(getName(),"ready",result);
    else text="Atualização não concluída. Versão anterior restaurada.\nCommit: `"+result.revision.slice(0,12)+"`";

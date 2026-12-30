@@ -1,5 +1,5 @@
 "use strict";
-const {allowed}=require("./aiDeveloperInspector");
+const {allowedOwnerChat:allowed}=require("./aiOwnerChatAccess");
 const fs=require("node:fs/promises");
 const path=require("node:path");
 const os=require("node:os");
@@ -9,7 +9,7 @@ const exec=promisify(execFile);
 const SHA=/^[a-f0-9]{40}$/;
 const ROOT=path.resolve(__dirname,"../..");
 function fail(code){return Object.assign(Error(code),{code});}
-function assertOwner(ctx){if(!allowed(ctx))throw fail("forbidden");}
+function assertOwner(ctx){if(!allowed(ctx)||ctx.isInternal||ctx.aiToolCall===true)throw fail("forbidden");}
 async function installedCommit({root=ROOT,execute=exec}={}){
  const env={PATH:process.env.PATH||"/usr/bin:/bin",LANG:"C",GIT_CONFIG_NOSYSTEM:"1",GIT_CONFIG_GLOBAL:"/dev/null",GIT_TERMINAL_PROMPT:"0"};
  try{

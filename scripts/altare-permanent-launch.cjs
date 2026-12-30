@@ -1388,7 +1388,11 @@ const EVENT=new Set(["boot","ready","update_requested","rollback_requested","res
 function fail(code){return Object.assign(Error(code),{code});}
 function isId(v){return typeof v==="string"&&ID.test(v);}
 function shape(m,keys){return m&&typeof m==="object"&&!Array.isArray(m)&&Object.keys(m).sort().join(",")===keys.split(",").sort().join(",");}
-function validReceipt(r){return shape(r,"remoteJid,id,fromMe")&&r.fromMe===true&&typeof r.remoteJid==="string"&&/^[0-9]+@(s\.whatsapp\.net|lid)$/.test(r.remoteJid)&&typeof r.id==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(r.id);}
+function validReceipt(r){
+ if(!r||r.fromMe!==true||typeof r.remoteJid!=="string"||typeof r.id!=="string"||! /^[A-Za-z0-9_-]{1,128}$/.test(r.id))return false;
+ if(shape(r,"remoteJid,id,fromMe"))return /^[0-9]+@(s\.whatsapp\.net|lid)$/.test(r.remoteJid);
+ return shape(r,"remoteJid,id,fromMe,actor")&&/^\d+(?:-\d+)?@g\.us$/.test(r.remoteJid)&&typeof r.actor==="string"&&/^\d+(?::\d+)?@(s\.whatsapp\.net|c\.us|lid)$/.test(r.actor);
+}
 function errorCode(e){return typeof e?.code==="string"&&ERROR.test(e.code)?e.code:"SUPERVISOR_ERROR";}
 function createJournal({clock=()=>new Date().toISOString(),limit=20}={}){
  const items=[];
