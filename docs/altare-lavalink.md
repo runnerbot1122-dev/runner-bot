@@ -94,3 +94,15 @@ until the startup cause is understood. No change is made to production.
 
 ## Authentication-only follow-up
 After a media request is denied, the panel diagnostic verifies the plugin's refresh event and REST readiness without resolving or downloading media again. It reports fixed labels only, never upstream messages or credentials. A successful refresh does not imply playback permission. Stop if the provider refuses access; do not use alternate accounts or client switching to evade restrictions.
+
+## Local audio proof (no upstream media)
+`scripts/altare-lavalink-local-proof.cjs` uses the cached Java 21 and Lavalink
+4.3.0 runtime in an isolated local-source-only profile. It creates a two-second
+synthetic WAV, asks Lavalink for local-file metadata via the SDK and converts the
+same shared file with the real FFmpeg/FFprobe adapter. No OAuth token or YouTube
+request is used. The generic Lavalink REST API does not return raw audio bytes;
+the shared file is the source here, not a Lavalink HTTP audio stream.
+The CI test exercises real Gitplog protobuf generation and the current
+sendNYXMedia sender with simulated upload/relay callbacks. Neither test sends a
+real WhatsApp message or establishes that the YouTube provider can deliver audio.
+The existing production launcher and provider selection remain unchanged.
