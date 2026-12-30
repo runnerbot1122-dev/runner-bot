@@ -4,6 +4,16 @@ const { randomUUID } = require("node:crypto");
 const { localMedia } = require("./runnerLocalMedia");
 const { lavalinkMedia } = require("./runnerLavalinkMedia");
 const useLavalink = () => process.env.PLAY_PROVIDER === "lavalink";
+function allowedLavalinkTrack(link, env = process.env) {
+    let id;
+    try {
+        const u = new URL(link);
+        if (u.origin !== "https://www.youtube.com" || u.pathname !== "/watch") return false;
+        id = u.searchParams.get("v");
+    } catch { return false; }
+    return /^[A-Za-z0-9_-]{11}$/.test(id || "") &&
+        String(env.PLAY_AUTHORIZED_IDS || "").split(",").map(s=>s.trim()).includes(id);
+}
 
 const TYPES = { audio: "mp3", document: "mp3", video: "mp4" };
 const TOKEN = /^[a-f0-9]{32}$/;
@@ -17,7 +27,8 @@ function createFlow({
     maxMenus = 500,
     maxActive = 1,
     queueLimit = 0,
-    perChatLimit = 4
+    perChatLimit = 4,
+    authorizeTrack = () => true
 } = {}) {
     const menus = new Map();
     let active = 0;
@@ -55,6 +66,7 @@ function createFlow({
     }
 
     function message(error, stage) {
+        if(error?.code === "PLAY_NOT_AUTHORIZED") return "O áudio desta faixa não está disponível para envio. Você pode acessar a faixa pelo link do menu.";
         if(error?.code === "PLAY_LAVALINK_CONFIG") return "O servidor Lavalink ainda não está configurado.";
         if(error?.code === "PLAY_LAVALINK_SEARCH") return "O Lavalink não conseguiu concluir a pesquisa.";
         if(error?.code === "PLAY_LAVALINK_STREAM") return "O Lavalink não entregou o áudio. Você pode abrir a faixa pelo link do menu.";
@@ -111,7 +123,8 @@ function createFlow({
                 return reply(ctx, "Nenhum resultado encontrado, me desculpe 😕.");
             }
 
-            const first = resultados[0];
+            const first = resultados.find(item => authorizeTrack(item.link));
+            if (!first) return reply(ctx, "Nenhuma faixa disponível para envio.");
             const track = {
                 id: first.videoId || first.link,
                 title: first.title,
@@ -190,7 +203,9 @@ function createFlow({
             await reply(ctx, "⏳ Preparando a mídia...");
 
             stage = "download";
-            const arquivo = await downloadTrack(menu.track.externalLink || menu.track.link);
+            const link = menu.track.externalLink || menu.track.link;
+            if (!authorizeTrack(link)) throw Object.assign(Error("PLAY_NOT_AUTHORIZED"),{code:"PLAY_NOT_AUTHORIZED"});
+            const arquivo = await downloadTrack(link);
             if (!Buffer.isBuffer(arquivo?.buffer) || !arquivo.buffer.length) throw Object.assign(Error("Invalid media payload"), {code:"PLAY_MP3_INVALID"});
             const titulo = String(arquivo.title || menu.track.title || "runner-media");
             const nomeSeguro = titulo
@@ -249,6 +264,7 @@ function createFlow({
 const flow = createFlow({
     searchTracks: query => (useLavalink() ? lavalinkMedia : localMedia).searchTracks(query),
     downloadTrack: link => (useLavalink() ? lavalinkMedia : localMedia).downloadTrack(link),
-    queueLimit: useLavalink() ? 19 : 0
+    queueLimit: useLavalink() ? 19 : 0,
+    authorizeTrack: link => !useLavalink() || allowedLavalinkTrack(link)
 });
-module.exports = { createFlow, flow };
+module.exports = { createFlow, flow, allowedLavalinkTrack };

@@ -1,0 +1,16 @@
+services:
+  lavalink:
+    image: ghcr.io/lavalink-devs/lavalink:4.3.0
+    restart: unless-stopped
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xms128M -Xmx512M"
+      LAVALINK_PASSWORD: "${LAVALINK_PASSWORD:?configure a private password}"
+      YOUTUBE_REFRESH_TOKEN: "${YOUTUBE_REFRESH_TOKEN:?configure a valid authorized token}"
+    volumes:
+      - ./application.yml:/opt/Lavalink/application.yml:ro
+      - lavalink-plugins:/opt/Lavalink/plugins
+    ports:
+      - "127.0.0.1:2333:2333"
+    mem_limit: 1536m
+volumes:
+  lavalink-plugins:

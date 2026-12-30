@@ -33,3 +33,23 @@ The SDK is loaded lazily, without Discord voice connections. Verify the server's
 
 ## Panel-only media verification
 After the portable setup succeeds, upload `scripts/altare-lavalink-media-test.cjs` temporarily as the startup index (preserve the original launcher). It installs the SDK under `runner-lavalink-runtime/client`, uses the existing verified runtime, converts synthetic audio, and tests YouTube metadata search. Optional: create `runner-lavalink-runtime/authorized-video-id.txt` containing only the 11-character ID of a short video you own or have permission to download and redistribute, subject to platform terms. If present, the script tests the real stream and conversion; otherwise it explicitly reports the stream as skipped. It never sends messages or changes the bot/session. Restore the original launcher after the test.
+
+## Docker / OAuth deployment candidate
+The original portable configuration remains untouched. The separate files under
+`deploy/lavalink/docker/` pin the official Ubuntu Java 17 image and the plugin
+1.18.2. WEB handles regular search, MUSIC handles YouTube Music search, and TV
+supports OAuth. OAuth is optional as an architectural choice but this Docker
+profile requires an already authorized, valid refresh token; it does not
+generate one or work around provider denials. Never commit or share credentials.
+Run Compose only on an authorized Docker host. Keep port 2333 loopback-bound.
+For a separately hosted bot, a trusted TLS reverse proxy with WebSocket support
+and port 443 is required; no public unauthenticated port or plaintext password.
+Set `LAVALINK_HOST` and `LAVALINK_SECURE=true` for the TLS endpoint.
+Optional control-plane WebSocket: `LAVALINK_WEBSOCKET=true` and an authorized
+numeric `LAVALINK_CLIENT_ID`. The REST adapter remains independent of a Discord
+player. The bot must also configure `PLAY_AUTHORIZED_IDS` as a comma-separated
+list of videos it may download and redistribute under applicable platform terms.
+The menu and existing Gitplog sender remain unchanged. This is a draft,
+not an approved deployment. No Docker availability on Altare or OAuth
+credential has been confirmed. The portable setup retains its original
+loopback-only, OAuth-disabled configuration and can still be used for diagnostics.

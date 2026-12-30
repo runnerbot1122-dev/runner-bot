@@ -17,14 +17,22 @@ const watch = id => "https://www.youtube.com/watch?v=" + id;
 const safeText = (v, n) => String(v || "").replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0,n);
 
 function config(env) {
-    const port = Number(env.LAVALINK_PORT || 2333);
+    const host = env.LAVALINK_HOST || "127.0.0.1";
+    const secure = env.LAVALINK_SECURE === "true";
+    const port = Number(env.LAVALINK_PORT || (secure ? 443 : 2333));
     const password = env.LAVALINK_PASSWORD;
-    // Intentionally loopback-only: never expose the authenticated media API.
-    if (!Number.isInteger(port) || port < 1 || port > 65535 ||
+    const ws = env.LAVALINK_WEBSOCKET === "true";
+    const clientId = env.LAVALINK_CLIENT_ID;
+    // Cleartext authentication is permitted only over loopback.
+    if (!/^(?:[a-zA-Z0-9](?:[a-zA-Z0-9.-]{0,251}[a-zA-Z0-9])?)$/.test(host) ||
+        (!secure && !["127.0.0.1","localhost"].includes(host)) ||
+        (secure && port !== 443) ||
+        !Number.isInteger(port) || port < 1 || port > 65535 ||
+        (ws && !/^[0-9]{17,20}$/.test(clientId || "")) ||
         typeof password !== "string" || !password.trim() || /[\r\n]/.test(password)) {
         throw fail("PLAY_LAVALINK_CONFIG");
     }
-    return { port, password, base: "http://127.0.0.1:" + port };
+    return { host, secure, port, password, ws, clientId, base: (secure ? "https://" : "http://") + host + ":" + port };
 }
 function videoId(value) {
     if (typeof value !== "string") return null;
@@ -105,11 +113,18 @@ function createNode(c, env) {
             ? require(path.join(path.resolve(dir), "node_modules", "lavalink-client"))
             : require("lavalink-client");
         const manager = new LavalinkManager({
-            nodes: [{id:"runner-rest",host:"127.0.0.1",port:c.port,authorization:c.password,secure:false}],
+            nodes: [{id:"runner-rest",host:c.host,port:c.port,authorization:c.password,secure:c.secure}],
             sendToShard: () => {}
         });
         const node = manager.nodeManager.nodes.get("runner-rest");
         if (typeof node?.rawRequest !== "function") throw Error("SDK");
+        // REST does not depend on Discord voice or an active WS session.
+        // Optional WS is for status/control-plane events only.
+        if (c.ws) {
+            manager.nodeManager.on("error", () => console.warn("[LAVALINK] WS_ERROR"));
+            manager.nodeManager.on("connect", () => console.log("[LAVALINK] WS_CONNECTED"));
+            void manager.init({id:c.clientId,username:"WhatsApp Audio Engine"}).catch(()=>console.warn("[LAVALINK] WS_INIT_FAILED"));
+        }
         return node;
     } catch { throw fail("PLAY_LAVALINK_CONFIG"); }
 }
@@ -138,7 +153,7 @@ function createLavalinkMedia({env=process.env, nodeFactory=createNode, fetcher=f
     let node, nodeKey, searching = false, downloading = false;
     async function load(query) {
         const c = config(env);
-        const key = JSON.stringify([c.port,c.password,env.LAVALINK_CLIENT_DIR]);
+        const key = JSON.stringify([c.host,c.port,c.secure,c.password,c.ws,c.clientId,env.LAVALINK_CLIENT_DIR]);
         if (!node || nodeKey !== key) { node = nodeFactory(c,env); nodeKey = key; }
         const direct = videoId(query);
         const identifier = direct ? watch(direct) : "ytsearch:" + query;

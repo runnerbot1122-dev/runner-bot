@@ -73,3 +73,30 @@ test("player configuration failure is distinct from missing video",async()=>{
  const {media}=setup({nodeFactory:()=>({rawRequest:async()=>({response:Response.json({loadType:"error",data:{message:"Video player configuration error",severity:"SUSPICIOUS"}})})})});
  await assert.rejects(media.downloadTrack(link),{providerCode:"PLAYER_CONFIG_ERROR",providerSeverity:"SUSPICIOUS",providerMessage:"PLAYER_CONFIG_ERROR"});
 });
+
+test("remote cleartext credentials are rejected before any request",async()=>{
+ let calls=0;
+ const {media}=setup({env:{...env,LAVALINK_HOST:"audio.example.invalid"},nodeFactory:()=>{calls++;throw Error("unexpected");}});
+ await assert.rejects(media.searchTracks("fixture"),{code:"PLAY_LAVALINK_CONFIG"});assert.equal(calls,0);
+});
+test("TLS remote stream uses configured server, never YouTube",async()=>{
+ const {media,calls}=setup({env:{...env,LAVALINK_HOST:"audio.example.invalid",LAVALINK_SECURE:"true"}});
+ await media.downloadTrack(link);
+ assert.equal(calls[1],"https://audio.example.invalid:443/youtube/stream/"+id);
+});
+test("optional websocket requires explicit client identity",async()=>{
+ const {media}=setup({env:{...env,LAVALINK_WEBSOCKET:"true"}});
+ await assert.rejects(media.searchTracks("fixture"),{code:"PLAY_LAVALINK_CONFIG"});
+});
+test("production authorization is exact and prevents delivery of non-approved results",async()=>{
+ const {allowedLavalinkTrack}=require("../src/utils/runnerMediaFlow");
+ assert.equal(allowedLavalinkTrack(link,{PLAY_AUTHORIZED_IDS:id}),true);
+ assert.equal(allowedLavalinkTrack(link,{}),false);
+ assert.equal(allowedLavalinkTrack("https://example.invalid/watch?v="+id,{PLAY_AUTHORIZED_IDS:id}),false);
+ let downloads=0, rendered=0;
+ const ctx={chat:"chat",sender:"user",sock:{},sessionId:"session",args:["fixture"],prefix:"7",replyNYX:async()=>{}};
+ const flow=createFlow({searchTracks:async()=>[{videoId:id,link,title:"fixture"}],authorizeTrack:()=>false,
+ downloadTrack:async()=>{downloads++;throw Error("unexpected");}});
+ await flow.search(ctx,async()=>{rendered++;});
+ assert.equal(rendered,0);assert.equal(downloads,0);
+});
