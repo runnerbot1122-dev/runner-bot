@@ -54,8 +54,8 @@ test("CODY result shape and quote snapshot keep useful context but omit sensitiv
  assert.equal(snap.id,"quoted-123");
  assert.equal(snap.message.extendedTextMessage.text,"hello");
  assert.equal(snap.message.extendedTextMessage.mediaKey,undefined);
- assert.match(formatResult({status:"ok"},2),/\\*⚉ Result\\* _\\(2ms\\)_/);
- assert.match(formatResult("invalid",1,{error:true}),/\\*✘ Error\\*/);
+ assert.match(formatResult({status:"ok"},2),/\*⚉ Result\* _\(2ms\)_/);
+ assert.match(formatResult("invalid",1,{error:true}),/\*✘ Error\*/);
 });
 test("quoted message extraction works for image captions and ephemeral wrappers",()=>{
  const {quotedSnapshot}=require("../src/utils/aiCodyConsoleCompat");
