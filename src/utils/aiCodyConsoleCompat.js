@@ -1,6 +1,4 @@
 "use strict";
-// CODY-compatible syntax for reviewed live-message operations. General JS stays
-// in the existing isolated worker; no host eval or user-controlled method lookup.
 const {inspect}=require("node:util");
 const {parseModule}=require("meriyah");
 const {normalizeRemoteImageUrl}=require("./gitplogPollRemoteAssets");
@@ -90,8 +88,6 @@ function parseMedia(text){
 const REDACT=/^(?:mediaKey|fileSha256|fileEncSha256|directPath|url|thumbnailDirectPath|jpegThumbnail|thumbnail|password|token|secret|authorization|accessToken|refreshToken|deviceIdentity|messageSecret)$/i;
 const MAX_INLINE=3500,MAX_NODES=120,MAX_DEPTH=6;
 const TICKS=String.fromCharCode(96).repeat(3);
-// Context access stays read-only. Paths are resolved against sanitized snapshots,
-// never against the live Baileys socket, prototype chain or arbitrary objects.
 const CONTEXT_ROOT=new Set(["quoted","sender","chat","key","isGroup","mentionedJid","pushName","text","body","mtype","fromMe","id","msg","mimetype","isBaileys","participant","from"]);
 const FORBIDDEN_PATH=new Set(["__proto__","constructor","prototype","then","toString","valueOf","inspect","download","delete","copyNForward","getQuotedObj","getQuotedMessage"]);
 function contextPath(text){
@@ -126,9 +122,6 @@ function messageContextInfo(message){
   original.videoMessage?.contextInfo,original.documentMessage?.contextInfo,
   original.audioMessage?.contextInfo,original.stickerMessage?.contextInfo,message?.contextInfo
  ];
- // Some clients deliver an empty contextInfo on the normalized media object
- // while keeping the quoted payload in the original extended-text envelope.
- // Prefer the first actual quote, then the context with mentions.
  return candidates.find(info=>info?.quotedMessage)
   ||candidates.find(info=>Array.isArray(info?.mentionedJid)&&info.mentionedJid.length)
   ||candidates.find(info=>info&&typeof info==="object")
@@ -217,8 +210,6 @@ function contextSnapshot(ctx){
  const normalized=typeof core==="string"?{text:core.slice(0,1200)}:sanitized&&typeof sanitized==="object"&&!Array.isArray(sanitized)?sanitized:{};
  const mimetype=typeof core?.mimetype==="string"?core.mimetype:null;
  const info=messageContextInfo(msg);
- // Quote metadata and current-message mentions may reside in different envelopes.
- // Keep the quote's participant/stanzaId without discarding current-message mentions.
  const original=msg.message||{};
  const mentionSources=[
   unwrapContent(msg)?.[type]?.contextInfo,original.extendedTextMessage?.contextInfo,
