@@ -121,7 +121,18 @@ function messageContextInfo(message){
  const content=unwrapContent(message);
  const type=contentType(content);
  const core=type?content[type]:null;
- return core?.contextInfo||original.extendedTextMessage?.contextInfo||original.imageMessage?.contextInfo||original.videoMessage?.contextInfo||original.documentMessage?.contextInfo||original.audioMessage?.contextInfo||original.stickerMessage?.contextInfo||message?.contextInfo||null;
+ const candidates=[
+  core?.contextInfo,original.extendedTextMessage?.contextInfo,original.imageMessage?.contextInfo,
+  original.videoMessage?.contextInfo,original.documentMessage?.contextInfo,
+  original.audioMessage?.contextInfo,original.stickerMessage?.contextInfo,message?.contextInfo
+ ];
+ // Some clients deliver an empty contextInfo on the normalized media object
+ // while keeping the quoted payload in the original extended-text envelope.
+ // Prefer the first actual quote, then the context with mentions.
+ return candidates.find(info=>info?.quotedMessage)
+  ||candidates.find(info=>Array.isArray(info?.mentionedJid)&&info.mentionedJid.length)
+  ||candidates.find(info=>info&&typeof info==="object")
+  ||null;
 }
 function quotedContext(message){
  const info=messageContextInfo(message);
