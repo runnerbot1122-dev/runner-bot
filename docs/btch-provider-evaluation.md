@@ -17,3 +17,6 @@ The candidate includes a response normalizer and an opt-in approved-asset interf
 
 ## Dynamic source catalog
 The contract also accepts a dynamic catalog service (search, lookup, and approved file reader), rather than requiring static track registration in the bot. New available assets can appear immediately in search; delivery rechecks the current source authorization. It is a tested interface candidate, not a live BTCH integration. The SDK security gate and current production provider remain unchanged.
+
+## Provider-independent play flow
+`createProviderFlow(provider)` is the single composition boundary for the current play flow. It accepts searchTracks and downloadTrack and does not change command names, quick replies, message IDs, or Gitplog. The existing production export remains bound to localMedia until an actual replacement provider is ready. Group/private regression tests cover provider injection, duplicate clicks, and refusal without fallback. This is not a live BTCH migration: no actual BTCH media call or production release is included. The dependency audit remains a blocker.

@@ -224,5 +224,16 @@ function createFlow({
     return { search, choose };
 }
 
-const flow = createFlow();
-module.exports = { createFlow, flow };
+// Keep the existing flow, menu and message sender independent of provider selection.
+function createProviderFlow(provider, options = {}) {
+    if (typeof provider?.searchTracks !== "function" || typeof provider?.downloadTrack !== "function") {
+        throw Object.assign(Error("Invalid media provider"), { code: "PLAY_API_CONFIG_INVALID" });
+    }
+    return createFlow({
+        ...options,
+        searchTracks: query => provider.searchTracks(query),
+        downloadTrack: link => provider.downloadTrack(link)
+    });
+}
+const flow = createProviderFlow(localMedia);
+module.exports = { createFlow, createProviderFlow, flow };
