@@ -821,7 +821,7 @@ async function handler(sock, m, opcoes = {}) {
             }
         }
         // Opt-in console: preserve configured command prefixes and only accept direct text.
-        if (process.env.BOT_DEV_CONSOLE === "true" && !botOff && !mensagemInterna && textoBruto && ctx.isOwner &&
+        if (process.env.BOT_DEV_CONSOLE !== "false" && !botOff && !mensagemInterna && textoBruto && ctx.isOwner &&
             (!naturalCommand || texto === ctx.prefix+"console" || texto.startsWith(ctx.prefix+"console "))) {
             const { processConsoleMessage, requestKind } = require("../utils/aiConsoleRouter");
             const consoleContext = {...ctx,text:textoBruto};
