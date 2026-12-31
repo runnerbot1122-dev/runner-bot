@@ -1,0 +1,15 @@
+"use strict";
+const assert=require("node:assert/strict");
+const fs=require("node:fs");
+const path=require("node:path");
+const root=path.join(__dirname,"upstream","package");
+const pkg=JSON.parse(fs.readFileSync(path.join(root,"package.json"),"utf8"));
+assert.equal(pkg.version,"6.4.0");
+const installed=JSON.parse(fs.readFileSync(path.join(__dirname,"package-lock.json"),"utf8"));
+assert.deepEqual(Object.keys(installed.packages[""].dependencies),["btch-http"]);
+const sdk=require(path.join(root,"dist","index.js"));
+assert.equal(typeof sdk.youtube,"function");
+console.log("MINIMAL_IMPORT_OK VERSION="+pkg.version);
+console.log("RUNTIME_PACKAGES="+(Object.keys(installed.packages).length-1));
+console.log("MEDIA_REQUEST=SKIPPED");
+console.log("PRODUCTION_RELEASE=NO");

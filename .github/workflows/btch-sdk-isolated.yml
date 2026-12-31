@@ -1,0 +1,85 @@
+name: BTCH isolated SDK validation
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/btch-sdk-isolated.yml'
+      - 'scripts/btch-sdk-export-check.cjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sdk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Install pinned SDK without lifecycle scripts in disposable directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/btch-sdk"
+          cd "$RUNNER_TEMP/btch-sdk"
+          npm init -y >/dev/null
+          npm install --registry=https://registry.npmjs.org --ignore-scripts --omit=dev --no-fund --no-audit --save-exact btch-downloader@6.4.0
+          npm ls --all --omit=dev >/dev/null
+      - name: Check CJS exports offline in disposable container
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp scripts/btch-sdk-export-check.cjs "$RUNNER_TEMP/btch-sdk/check.cjs"
+          docker pull node:24-bookworm-slim
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m --cpus 1 --user 1000:1000 -v "$RUNNER_TEMP/btch-sdk:/probe:ro" -w /probe node:24-bookworm-slim node check.cjs
+      - name: Enforce security audit (required even if offline import succeeds)
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/btch-sdk"
+          npm audit --omit=dev --audit-level=high
+  minimal-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Prepare minimal candidate without build and documentation dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/btch-minimal"
+          mkdir -p "$work"
+          cd "$work"
+          npm init -y >/dev/null
+          npm install --registry=https://registry.npmjs.org --ignore-scripts --omit=dev --no-fund --no-audit --save-exact btch-http@2.0.3
+          node -e 'const p=require("./package-lock.json").packages["node_modules/btch-http"];if(p.version!=="2.0.3"||p.integrity!=="sha512-lZ9jBYeew2vzNUFLVYZfmKwFclLD4yKJKgIOJoyuM8dUL5vAkvM8yWSdw7YxD6gFxANyqwX3FF3nbo9+9xVwOg==")process.exit(1)'
+          npm ls --all --omit=dev
+          npm audit --omit=dev --audit-level=high
+          npm pack --registry=https://registry.npmjs.org --ignore-scripts --json btch-downloader@6.4.0 > pack.json
+          npm view --registry=https://registry.npmjs.org btch-downloader@6.4.0 dist.integrity --json > integrity.json
+          node -e 'const fs=require("node:fs"),crypto=require("node:crypto");const [p]=JSON.parse(fs.readFileSync("pack.json"));const expected=JSON.parse(fs.readFileSync("integrity.json"));if(p.filename!=="btch-downloader-6.4.0.tgz"||p.version!=="6.4.0"||"sha512-"+crypto.createHash("sha512").update(fs.readFileSync(p.filename)).digest("base64")!==expected)process.exit(1)'
+          mkdir upstream
+          tar --extract --gzip --file btch-downloader-6.4.0.tgz --directory upstream --no-same-owner --no-same-permissions
+          test -f upstream/package/LICENSE
+          test -f upstream/package/dist/index.js
+          node -e 'const p=require("./upstream/package/package.json");if(p.name!=="btch-downloader"||p.version!=="6.4.0"||p.license!=="MIT")process.exit(1)'
+          # Keep upstream files intact and run only inside the offline container.
+          # No production installation or release is performed.
+      - name: Verify minimal SDK import in offline container
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/btch-minimal"
+          cp scripts/btch-minimal-import-check.cjs "$work/check.cjs"
+          docker pull node:24-bookworm-slim
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m --cpus 1 --user 1000:1000 -v "$work:/probe:ro" -w /probe node:24-bookworm-slim node check.cjs

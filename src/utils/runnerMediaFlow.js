@@ -107,8 +107,8 @@ function createFlow({
                 title: first.title,
                 artist: first.artist,
                 link: first.link,
-                videoLink: first.link,
-                externalLink: first.link,
+                videoLink: first.videoLink === null ? null : first.link,
+                externalLink: first.externalLink === null ? null : first.link,
                 duration_ms: first.duration_ms || null,
                 thumbnailUrl: first.thumbnailUrl || null,
                 formats: ["mp3"]
@@ -187,7 +187,7 @@ function createFlow({
             } else if (type === "audio") {
                 payload.audio = arquivo.buffer;
                 payload.ptt = false;
-                payload.mimetype = "audio/mpeg";
+                payload.mimetype = arquivo.mimetype || "audio/mpeg";
             } else {
                 payload.video = arquivo.buffer;
                 payload.caption = "🎬 " + titulo;
@@ -224,5 +224,16 @@ function createFlow({
     return { search, choose };
 }
 
-const flow = createFlow();
-module.exports = { createFlow, flow };
+// Keep the existing flow, menu and message sender independent of provider selection.
+function createProviderFlow(provider, options = {}) {
+    if (typeof provider?.searchTracks !== "function" || typeof provider?.downloadTrack !== "function") {
+        throw Object.assign(Error("Invalid media provider"), { code: "PLAY_API_CONFIG_INVALID" });
+    }
+    return createFlow({
+        ...options,
+        searchTracks: query => provider.searchTracks(query),
+        downloadTrack: link => provider.downloadTrack(link)
+    });
+}
+const flow = createProviderFlow(localMedia);
+module.exports = { createFlow, createProviderFlow, flow };

@@ -1,0 +1,11 @@
+"use strict";
+const assert=require("node:assert/strict");
+const fs=require("node:fs");
+const path=require("node:path");
+const pkg=JSON.parse(fs.readFileSync(path.join(__dirname,"node_modules","btch-downloader","package.json"),"utf8"));
+assert.equal(pkg.version,"6.4.0");
+const sdk=require("btch-downloader");
+assert.equal(typeof sdk.youtube,"function");
+console.log("SDK_IMPORT_OK VERSION="+pkg.version);
+console.log("EXPORT_YOUTUBE=FUNCTION");
+console.log("MEDIA_REQUEST=SKIPPED");
