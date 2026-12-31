@@ -15,7 +15,7 @@ function source(text){return typeof text==="string"&&text[0]==="$"?text.slice(1)
 function kind(text){
  const s=source(text);
  if(!s)return null;
- if(/^m(?:\.(?:quoted(?:\.(?:text|mtype|sender|chat|key|id|fromMe|mentionedJid|participant|from))?|sender|chat|key|isGroup|mentionedJid|pushName|text|mtype|fromMe|id))\s*;?$/.test(s))return "cody_quoted";
+ if(/^m(?:\.(?:quoted(?:\.(?:text|mtype|sender|chat|key|id|fromMe|mentionedJid|participant|from))?|sender|chat|key|isGroup|mentionedJid|pushName|text|body|mtype|fromMe|id))\s*;?$/.test(s))return "cody_quoted";
  if(s.includes("sock.sendLocationButtonCard")||s.includes("stickerAudio")&&s.includes("sock.sendMessage"))return "cody_media";
  return null;
 }
@@ -90,18 +90,43 @@ function parseMedia(text){
 const REDACT=/^(?:mediaKey|fileSha256|fileEncSha256|directPath|url|thumbnailDirectPath|jpegThumbnail|thumbnail|password|token|secret|authorization|accessToken|refreshToken|deviceIdentity|messageSecret)$/i;
 const MAX_INLINE=3500,MAX_NODES=120,MAX_DEPTH=6;
 const TICKS=String.fromCharCode(96).repeat(3);
+function unwrapContent(message){
+ let content=message?.message||message||{};
+ for(let i=0;i<6&&content;i++){
+  const inner=content.ephemeralMessage?.message||content.viewOnceMessage?.message||content.viewOnceMessageV2?.message||content.viewOnceMessageV2Extension?.message||content.documentWithCaptionMessage?.message||content.editedMessage?.message;
+  if(!inner)break;
+  content=inner;
+ }
+ return content;
+}
+function contentType(content){
+ if(!content||typeof content!=="object")return null;
+ const types=Object.keys(content).filter(k=>k!=="messageContextInfo"&&k!=="senderKeyDistributionMessage");
+ return types[0]||null;
+}
+function messageContextInfo(message){
+ const original=message?.message||{};
+ const content=unwrapContent(message);
+ const type=contentType(content);
+ const core=type?content[type]:null;
+ return core?.contextInfo||original.extendedTextMessage?.contextInfo||original.imageMessage?.contextInfo||original.videoMessage?.contextInfo||original.documentMessage?.contextInfo||original.audioMessage?.contextInfo||original.stickerMessage?.contextInfo||message?.contextInfo||null;
+}
 function quotedContext(message){
- let content=message?.message;
- for(let i=0;i<4&&content;i++){
-  const wrap=content.ephemeralMessage?.message||content.viewOnceMessage?.message||content.viewOnceMessageV2?.message||content.documentWithCaptionMessage?.message;
-  if(!wrap)break;
-  content=wrap;
- }
- for(const type of ["extendedTextMessage","imageMessage","videoMessage","documentMessage","audioMessage","stickerMessage","buttonsResponseMessage","listResponseMessage"]){
-  const info=content?.[type]?.contextInfo;
-  if(info?.quotedMessage)return info;
- }
- return null;
+ const info=messageContextInfo(message);
+ return info?.quotedMessage?info:null;
+}
+function messageText(content){
+ const type=contentType(content);
+ const core=type?content[type]:null;
+ if(typeof content?.conversation==="string")return content.conversation;
+ if(typeof core==="string")return core;
+ if(typeof core?.caption==="string")return core.caption;
+ if(typeof core?.text==="string")return core.text;
+ if(type==="listResponseMessage"&&typeof core?.singleSelectReply?.selectedRowId==="string")return core.singleSelectReply.selectedRowId;
+ if(type==="buttonsResponseMessage"&&typeof core?.selectedButtonId==="string")return core.selectedButtonId;
+ for(const field of ["contentText","selectedDisplayText","title"])
+  if(typeof core?.[field]==="string")return core[field];
+ return "";
 }
 function safeQuoted(q){
  if(!q||typeof q!=="object")return null;
@@ -135,21 +160,23 @@ function quotedSnapshot(ctx){
  if(!allowedOwnerChat(ctx))throw Error("forbidden");
  const info=quotedContext(ctx.message);
  if(!info?.quotedMessage)return null;
- const q=info.quotedMessage;
- const mtype=Object.keys(q)[0]||"unknown";
+ const q=unwrapContent(info.quotedMessage);
+ const mtype=contentType(q)||"unknown";
  const raw=q[mtype];
  const core=raw&&typeof raw==="object"?raw:{};
- const rawText=typeof raw==="string"?raw:typeof q.conversation==="string"?q.conversation:typeof core.text==="string"?core.text:typeof core.caption==="string"?core.caption:typeof core.contentText==="string"?core.contentText:typeof core.selectedDisplayText==="string"?core.selectedDisplayText:typeof core.title==="string"?core.title:"";
+ const rawText=messageText(q);
  const sender=typeof info.participant==="string"?info.participant:null;
  const chat=typeof info.remoteJid==="string"?info.remoteJid:ctx.chat;
  const id=typeof info.stanzaId==="string"?info.stanzaId:null;
- const key={remoteJid:chat,participant:sender,fromMe:false,id};
+ const ownId=typeof ctx.sock?.user?.id==="string"?ctx.sock.user.id:null;
+ const fromMe=!!(sender&&ownId&&sender.split(":")[0]===ownId.split(":")[0]&&sender.split("@").at(-1)===ownId.split("@").at(-1));
+ const key={remoteJid:chat,participant:sender,fromMe,id};
  const mentionedJid=Array.isArray(info.mentionedJid)?info.mentionedJid.filter(x=>typeof x==="string").slice(0,50):[];
  const data=safeQuoted(core);
  const out={
   ...(data&&typeof data==="object"&&!Array.isArray(data)?data:{}),
   mtype,text:rawText.slice(0,1200),message:safeQuoted(q),
-  key,id,chat,sender,from:ctx.isGroup?sender:chat,participant:sender,fromMe:false,
+  key,id,chat,sender,from:chat.endsWith("@g.us")?sender:chat,participant:sender,fromMe,
   isBaileys:typeof id==="string"&&id.startsWith("BAE5")&&id.length===16,
   mentionedJid
  };
@@ -158,20 +185,20 @@ function quotedSnapshot(ctx){
 function contextSnapshot(ctx){
  if(!allowedOwnerChat(ctx))throw Error("forbidden");
  const msg=ctx.message||{},key=msg.key||{};
- const content=msg.message||{},type=Object.keys(content)[0]||null;
+ const content=unwrapContent(msg),type=contentType(content);
  const core=type?content[type]:null;
- const body=typeof ctx.text==="string"?ctx.text:typeof content.conversation==="string"?content.conversation:typeof core?.text==="string"?core.text:typeof core?.caption==="string"?core.caption:"";
- const info=quotedContext(msg)||core?.contextInfo;
+ const body=messageText(content);
+ const info=messageContextInfo(msg);
  const mentionedJid=Array.isArray(info?.mentionedJid)?info.mentionedJid.filter(x=>typeof x==="string").slice(0,50):[];
  return {
   id:key.id||null,chat:ctx.chat,sender:ctx.sender,isGroup:ctx.isGroup===true,
   fromMe:key.fromMe===true,pushName:typeof msg.pushName==="string"?msg.pushName:"",
-  mtype:type,text:body.slice(0,1200),
+  mtype:type,text:body.slice(0,1200),body:body.slice(0,1200),
   key:{id:key.id||null,remoteJid:key.remoteJid||ctx.chat,fromMe:key.fromMe===true,...(typeof key.participant==="string"?{participant:key.participant}:{})},
   mentionedJid,quoted:quotedSnapshot(ctx)
  };
 }
-const CONTEXT_PATH=/^m(?:\.(?:quoted(?:\.(?:text|mtype|sender|chat|key|id|fromMe|mentionedJid|participant|from))?|sender|chat|key|isGroup|mentionedJid|pushName|text|mtype|fromMe|id))?$/;
+const CONTEXT_PATH=/^m(?:\.(?:quoted(?:\.(?:text|mtype|sender|chat|key|id|fromMe|mentionedJid|participant|from))?|sender|chat|key|isGroup|mentionedJid|pushName|text|body|mtype|fromMe|id))?$/;
 function resolveContext(ctx){
  const source=typeof ctx.text==="string"?ctx.text.slice(1).trim().replace(/;$/,"").trim():"";
  if(!CONTEXT_PATH.test(source))throw Error("invalid_cody_context");

@@ -99,3 +99,44 @@ test("context contract denies arbitrary expressions and non-owner callers",()=>{
  assert.throws(()=>resolveContext({...c,isOwner:false}),/forbidden/);
  assert.equal(resolveContext({...c,text:"$m.quoted.sender"}),null);
 });
+
+test("CODY context uses received content, not the dollar expression, and handles list/button selection",()=>{
+ const {contextSnapshot,resolveContext,kind}=require("../src/utils/aiCodyConsoleCompat");
+ const m=ctx("$m.text");
+ m.message.message={extendedTextMessage:{text:"$m.text",contextInfo:{mentionedJid:[sender]}}};
+ assert.equal(resolveContext(m),"$m.text");
+ assert.equal(contextSnapshot(m).body,"$m.text");
+ assert.equal(kind("$m.body"),"cody_quoted");
+ assert.equal(resolveContext({...m,text:"$m.body"}),"$m.text");
+ m.message.message={listResponseMessage:{singleSelectReply:{selectedRowId:"7menu"},contextInfo:{mentionedJid:[sender]}}};
+ assert.equal(contextSnapshot(m).text,"7menu");
+ assert.deepEqual(contextSnapshot(m).mentionedJid,[sender]);
+ m.message.message={buttonsResponseMessage:{selectedButtonId:"7ping"}};
+ assert.equal(contextSnapshot(m).text,"7ping");
+});
+test("CODY context unwraps view-once and preserves the quote sender origin",()=>{
+ const {quotedSnapshot,contextSnapshot}=require("../src/utils/aiCodyConsoleCompat");
+ const m=ctx("$m.quoted");
+ m.message.message={viewOnceMessageV2:{message:{imageMessage:{caption:"view once command",contextInfo:{
+  participant:sender,remoteJid:chat,stanzaId:"BAE5123456789012",
+  quotedMessage:{conversation:"quoted text"}
+ }}}}};
+ assert.equal(contextSnapshot(m).mtype,"imageMessage");
+ assert.equal(contextSnapshot(m).text,"view once command");
+ const q=quotedSnapshot(m);
+ assert.equal(q.mtype,"conversation");
+ assert.equal(q.text,"quoted text");
+ assert.equal(q.key.remoteJid,chat);
+ assert.equal(q.sender,sender);
+ assert.equal(q.from,sender);
+ assert.equal(q.isBaileys,true);
+ assert.equal(q.fromMe,false);
+});
+test("quoted context flags own messages when sender matches the socket identity",()=>{
+ const {quotedSnapshot}=require("../src/utils/aiCodyConsoleCompat");
+ const m=ctx("$m.quoted");
+ m.message.message.extendedTextMessage.contextInfo.participant=sender;
+ m.sock={user:{id:sender}};
+ assert.equal(quotedSnapshot(m).fromMe,true);
+ assert.equal(quotedSnapshot(m).key.fromMe,true);
+});
