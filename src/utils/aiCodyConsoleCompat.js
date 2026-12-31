@@ -217,7 +217,16 @@ function contextSnapshot(ctx){
  const normalized=typeof core==="string"?{text:core.slice(0,1200)}:sanitized&&typeof sanitized==="object"&&!Array.isArray(sanitized)?sanitized:{};
  const mimetype=typeof core?.mimetype==="string"?core.mimetype:null;
  const info=messageContextInfo(msg);
- const mentionedJid=Array.isArray(info?.mentionedJid)?info.mentionedJid.filter(x=>typeof x==="string").slice(0,50):[];
+ // Quote metadata and current-message mentions may reside in different envelopes.
+ // Keep the quote's participant/stanzaId without discarding current-message mentions.
+ const original=msg.message||{};
+ const mentionSources=[
+  unwrapContent(msg)?.[type]?.contextInfo,original.extendedTextMessage?.contextInfo,
+  original.imageMessage?.contextInfo,original.videoMessage?.contextInfo,
+  original.documentMessage?.contextInfo,original.audioMessage?.contextInfo,
+  original.stickerMessage?.contextInfo,info,msg.contextInfo
+ ];
+ const mentionedJid=[...new Set(mentionSources.flatMap(x=>Array.isArray(x?.mentionedJid)?x.mentionedJid:[]).filter(x=>typeof x==="string"))].slice(0,50);
  return {
   id:key.id||null,chat:ctx.chat,sender:ctx.sender,isGroup:ctx.isGroup===true,
   fromMe:key.fromMe===true,from:key.remoteJid||ctx.chat,participant:typeof key.participant==="string"?key.participant:null,

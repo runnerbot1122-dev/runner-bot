@@ -204,5 +204,18 @@ test("quoted context prioritizes actual quote over mentions in another fallback 
  };
  assert.equal(quotedSnapshot(m).text,"quoted original");
  assert.equal(quotedSnapshot(m).sender,sender);
- assert.deepEqual(contextSnapshot(m).mentionedJid,[]);
+ assert.deepEqual(contextSnapshot(m).mentionedJid,[sender]);
+});
+
+test("CODY context keeps both quoted identity and mentions from separate envelopes",()=>{
+ const {contextSnapshot}=require("../src/utils/aiCodyConsoleCompat");
+ const m=ctx("$m");
+ m.message.message={
+  imageMessage:{caption:"photo",contextInfo:{mentionedJid:[sender,"friend@lid",sender]}},
+  extendedTextMessage:{text:"caption",contextInfo:{participant:"author@lid",stanzaId:"Q42",quotedMessage:{conversation:"earlier"}}}
+ };
+ const snapshot=contextSnapshot(m);
+ assert.equal(snapshot.quoted.sender,"author@lid");
+ assert.equal(snapshot.quoted.id,"Q42");
+ assert.deepEqual(snapshot.mentionedJid,[sender,"friend@lid"]);
 });
