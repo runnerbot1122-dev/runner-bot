@@ -16,7 +16,6 @@ const ERRORS=Object.freeze({
     cleanup_unconfirmed:"Limpeza do ambiente não confirmada"
 });
 function sanitize(value){
-    // Escape invisible controls and formatting controls rather than interpreting them.
     const raw=typeof value==="string"?value:"";
     const limited=raw.slice(0,12000);
     const text=limited.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g,c=>"\\u"+c.charCodeAt(0).toString(16).padStart(4,"0"));
@@ -40,7 +39,6 @@ function formatResult(result,language="javascript"){
     const r=normalizeResult(result);
     return ["Developer Console — "+(language==="python"?"Python":"JavaScript"),r.label,"Código de saída: "+(r.exitCode??"indisponível"),"Saída do processo (não verificada):",r.output||"(sem saída)",...(r.truncated?["[Saída truncada]"]:[])].join("\n");
 }
-// Compact only complete successful single-draft TAP reports; keep errors and unknown output intact.
 function compactDraftOutput(r,language){
     if(r.status!=="passed"||r.truncated||!["javascript","javascript_async"].includes(language))return r.output;
     const lines=r.output.split(/\r?\n/);
