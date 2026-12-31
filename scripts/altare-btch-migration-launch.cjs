@@ -3,8 +3,8 @@
 const fs=require("node:fs"),fsp=require("node:fs/promises"),path=require("node:path"),os=require("node:os");
 const {spawn,spawnSync}=require("node:child_process"),{createHash}=require("node:crypto"),{parseEnv}=require("node:util");
 const TARGET="a6350f273cbd46d586ce6b4efde6799a1f4ffdcc";
-const DEPENDENCY_FROM="ad385ad9b88eeedf79ca0949dc171a8108709f64",DEPENDENCY_TO="a797c945c73e1adae2467752b0137bcf4de84bbe";
-const DEPENDENCY_PATHS=Object.freeze([".github/workflows/prepare-btch-lockfile.yml","package-lock.json","package.json","releases/altare-approved.json","src/utils/btchMedia.js","src/utils/runnerAudioResponseSafety.js","src/utils/runnerLocalMedia.js","tests/runner-local-media.test.js"]);
+const DEPENDENCY_FROM="ad385ad9b88eeedf79ca0949dc171a8108709f64",DEPENDENCY_TO="8b6ee8083fbcb4f5a926ec8da5351ce777127954";
+const DEPENDENCY_PATHS=Object.freeze([".github/workflows/diagnose-btch-import.yml",".github/workflows/prepare-btch-lockfile.yml","package-lock.json","package.json","releases/altare-approved.json","scripts/altare-btch-migration-launch.cjs","src/utils/btchMedia.js","src/utils/runnerAudioResponseSafety.js","src/utils/runnerLocalMedia.js","tests/altare-dependency-bootstrap.test.js","tests/runner-btch-search.test.js","tests/runner-local-media.test.js"]);
 const dependencyPath=p=>p==="package.json"||p==="package-lock.json";
 const dependencyPair=(a,b)=>(a===DEPENDENCY_FROM&&b===DEPENDENCY_TO)||(a===DEPENDENCY_TO&&b===DEPENDENCY_FROM);
 function exactDependencyScope(a,b,paths){return dependencyPair(a,b)&&JSON.stringify([...paths].sort())===JSON.stringify(DEPENDENCY_PATHS);}
@@ -82,6 +82,7 @@ function commandStage(cmd,args){
  if(cmd==="npm"&&args[0]==="--version")return "NPM_VERSION";
  if(cmd==="npm"&&args[0]==="ci")return "NPM_CI";
  if(cmd==="npm"&&args[0]==="rebuild"){const name=args[1];return name==="canvas"?"NPM_REBUILD_CANVAS":name==="es5-ext"?"NPM_REBUILD_ES5_EXT":name==="protobufjs"?"NPM_REBUILD_PROTOBUFJS":"NPM_REBUILD";}
+ if(args[0]==="-e"&&String(args[1]).includes("DEPENDENCY_EXPORTS"))return "DEPENDENCY_IMPORT";
  if(args[0]==="-e")return "NATIVE_SMOKE";
  if(args[0]==="scripts/prepare-gitplog-migration.cjs")return "LOCK_CHECK";
  if(args[0]==="scripts/gitplog-auth-roundtrip.cjs")return "SYNTHETIC_AUTH";
@@ -1503,7 +1504,7 @@ function verifyNewDependency(app,execute=run){
   const f=path.join(dir,"package.json"),st=fs.lstatSync(f);
   if(!st.isFile()||st.isSymbolicLink()||st.size>131072||JSON.parse(fs.readFileSync(f,"utf8")).version!==version)throw Error("DEPENDENCY_INSTALLED_MISMATCH");
  }
- execute(app,process.execPath,["-e","const m=require('btch-downloader');if(typeof m.yts!=='function'||typeof m.youtube!=='function')throw Error('DEPENDENCY_EXPORTS');"],{timeout:15000});
+ execute(app,process.execPath,["-e","const m=require('btch-downloader'),s=require('yt-search');if(typeof s!=='function'||typeof m.youtube!=='function')throw Error('DEPENDENCY_EXPORTS');"],{timeout:15000});
 }
 function installNewDependency(root,app,execute=run){
  const dest=path.join(app,"node_modules","btch-downloader");
