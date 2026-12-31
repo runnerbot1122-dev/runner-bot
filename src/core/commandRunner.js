@@ -1,4 +1,3 @@
-const { runEval, obterTextoBruto, extrairCodigoDollar } = require("../commands/owner/console");
 const { getBotEmoji } = require("../utils/botEmoji");
 const comandos = require("./loader");
 const { permissionMessage } = require("../utils/checkPermission");
@@ -13,19 +12,31 @@ const security = require("../database/securityGroups");
 const rentals = require("../database/rentals");
 const replyNYX = require("../utils/replyNYX");
 
-
 // These commands parse textual subcommands themselves.
-const RAW_AI_ARGS = new Set(["modoia", "memoriaia", "chatbot", "metachat", "gemini", "ia", "deepseek", "gpt", "claude", "cloude"]);
+const RAW_AI_ARGS = new Set([
+  "modoia", "memoriaia", "chatbot", "gemini", "ia",
+  "deepseek", "gpt", "claude", "cloude", "metachat"
+]);
+
 function normalizeCommandArguments(ctx) {
     if (RAW_AI_ARGS.has(ctx.command) || ctx.aiToolCall === true || !ctx.args?.length) return;
-    const arg0=String(ctx.args[0]).toLowerCase();
-    if (["on","ativar","ligar","enable"].includes(arg0)) ctx.args[0]="1";
-    else if (["off","desativar","desligar","disable"].includes(arg0)) ctx.args[0]="0";
+    const arg0 = String(ctx.args[0]).toLowerCase();
+    if (["on","ativar","ligar","enable"].includes(arg0)) ctx.args[0] = "1";
+    else if (["off","desativar","desligar","disable"].includes(arg0)) ctx.args[0] = "0";
 }
 
 async function executarComando(ctx){
-    // Interceptação do console JS via "$" (padrão CODY)
-    const textoBruto = obterTextoBruto(ctx);
+    // Interceptação do console JS via "$" (padrão CODY).
+    // Extração inline e require lazy: não carrega console.js em comandos normais
+    // (mantém compatibilidade com mocks fechados de teste).
+    const textoBruto =
+        typeof ctx.rawText === "string" ? ctx.rawText :
+        typeof ctx.text === "string" ? ctx.text :
+        typeof ctx.body === "string" ? ctx.body :
+        (ctx.m?.text || ctx.m?.body ||
+         ctx.m?.message?.conversation ||
+         ctx.m?.message?.extendedTextMessage?.text || "");
+
     const cmdLower = (ctx.command || "").toLowerCase();
     const isDollarEval =
         (typeof textoBruto === "string" && textoBruto.trimStart().startsWith("$")) ||
@@ -37,11 +48,15 @@ async function executarComando(ctx){
             const { requireOwner } = require("../utils/checkPermission");
             requireOwner(ctx);
         }
+
+        const { runEval, extrairCodigoDollar } = require("../commands/owner/console");
         const code = extrairCodigoDollar(ctx, textoBruto);
+
         if (!code) {
             await replyNYX(ctx, "Uso: $ <código JavaScript>", "bot");
             return { status: "completed" };
         }
+
         try {
             await runEval(ctx, code);
             await applyCommandSuccessReaction(ctx);
@@ -59,16 +74,15 @@ async function executarComando(ctx){
     }
 
     const cmd = comandos.get(ctx.command);
-    // ... resto do seu executarComando sem alterações
 
     if(!cmd){
         await reactNYX(ctx, getBotEmoji());
-        
+
         // =========================================
         // SE MANDAR SÓ O PREFIXO (OU VAZIO)
         // =========================================
         if (!ctx.command || ctx.command.trim() === "") {
-            const textoPrefixo = 
+            const textoPrefixo =
 `╭─━━━━━━━━━━╮
    🥀 ── • ─────── • ── 🥀
    *COMANDO NÃO ENCONTRADO*
@@ -85,7 +99,7 @@ async function executarComando(ctx){
         // =========================================
         const comandoDigitado = ctx.command.toLowerCase();
         const todosComandos = Array.from(comandos.keys ? comandos.keys() : []);
-        
+
         let melhorSugestao = null;
         let menorDistancia = Infinity;
 
@@ -115,7 +129,7 @@ async function executarComando(ctx){
             for (const nome of todosComandos) {
                 if (typeof nome !== 'string') continue;
                 const dist = calcularDistancia(comandoDigitado, nome);
-                
+
                 if (dist < menorDistancia && dist <= limiteDistancia && dist > 0) {
                     menorDistancia = dist;
                     melhorSugestao = nome;
@@ -126,7 +140,7 @@ async function executarComando(ctx){
         // Monta a resposta com o layout
         let textoErro = "";
         if (melhorSugestao) {
-            textoErro = 
+            textoErro =
 `╭─━━━━━━━━━━╮
    🥀 ── • ─────── • ── 🥀
    *COMANDO NÃO ENCONTRADO*
@@ -134,7 +148,7 @@ async function executarComando(ctx){
    🥀 ── • ─────── • ── 🥀
 ╰╌╌╌╌╌ ⚠ ╌╌╌╌╌╯`;
         } else {
-            textoErro = 
+            textoErro =
 `╭─━━━━━━━━━━╮
    🥀 ── • ─────── • ── 🥀
    *COMANDO NÃO ENCONTRADO*
@@ -156,8 +170,8 @@ async function executarComando(ctx){
                 if (modoAluguelAtivo) {
                     const aluguel = rentals.getRental(ctx.chat);
                     if (!aluguel) {
-                        await replyNYX(ctx, 
-                            `╔═━✰『 ᴀʟᴜɢᴜᴇʟ ᴇxᴘɪʀᴀᴅᴏ 』═━✰\n\n║╎⊹ ࣪ ˖ ⚠️ ▸ ᴏ ᴀʟᴜɢᴜᴇʟ ᴅᴇssᴇ ɢʀᴜᴘᴏ ᴇxᴘɪʀᴏᴜ ᴏᴜ ɴãᴏ ғᴏɪ ʀᴇɢɪsᴛʀᴀᴅᴏ.\n║╎⊹ ࣪ ˖ 💳 ▸ ᴘᴀʀᴀ ʀᴇɴᴏᴠᴀʀ, ᴄᴏɴᴛᴀᴛᴇ ᴏ ᴅᴏɴᴏ ᴅᴏ ʙᴏᴛ.\n\n╚═━═━═━═━ ᴅᴇᴠ ᴇᴢ ━═━═━═━✰`, 
+                        await replyNYX(ctx,
+                            `╔═━✰『 ᴀʟᴜɢᴜᴇʟ ᴇxᴘɪʀᴀᴅᴏ 』═━✰\n\n║╎⊹ ࣪ ˖ ⚠️ ▸ ᴏ ᴀʟᴜɢᴜᴇʟ ᴅᴇssᴇ ɢʀᴜᴘᴏ ᴇxᴘɪʀᴏᴜ ᴏᴜ ɴãᴏ ғᴏɪ ʀᴇɢɪsᴛʀᴀᴅᴏ.\n║╎⊹ ࣪ ˖ 💳 ▸ ᴘᴀʀᴀ ʀᴇɴᴏᴠᴀʀ, ᴄᴏɴᴛᴀᴛᴇ ᴏ ᴅᴏɴᴏ ᴅᴏ ʙᴏᴛ.\n\n╚═━═━═━═━ ᴅᴇᴠ ᴇᴢ ━═━═━═━✰`,
                             "bot");
                         return;
                     }
@@ -196,7 +210,7 @@ async function executarComando(ctx){
             try {
                 const { isVipCommand } = require("../database/vipCommands");
                 const nomesComandoVip = Array.isArray(cmd.name) ? cmd.name : [cmd.name, ctx.command];
-                
+
                 const nomesValidos = [...new Set([...nomesComandoVip, ctx.command].filter(Boolean))]
                     .filter(nome => /^[a-z0-9_-]{1,64}$/i.test(String(nome).trim().toLowerCase()));
 
@@ -238,8 +252,8 @@ async function executarComando(ctx){
         let temPermManual = false;
         if (ctx.isGroup && !ctx.isOwner) {
             const nomesComando = Array.isArray(cmd.name) ? cmd.name : [cmd.name];
-            temPermManual = nomesComando.some(nome => 
-                security.hasPerm(ctx.chat, ctx.sender, nome) || 
+            temPermManual = nomesComando.some(nome =>
+                security.hasPerm(ctx.chat, ctx.sender, nome) ||
                 security.hasPerm(ctx.chat, ctx.sender, ctx.command)
             );
         }
@@ -276,7 +290,7 @@ async function executarComando(ctx){
                 );
             }
         }
-        
+
         normalizeCommandArguments(ctx);
 
         const executionResult = await cmd.execute(ctx);
