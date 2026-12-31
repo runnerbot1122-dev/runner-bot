@@ -1,3 +1,4 @@
+const { runEval, obterTextoBruto, extrairCodigoDollar } = require("../commands/owner/console");
 const { getBotEmoji } = require("../utils/botEmoji");
 const comandos = require("./loader");
 const { permissionMessage } = require("../utils/checkPermission");
@@ -23,7 +24,42 @@ function normalizeCommandArguments(ctx) {
 }
 
 async function executarComando(ctx){
+    // Interceptação do console JS via "$" (padrão CODY)
+    const textoBruto = obterTextoBruto(ctx);
+    const cmdLower = (ctx.command || "").toLowerCase();
+    const isDollarEval =
+        (typeof textoBruto === "string" && textoBruto.trimStart().startsWith("$")) ||
+        ctx.command === "$" ||
+        (ctx.prefix === "$" && (cmdLower === "console" || cmdLower === "eval"));
+
+    if (isDollarEval) {
+        if (!ctx.isOwner) {
+            const { requireOwner } = require("../utils/checkPermission");
+            requireOwner(ctx);
+        }
+        const code = extrairCodigoDollar(ctx, textoBruto);
+        if (!code) {
+            await replyNYX(ctx, "Uso: $ <código JavaScript>", "bot");
+            return { status: "completed" };
+        }
+        try {
+            await runEval(ctx, code);
+            await applyCommandSuccessReaction(ctx);
+            return { status: "completed" };
+        } catch (error) {
+            await applyCommandErrorReaction(ctx);
+            registrarErro({
+                command: "$eval",
+                sender: ctx.sender,
+                chat: ctx.chat,
+                error: error.stack || error.message,
+            });
+            return { status: "handled_error" };
+        }
+    }
+
     const cmd = comandos.get(ctx.command);
+    // ... resto do seu executarComando sem alterações
 
     if(!cmd){
         await reactNYX(ctx, getBotEmoji());
