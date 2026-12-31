@@ -98,3 +98,18 @@ test("direct private delivery never bypasses unsupported advanced fields or owne
     assert.deepEqual(await r.handle({...ctx("$const msg=await sock.sendMessage(m.chat,{text:'Teste'})"),isOwner:false}),{handled:false});
     assert.equal(calls.length,0);
 });
+
+test("recognizes only exact current-message quote syntax",()=>{
+    assert.deepEqual(parseSendSyntax("await sock.sendMessage(m.chat,{text:'hello'},{quoted:m})"),{operation:"send_quoted_text",arguments:{text:"hello"}});
+    for(const s of ["await sock.sendMessage(m.chat,{text:'hello'},{quoted:other})","await sock.sendMessage(m.chat,{text:'hello'},{quoted:m,extra:true})","await sock.sendMessage(m.chat,{poll:{name:'X'}},{quoted:m})"])assert.throws(()=>parseSendSyntax(s),/invalid_send_syntax/);
+});
+test("CODY-style current-chat quoted send works in groups without a worker or activation",async()=>{
+    const g="123-456@g.us",sender="123@s.whatsapp.net",calls=[];
+    const r=createConsoleRouter({codyMode:true,enabled:true,autoActivate:true,enableBridge:true,directGroupDelivery:true});
+    const message={key:{id:"incoming",remoteJid:g,participant:sender,fromMe:false}};
+    const c={text:"$await sock.sendMessage(m.chat,{text:'hello'},{quoted:m})",chat:g,sender,isOwner:true,isGroup:true,sessionId:"test",prefix:"7",message,sock:{sendMessage:async(...a)=>{calls.push(a);return {key:{id:"sent",remoteJid:g}};}}};
+    assert.deepEqual(await r.handle({...c,isOwner:false}),{handled:false});
+    assert.match((await r.handle(c)).text,/Envio submetido/);
+    assert.deepEqual(await r.handle(c),{handled:true});
+    assert.deepEqual(calls,[[g,{text:"hello"},{quoted:message}]]);
+});

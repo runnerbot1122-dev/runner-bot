@@ -25,6 +25,11 @@ function literal(n,now,depth=0){
     }
     throw Error("invalid_send_syntax");
 }
+function quoteOption(node){
+    if(node?.type!=="ObjectExpression"||node.properties.length!==1)return false;
+    const p=node.properties[0];
+    return p.type==="Property"&&!p.computed&&!p.method&&!p.shorthand&&p.kind==="init"&&p.key.type==="Identifier"&&p.key.name==="quoted"&&p.value.type==="Identifier"&&p.value.name==="m";
+}
 function parseSendSyntax(source,{now=Date.now}={}){
     if(typeof source!=="string"||Buffer.byteLength(source)>4000||!source.includes("sendMessage"))return null;
     let tree;
@@ -37,10 +42,13 @@ function parseSendSyntax(source,{now=Date.now}={}){
     else return null;
     if(node?.type==="AwaitExpression")node=node.argument;
     if(node?.type!=="CallExpression"||node.optional||!member(node.callee,"sock","sendMessage"))return null;
-    if(node.arguments.length!==2||!member(node.arguments[0],"m","chat"))throw Error("invalid_send_syntax");
+    if(![2,3].includes(node.arguments.length)||!member(node.arguments[0],"m","chat"))throw Error("invalid_send_syntax");
+    const quoted=node.arguments.length===3;
+    if(quoted&&!quoteOption(node.arguments[2]))throw Error("invalid_send_syntax");
     const content=literal(node.arguments[1],now);
     if(!content||Object.getPrototypeOf(content)!==Object.prototype||Object.keys(content).length!==1)throw Error("invalid_send_syntax");
-    if(Object.hasOwn(content,"text"))return {operation:"send_text",arguments:{text:content.text}};
+    if(Object.hasOwn(content,"text"))return {operation:quoted?"send_quoted_text":"send_text",arguments:{text:content.text}};
+    if(quoted)throw Error("invalid_send_syntax");
     if(Object.hasOwn(content,"poll"))return {operation:"create_advanced_poll",arguments:content.poll};
     throw Error("invalid_send_syntax");
 }

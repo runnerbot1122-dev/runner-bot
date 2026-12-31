@@ -216,6 +216,17 @@ function createConsoleRouter({codyMode=false,enabled=false,now=Date.now,runDraft
                     seen.set(event,now()+TTL);
                     return reply(inspectExpression(ctx,req.field,{now}));
                 }
+                // Explicit current-chat sends do not depend on the isolated JS worker.
+                if(codyMode&&req.kind==="runtime"&&ctx.text.startsWith("$")){
+                    let request;
+                    try{request=parseSendSyntax(rawCode(ctx.text).source,{now});}catch{return reply("Sintaxe de envio inválida. Use m.chat e parâmetros literais.");}
+                    if(request){
+                        if(!enableBridge||!directDelivery(ctx))return reply("Envio direto indisponível nesta conversa.");
+                        if(seen.size>=MAX_SEEN)return reply("Limite de solicitações da console atingido.");
+                        seen.set(event,now()+TTL);
+                        return deliveryResult(await bridge.sendDirect(ctx,request));
+                    }
+                }
                 if(codyMode&&["runtime","pasted_command"].includes(req.kind)&&(!directRuntime(ctx)||typeof runDraft!=="function"))return reply("Executor isolado indisponível. Verifique a configuração do worker.");
                 // Auto activation only enables isolated code paths; never the live WhatsApp bridge or publication.
                 const autoAllowed=autoActivate===true&&directRuntime(ctx)&&typeof runDraft==="function";
@@ -789,7 +800,7 @@ async function processConsoleMessage(ctx){
     if(r.text){
         // Exact owner origin already independently authorized by the handler.
         // Preserve executable snippets and output instead of applying decorative typography.
-        if(allowedOwnerChat(ctx)&&(ctx.isGroup===false&&ctx.sender===ctx.chat||ctx.isGroup===true&&groupRuntimeEnabled()&&ctx.sender===ctx.message.key.participant)&&typeof ctx.sock?.sendMessage==="function")await ctx.sock.sendMessage(ctx.chat,{text:r.text});
+        if(allowedOwnerChat(ctx)&&(ctx.isGroup===false&&ctx.sender===ctx.chat||ctx.isGroup===true&&groupRuntimeEnabled()&&ctx.sender===ctx.message.key.participant)&&typeof ctx.sock?.sendMessage==="function")await ctx.sock.sendMessage(ctx.chat,{text:r.text},{quoted:ctx.message});
         else await ctx.reply(r.text);
     }
     return true;

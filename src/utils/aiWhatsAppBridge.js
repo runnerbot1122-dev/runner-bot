@@ -15,9 +15,9 @@ function text(value,max,multiline=false){
 function validate(request,{now=Date.now}={}){
     if(!exact(request,["operation","arguments"]))throw Error("invalid_request");
     const a=request.arguments;
-    if(request.operation==="send_text"){
+    if(request.operation==="send_text"||request.operation==="send_quoted_text"){
         if(!exact(a,["text"]))throw Error("invalid_arguments");
-        return {operation:"send_text",content:{text:text(a.text,1500,true)}};
+        return {operation:request.operation,content:{text:text(a.text,1500,true)}};
     }
     if(request.operation==="create_poll"){
         if(!exact(a,["name","values","selectableCount"])||!Array.isArray(a.values)||a.values.length<2||a.values.length>8||a.selectableCount!==1)throw Error("invalid_arguments");
@@ -62,7 +62,7 @@ function createBridge({enabled=false,now=Date.now,sendTimeoutMs=15000,verifyPoll
                 }
                 if(expired||now()>=p.expiresAt||!allowed(ctx)||scope(ctx)!==owner)return outcome("not_sent");
                 started=true;
-                const r=await (submitPrepared?submitPrepared():ctx.sock.sendMessage(ctx.chat,content));
+                const r=await (submitPrepared?submitPrepared():operation==="send_quoted_text"?ctx.sock.sendMessage(ctx.chat,content,{quoted:ctx.message}):ctx.sock.sendMessage(ctx.chat,content));
                 return outcome(r?.key?.id&&r.key.remoteJid===ctx.chat?"submitted":"unconfirmed");
             }).catch(()=>outcome(started?"unconfirmed":"not_sent")).finally(()=>{active=false;});
             const deadline=new Promise(resolve=>{timer=setTimeout(()=>{expired=true;resolve(outcome(started?"unconfirmed":"not_sent"));},sendTimeoutMs);});
@@ -73,6 +73,7 @@ function createBridge({enabled=false,now=Date.now,sendTimeoutMs=15000,verifyPoll
         propose(ctx,request){
             const owner=authorize(ctx);prune();
             const approved=validate(request,{now});
+            if(approved.operation==="send_quoted_text")throw Error("unsupported_operation");
             if(recent.has(owner))throw Error("busy_cooldown");
             if([...pending.values()].some(p=>p.owner===owner))throw Error("busy_pending_delivery");
             if(active||pending.size>=MAX_PENDING||recent.size>=MAX_RECENT)throw Error("busy");
