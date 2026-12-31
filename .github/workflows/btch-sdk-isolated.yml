@@ -28,7 +28,6 @@ jobs:
           npm init -y >/dev/null
           npm install --registry=https://registry.npmjs.org --ignore-scripts --omit=dev --no-fund --no-audit --save-exact btch-downloader@6.4.0
           npm ls --all --omit=dev >/dev/null
-          npm audit --omit=dev --audit-level=high
       - name: Check CJS exports offline in disposable container
         shell: bash
         run: |
@@ -36,3 +35,10 @@ jobs:
           cp scripts/btch-sdk-export-check.cjs "$RUNNER_TEMP/btch-sdk/check.cjs"
           docker pull node:24-bookworm-slim
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m --cpus 1 --user 1000:1000 -v "$RUNNER_TEMP/btch-sdk:/probe:ro" -w /probe node:24-bookworm-slim node check.cjs
+      - name: Enforce security audit (required even if offline import succeeds)
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/btch-sdk"
+          npm audit --omit=dev --audit-level=high

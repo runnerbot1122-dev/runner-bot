@@ -8,3 +8,6 @@ Only evaluate media acquisition using material for which the source permits both
 
 ## Isolated SDK check
 A separate CI job installs the pinned SDK with lifecycle scripts disabled in a temporary directory and runs npm audit, then imports it with networking disabled in a read-only non-root container. It checks the export only, not media requests. It uses no credentials from the bot and does not change the production lockfile. A registry integrity check does not guarantee supply-chain safety; a successful import does not establish provider access or media rights.
+
+## Audit outcome
+The initial CI run 52876288074 installed 143 packages but reported 9 vulnerabilities (1 low, 4 moderate, 4 high). The import was skipped because the audit failed first. No production installation is approved. The offline export probe now runs before the mandatory audit, in the same no-network, read-only container; the audit runs even if import fails, and still fails the workflow for high-severity findings. This separates diagnostic evidence from the security gate without waiving the gate. No external media request is performed. Avoid force-downgrades and unreviewed package overrides.
