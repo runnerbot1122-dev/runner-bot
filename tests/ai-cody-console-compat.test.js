@@ -140,3 +140,40 @@ test("quoted context flags own messages when sender matches the socket identity"
  assert.equal(quotedSnapshot(m).fromMe,true);
  assert.equal(quotedSnapshot(m).key.fromMe,true);
 });
+
+test("CODY context normalizes m.msg, mimetype and nested metadata without exposing media keys",()=>{
+ const {kind,resolveContext,contextSnapshot}=require("../src/utils/aiCodyConsoleCompat");
+ const c=ctx("$m.msg.caption");
+ c.message.message={imageMessage:{caption:"photo caption",mimetype:"image/jpeg",width:640,height:480,mediaKey:Buffer.from("secret"),url:"https://private.invalid"}}; 
+ assert.equal(kind("$m.msg.caption"),"cody_quoted");
+ assert.equal(resolveContext(c),"photo caption");
+ assert.equal(resolveContext({...c,text:"$m.msg.width"}),640);
+ assert.equal(resolveContext({...c,text:"$m.mimetype"}),"image/jpeg");
+ assert.equal(resolveContext({...c,text:"$m.key.id"}),"1");
+ assert.equal(resolveContext({...c,text:"$m.msg.mediaKey"}),null);
+ assert.equal(contextSnapshot(c).msg.mediaKey,undefined);
+ assert.equal(contextSnapshot(c).msg.url,undefined);
+ assert.equal(contextSnapshot(c).msg.caption,"photo caption");
+});
+test("CODY quoted media exposes sanitized m.quoted.msg and nested key and mime",()=>{
+ const {kind,resolveContext}=require("../src/utils/aiCodyConsoleCompat");
+ const c=ctx("$m.quoted.msg.caption");
+ c.message.message.extendedTextMessage.contextInfo.stanzaId="quoted-file";
+ c.message.message.extendedTextMessage.contextInfo.quotedMessage={documentMessage:{caption:"attachment",mimetype:"application/pdf",fileName:"notes.pdf",mediaKey:Buffer.from("private")}};
+ assert.equal(kind(c.text),"cody_quoted");
+ assert.equal(resolveContext(c),"attachment");
+ assert.equal(resolveContext({...c,text:"$m.quoted.mimetype"}),"application/pdf");
+ assert.equal(resolveContext({...c,text:"$m.quoted.key.id"}),"quoted-file");
+ assert.equal(resolveContext({...c,text:"$m.quoted.msg.fileName"}),"notes.pdf");
+ assert.equal(resolveContext({...c,text:"$m.quoted.msg.mediaKey"}),null);
+});
+test("CODY read-only paths reject prototype and executable access",()=>{
+ const {kind,resolveContext}=require("../src/utils/aiCodyConsoleCompat");
+ const c=ctx("$m.msg");
+ for(const path of ["$m.msg.__proto__","$m.key.constructor","$m.quoted.delete","$m.quoted.download","$m.msg.url","$m.msg.mediaKey","$m.msg.toString","$m.quoted.msg.download()"]){
+  assert.equal(kind(path),null);
+  assert.throws(()=>resolveContext({...c,text:path}),/invalid_cody_context/);
+ }
+ assert.equal(kind("$m.key.id"),"cody_quoted");
+ assert.throws(()=>resolveContext({...c,isOwner:false,text:"$m.key.id"}),/forbidden/);
+});

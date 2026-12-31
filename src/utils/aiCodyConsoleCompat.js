@@ -15,7 +15,7 @@ function source(text){return typeof text==="string"&&text[0]==="$"?text.slice(1)
 function kind(text){
  const s=source(text);
  if(!s)return null;
- if(/^m(?:\.(?:quoted(?:\.(?:text|mtype|sender|chat|key|id|fromMe|mentionedJid|participant|from))?|sender|chat|key|isGroup|mentionedJid|pushName|text|body|mtype|fromMe|id))\s*;?$/.test(s))return "cody_quoted";
+ if(contextPath(s))return "cody_quoted";
  if(s.includes("sock.sendLocationButtonCard")||s.includes("stickerAudio")&&s.includes("sock.sendMessage"))return "cody_media";
  return null;
 }
@@ -90,6 +90,18 @@ function parseMedia(text){
 const REDACT=/^(?:mediaKey|fileSha256|fileEncSha256|directPath|url|thumbnailDirectPath|jpegThumbnail|thumbnail|password|token|secret|authorization|accessToken|refreshToken|deviceIdentity|messageSecret)$/i;
 const MAX_INLINE=3500,MAX_NODES=120,MAX_DEPTH=6;
 const TICKS=String.fromCharCode(96).repeat(3);
+// Context access stays read-only. Paths are resolved against sanitized snapshots,
+// never against the live Baileys socket, prototype chain or arbitrary objects.
+const CONTEXT_ROOT=new Set(["quoted","sender","chat","key","isGroup","mentionedJid","pushName","text","body","mtype","fromMe","id","msg","mimetype","isBaileys","participant","from"]);
+const FORBIDDEN_PATH=new Set(["__proto__","constructor","prototype","then","toString","valueOf","inspect","download","delete","copyNForward","getQuotedObj","getQuotedMessage"]);
+function contextPath(text){
+ const expression=String(text||"").trim().replace(/;$/,"").trim();
+ if(!/^m(?:\.[A-Za-z_$][A-Za-z0-9_$]*){0,6}$/.test(expression))return null;
+ const steps=expression.split(".").slice(1);
+ if(steps.length&&!CONTEXT_ROOT.has(steps[0]))return null;
+ if(steps.some(part=>FORBIDDEN_PATH.has(part)||REDACT.test(part)))return null;
+ return steps;
+}
 function unwrapContent(message){
  let content=message?.message||message||{};
  for(let i=0;i<6&&content;i++){
@@ -173,9 +185,11 @@ function quotedSnapshot(ctx){
  const key={remoteJid:chat,participant:sender,fromMe,id};
  const mentionedJid=Array.isArray(info.mentionedJid)?info.mentionedJid.filter(x=>typeof x==="string").slice(0,50):[];
  const data=safeQuoted(core);
+ const msg=data&&typeof data==="object"&&!Array.isArray(data)?data:typeof raw==="string"?{text:raw.slice(0,1200)}:{};
+ const mimetype=typeof core.mimetype==="string"?core.mimetype:null;
  const out={
-  ...(data&&typeof data==="object"&&!Array.isArray(data)?data:{}),
-  mtype,text:rawText.slice(0,1200),message:safeQuoted(q),
+  ...msg,mtype,text:rawText.slice(0,1200),body:rawText.slice(0,1200),
+  msg,mimetype,message:safeQuoted(q),
   key,id,chat,sender,from:chat.endsWith("@g.us")?sender:chat,participant:sender,fromMe,
   isBaileys:typeof id==="string"&&id.startsWith("BAE5")&&id.length===16,
   mentionedJid
@@ -188,22 +202,27 @@ function contextSnapshot(ctx){
  const content=unwrapContent(msg),type=contentType(content);
  const core=type?content[type]:null;
  const body=messageText(content);
+ const sanitized=safeQuoted(core);
+ const normalized=typeof core==="string"?{text:core.slice(0,1200)}:sanitized&&typeof sanitized==="object"&&!Array.isArray(sanitized)?sanitized:{};
+ const mimetype=typeof core?.mimetype==="string"?core.mimetype:null;
  const info=messageContextInfo(msg);
  const mentionedJid=Array.isArray(info?.mentionedJid)?info.mentionedJid.filter(x=>typeof x==="string").slice(0,50):[];
  return {
   id:key.id||null,chat:ctx.chat,sender:ctx.sender,isGroup:ctx.isGroup===true,
-  fromMe:key.fromMe===true,pushName:typeof msg.pushName==="string"?msg.pushName:"",
+  fromMe:key.fromMe===true,from:key.remoteJid||ctx.chat,participant:typeof key.participant==="string"?key.participant:null,
+  isBaileys:typeof key.id==="string"&&key.id.startsWith("BAE5")&&key.id.length===16,
+  pushName:typeof msg.pushName==="string"?msg.pushName:"",
   mtype:type,text:body.slice(0,1200),body:body.slice(0,1200),
+  msg:normalized,mimetype,
   key:{id:key.id||null,remoteJid:key.remoteJid||ctx.chat,fromMe:key.fromMe===true,...(typeof key.participant==="string"?{participant:key.participant}:{})},
   mentionedJid,quoted:quotedSnapshot(ctx)
  };
 }
-const CONTEXT_PATH=/^m(?:\.(?:quoted(?:\.(?:text|mtype|sender|chat|key|id|fromMe|mentionedJid|participant|from))?|sender|chat|key|isGroup|mentionedJid|pushName|text|body|mtype|fromMe|id))?$/;
 function resolveContext(ctx){
- const source=typeof ctx.text==="string"?ctx.text.slice(1).trim().replace(/;$/,"").trim():"";
- if(!CONTEXT_PATH.test(source))throw Error("invalid_cody_context");
+ const source=typeof ctx.text==="string"?ctx.text.slice(1):"";
+ const steps=contextPath(source);
+ if(!steps)throw Error("invalid_cody_context");
  const snapshot=contextSnapshot(ctx);
- const steps=source.split(".").slice(1);
  let value=snapshot;
  for(const step of steps)value=value==null?undefined:Object.hasOwn(Object(value),step)?value[step]:undefined;
  return value===undefined?null:value;
