@@ -1,15 +1,14 @@
 {
   "schema": 1,
-  "revision": "388a6ded937a3d4bc1d127ff4bb040a2a4686f2c",
+  "revision": "8bf2ece1693dd9e2f101dd605b6a0f107e7e5186",
   "from": {
-    "8b6ee8083fbcb4f5a926ec8da5351ce777127954": [
-      "scripts/altare-btch-migration-launch.cjs",
-      "src/utils/runnerMediaFlow.js",
-      "tests/runner-media-current-flow.test.js"
-    ],
-    "52682232acd9dbf7f6d4b9ac37e66e7d5e4d0e12": [
-      "src/utils/runnerMediaFlow.js",
-      "tests/runner-media-current-flow.test.js"
+    "388a6ded937a3d4bc1d127ff4bb040a2a4686f2c": [
+      "releases/altare-approved.json",
+      "src/utils/aiCodyConsoleCompat.js",
+      "src/utils/aiCodyConsoleDelivery.js",
+      "src/utils/aiConsoleRouter.js",
+      "src/utils/aiWhatsAppBridge.js",
+      "tests/ai-cody-console-compat.test.js"
     ]
   }
 }
