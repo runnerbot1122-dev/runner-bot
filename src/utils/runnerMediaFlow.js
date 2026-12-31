@@ -107,8 +107,8 @@ function createFlow({
                 title: first.title,
                 artist: first.artist,
                 link: first.link,
-                videoLink: first.link,
-                externalLink: first.link,
+                videoLink: first.videoLink === null ? null : first.link,
+                externalLink: first.externalLink === null ? null : first.link,
                 duration_ms: first.duration_ms || null,
                 thumbnailUrl: first.thumbnailUrl || null,
                 formats: ["mp3"]
@@ -187,7 +187,7 @@ function createFlow({
             } else if (type === "audio") {
                 payload.audio = arquivo.buffer;
                 payload.ptt = false;
-                payload.mimetype = "audio/mpeg";
+                payload.mimetype = arquivo.mimetype || "audio/mpeg";
             } else {
                 payload.video = arquivo.buffer;
                 payload.caption = "🎬 " + titulo;

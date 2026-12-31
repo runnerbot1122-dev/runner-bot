@@ -11,3 +11,6 @@ A separate CI job installs the pinned SDK with lifecycle scripts disabled in a t
 
 ## Audit outcome
 The initial CI run 52876288074 installed 143 packages but reported 9 vulnerabilities (1 low, 4 moderate, 4 high). The import was skipped because the audit failed first. No production installation is approved. The offline export probe now runs before the mandatory audit, in the same no-network, read-only container; the audit runs even if import fails, and still fails the workflow for high-severity findings. This separates diagnostic evidence from the security gate without waiving the gate. No external media request is performed. Avoid force-downgrades and unreviewed package overrides.
+
+## Migration contract
+The candidate includes a response normalizer and an opt-in approved-asset interface for the existing play flow. It ignores external media URLs, requires a catalog of approved assets and an independently supplied audio reader, and never imports or calls the BTCH SDK. Contract tests exercise the same audio/document menu and correct Opus MIME. Default provider selection remains unchanged. The latest isolated import succeeded, but the security gate still failed (9 vulnerabilities). Live BTCH acquisition is not implemented or released; no unapproved dependency is added.
