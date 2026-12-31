@@ -113,3 +113,18 @@ test("CODY-style current-chat quoted send works in groups without a worker or ac
     assert.deepEqual(await r.handle(c),{handled:true});
     assert.deepEqual(calls,[[g,{text:"hello"},{quoted:message}]]);
 });
+
+test("location button card recognizes literal fields and fixed local artwork",()=>{
+    const code="await sock.sendLocationButtonCard(m.chat,{title:'Bot Online',subtitle:'Teste',text:'Menu',thumbnail:'menu-image'})";
+    assert.deepEqual(parseSendSyntax(code),{operation:"send_location_card",arguments:{title:"Bot Online",subtitle:"Teste",text:"Menu",thumbnail:"menu-image"}});
+    for(const s of [code.replace("m.chat","'other'"),code.replace("'menu-image'","'https://example.invalid/img'"),code.replace("'Teste'","process.env.KEY"),code.replace("thumbnail:","buttons:")])assert.throws(()=>parseSendSyntax(s),/invalid_send_syntax/);
+});
+test("location card is dispatched only to the authorized current group once",async()=>{
+    const g="123-456@g.us",sender="123@s.whatsapp.net",calls=[];
+    const r=createConsoleRouter({codyMode:true,enabled:true,enableBridge:true,directGroupDelivery:true,sendCard:async(ctx,card)=>{calls.push({chat:ctx.chat,card});return {key:{id:"sent",remoteJid:ctx.chat}};}});
+    const c={text:"$await sock.sendLocationButtonCard(m.chat,{title:'Bot Online',subtitle:'Teste',text:'Menu',thumbnail:'menu-image'})",chat:g,sender,isOwner:true,isGroup:true,sessionId:"test",prefix:"7",message:{key:{id:"card1",remoteJid:g,participant:sender,fromMe:false}},sock:{sendMessage:async()=>assert.fail("not expected")}};
+    assert.deepEqual(await r.handle({...c,isOwner:false}),{handled:false});
+    assert.match((await r.handle(c)).text,/Envio submetido/);
+    assert.deepEqual(await r.handle(c),{handled:true});
+    assert.deepEqual(calls,[{chat:g,card:{title:"Bot Online",subtitle:"Teste",text:"Menu",thumbnail:"menu-image"}}]);
+});

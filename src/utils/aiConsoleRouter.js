@@ -72,10 +72,10 @@ function liveRequestKind(ctx){
     if(typeof ctx?.text==="string"&&/^\$(?:[0-9]+\s*[-+*/%]|[({!]|[a-zA-Z_$][\w$]*[.(\[])/u.test(ctx.text))return {kind:"runtime"};
     return null;
 }
-function createConsoleRouter({codyMode=false,enabled=false,now=Date.now,runDraft,directPrivateRuntime=false,directPrivateDelivery=false,directGroupRuntime=false,directGroupDelivery=false,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode,autoApplyDrafts=false,autoActivate=false,livePreviewMenus=false,planCases,probeProvider=inspectProvider,lookupPublicationBase,writePublicationBranch,writePublicationCommit,writePublicationPR,queryPublicationCI,queryPublicationRecovery,diagnosticRegistry,selectDiagnosticTools,verifyPoll=verifyAdvancedPoll,preparePollDelivery}={}){
+function createConsoleRouter({codyMode=false,enabled=false,now=Date.now,runDraft,directPrivateRuntime=false,directPrivateDelivery=false,directGroupRuntime=false,directGroupDelivery=false,sendCard,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode,autoApplyDrafts=false,autoActivate=false,livePreviewMenus=false,planCases,probeProvider=inspectProvider,lookupPublicationBase,writePublicationBranch,writePublicationCommit,writePublicationPR,queryPublicationCI,queryPublicationRecovery,diagnosticRegistry,selectDiagnosticTools,verifyPoll=verifyAdvancedPoll,preparePollDelivery}={}){
     const sessions=new Map(),seen=new Map();
     const executions=[]; // Global rolling cost guard; closing a session does not reset it.
-    const bridge=createBridge({enabled:enableBridge,now,sendTimeoutMs,verifyPoll,preparePollDelivery,directPrivateDelivery,directGroupDelivery});
+    const bridge=createBridge({enabled:enableBridge,now,sendTimeoutMs,verifyPoll,preparePollDelivery,directPrivateDelivery,directGroupDelivery,sendCard});
     // Serialize sandbox work without discarding valid rapid clicks. Bound retained contexts
     // globally and per owner scope; do not enqueue arbitrary code or privileged mutations.
     let busy=false,activeEvent=null;

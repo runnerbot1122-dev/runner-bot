@@ -5,3 +5,5 @@ The live WhatsApp handler accepts owner-originated raw JavaScript (`$ code`), Py
 The interface is independently implemented, inspired by CODY's observable behavior; no CODY code is copied. This change does not deploy the bot or configure a worker.
 
 Direct text delivery accepts the exact `sock.sendMessage(m.chat, {text: 'hello'}, {quoted: m})` form, including in authorized groups, without a worker. Only the originating chat and command message are eligible; no arbitrary socket methods are exposed. Bridge enablement is still required.
+
+Location card tests also accept `sock.sendLocationButtonCard(m.chat, {title: 'Bot Online', subtitle: 'Teste', text: 'Menu', thumbnail: 'menu-image'})`. The existing Gitplog adapter uses the project's local artwork and registered menu buttons; external file paths, URLs and arbitrary action IDs are not accepted. Group delivery uses the same authorization and deduplication as text.

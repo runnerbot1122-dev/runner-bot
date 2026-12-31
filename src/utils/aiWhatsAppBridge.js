@@ -15,6 +15,10 @@ function text(value,max,multiline=false){
 function validate(request,{now=Date.now}={}){
     if(!exact(request,["operation","arguments"]))throw Error("invalid_request");
     const a=request.arguments;
+    if(request.operation==="send_location_card"){
+        if(!exact(a,["title","subtitle","text","thumbnail"])||a.thumbnail!=="menu-image")throw Error("invalid_arguments");
+        return {operation:request.operation,content:{title:text(a.title,100),subtitle:text(a.subtitle,160),text:text(a.text,600,true),thumbnail:"menu-image"}};
+    }
     if(request.operation==="send_text"||request.operation==="send_quoted_text"){
         if(!exact(a,["text"]))throw Error("invalid_arguments");
         return {operation:request.operation,content:{text:text(a.text,1500,true)}};
@@ -30,7 +34,7 @@ function validate(request,{now=Date.now}={}){
 }
 // Explicit owner commands can opt into private direct delivery; other callers require a preview.
 // Never connect raw script stdout or arbitrary model calls directly to this dispatcher.
-function createBridge({enabled=false,now=Date.now,sendTimeoutMs=15000,verifyPoll=verifyAdvancedPoll,preparePollDelivery,directPrivateDelivery=false,directGroupDelivery=false}={}){
+function createBridge({enabled=false,now=Date.now,sendTimeoutMs=15000,verifyPoll=verifyAdvancedPoll,preparePollDelivery,directPrivateDelivery=false,directGroupDelivery=false,sendCard=(ctx,card)=>require("./gitplogMenuCard").sendMenuCard(ctx,{cardText:card})}={}){
     if(!Number.isInteger(sendTimeoutMs)||sendTimeoutMs<50||sendTimeoutMs>30000)throw Error("invalid_timeout");
     const pending=new Map(),recent=new Map(),seenDirect=new Map();
     let active=false;
@@ -62,7 +66,7 @@ function createBridge({enabled=false,now=Date.now,sendTimeoutMs=15000,verifyPoll
                 }
                 if(expired||now()>=p.expiresAt||!allowed(ctx)||scope(ctx)!==owner)return outcome("not_sent");
                 started=true;
-                const r=await (submitPrepared?submitPrepared():operation==="send_quoted_text"?ctx.sock.sendMessage(ctx.chat,content,{quoted:ctx.message}):ctx.sock.sendMessage(ctx.chat,content));
+                const r=await (submitPrepared?submitPrepared():operation==="send_location_card"?sendCard(ctx,content):operation==="send_quoted_text"?ctx.sock.sendMessage(ctx.chat,content,{quoted:ctx.message}):ctx.sock.sendMessage(ctx.chat,content));
                 return outcome(r?.key?.id&&r.key.remoteJid===ctx.chat?"submitted":"unconfirmed");
             }).catch(()=>outcome(started?"unconfirmed":"not_sent")).finally(()=>{active=false;});
             const deadline=new Promise(resolve=>{timer=setTimeout(()=>{expired=true;resolve(outcome(started?"unconfirmed":"not_sent"));},sendTimeoutMs);});
@@ -73,7 +77,7 @@ function createBridge({enabled=false,now=Date.now,sendTimeoutMs=15000,verifyPoll
         propose(ctx,request){
             const owner=authorize(ctx);prune();
             const approved=validate(request,{now});
-            if(approved.operation==="send_quoted_text")throw Error("unsupported_operation");
+            if(["send_quoted_text","send_location_card"].includes(approved.operation))throw Error("unsupported_operation");
             if(recent.has(owner))throw Error("busy_cooldown");
             if([...pending.values()].some(p=>p.owner===owner))throw Error("busy_pending_delivery");
             if(active||pending.size>=MAX_PENDING||recent.size>=MAX_RECENT)throw Error("busy");

@@ -31,7 +31,7 @@ function quoteOption(node){
     return p.type==="Property"&&!p.computed&&!p.method&&!p.shorthand&&p.kind==="init"&&p.key.type==="Identifier"&&p.key.name==="quoted"&&p.value.type==="Identifier"&&p.value.name==="m";
 }
 function parseSendSyntax(source,{now=Date.now}={}){
-    if(typeof source!=="string"||Buffer.byteLength(source)>4000||!source.includes("sendMessage"))return null;
+    if(typeof source!=="string"||Buffer.byteLength(source)>4000||(!source.includes("sendMessage")&&!source.includes("sendLocationButtonCard")))return null;
     let tree;
     try{tree=parseModule(source);}catch{return null;}
     if(tree.body.length!==1)return null;
@@ -41,7 +41,21 @@ function parseSendSyntax(source,{now=Date.now}={}){
     else if(s.type==="VariableDeclaration"&&s.kind==="const"&&s.declarations.length===1&&s.declarations[0].id.type==="Identifier")node=s.declarations[0].init;
     else return null;
     if(node?.type==="AwaitExpression")node=node.argument;
-    if(node?.type!=="CallExpression"||node.optional||!member(node.callee,"sock","sendMessage"))return null;
+    if(node?.type!=="CallExpression"||node.optional)return null;
+    if(member(node.callee,"sock","sendLocationButtonCard")){
+        if(node.arguments.length!==2||!member(node.arguments[0],"m","chat"))throw Error("invalid_send_syntax");
+        const card=node.arguments[1];
+        if(card?.type!=="ObjectExpression"||card.properties.length!==4)throw Error("invalid_send_syntax");
+        const fields={};
+        for(const p of card.properties){
+            const k=p.key?.type==="Identifier"?p.key.name:p.key?.type==="Literal"?p.key.value:null;
+            if(p.type!=="Property"||p.computed||p.method||p.shorthand||p.kind!=="init"||!["title","subtitle","text","thumbnail"].includes(k)||Object.hasOwn(fields,k)||p.value?.type!=="Literal"||typeof p.value.value!=="string")throw Error("invalid_send_syntax");
+            fields[k]=p.value.value;
+        }
+        if(fields.thumbnail!=="menu-image")throw Error("invalid_send_syntax");
+        return {operation:"send_location_card",arguments:fields};
+    }
+    if(!member(node.callee,"sock","sendMessage"))return null;
     if(![2,3].includes(node.arguments.length)||!member(node.arguments[0],"m","chat"))throw Error("invalid_send_syntax");
     const quoted=node.arguments.length===3;
     if(quoted&&!quoteOption(node.arguments[2]))throw Error("invalid_send_syntax");

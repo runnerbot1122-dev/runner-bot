@@ -22,9 +22,9 @@ async function localThumbnail(){
  if(!stat.isFile()||stat.size>1024*1024)throw Error("menu_card_image_invalid");
  return require("sharp")(await fs.readFile(file),{limitInputPixels:16000000}).resize(192,192,{fit:"inside",withoutEnlargement:true}).jpeg({quality:76,progressive:false}).toBuffer();
 }
-async function sendMenuCard(ctx,{sdk,thumbnail=localThumbnail,botName=getBotName,bindings=menuBindings}={}){
+async function sendMenuCard(ctx,{sdk,thumbnail=localThumbnail,botName=getBotName,bindings=menuBindings,cardText}={}){
  const name=String(botName()||"Bot").trim().slice(0,32);
- const input={title:name+" • Online",subtitle:"Selecione uma categoria",text:"╭━ MENU ━╮\nEscolha uma opção abaixo.",thumbnail:await thumbnail()};
+ const input={title:name+" • Online",subtitle:"Selecione uma categoria",text:"╭━ MENU ━╮\nEscolha uma opção abaixo.",...(cardText?{title:cardText.title,subtitle:cardText.subtitle,text:cardText.text}:{}),thumbnail:await thumbnail()};
  const native=bindings.get(ctx.sock);
  if(native)return native.send(ctx.chat,input);
  if(bindings.has(ctx.sock))throw Error("gitplog_menu_unavailable");
