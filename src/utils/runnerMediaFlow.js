@@ -193,24 +193,7 @@ function createFlow({
                 payload.caption = "🎬 " + titulo;
             }
 
-            const thumb = arquivo.thumbnailUrl || menu.track.thumbnailUrl;
-            if (thumb) {
-                const artista = arquivo.artist || menu.track.artist || "Artista não informado";
-                try {
-                    await send(
-                        ctx.sock,
-                        ctx.chat,
-                        {
-                            image: { url: thumb },
-                            caption: "🎵 " + titulo + " — " + artista + "\n🎼 YouTube"
-                        },
-                        ctx.message
-                    );
-                } catch (error) {
-                    diagnostic("thumbnail", error);
-                }
-            }
-
+            // The interactive menu already includes the cover; submit only the selected attachment.
             stage = "delivery";
             await send(ctx.sock, ctx.chat, payload, ctx.message);
         } catch (error) {

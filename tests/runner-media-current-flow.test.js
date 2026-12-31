@@ -79,14 +79,20 @@ test("play distinguishes API download and uncertain WhatsApp delivery and never 
  await h.flow.search(h.ctx,h.render);await h.flow.choose(h.pick(),h.send);
  assert.match(h.logs[0],/stage=download code=PLAY_MP3_INVALID/);assert.equal(h.sent.length,0);
 });
-test("thumbnail failure has its own sanitized diagnostic and does not prevent a single media submission",async()=>{
- const f=setup({downloadTrack:async()=>({buffer:bytes,thumbnailUrl:"https://example.invalid/fixture.jpg"})});
- await f.flow.search(f.ctx,f.render);let images=0;
- await f.flow.choose(f.pick("audio"),async(sock,chat,payload,quoted)=>{
-  if(payload.image){images++;throw Object.assign(Error("private fixture"),{code:"THUMBNAIL_FAILED"});}
-  return f.send(sock,chat,payload,quoted);
- });
- assert.equal(images,1);assert.equal(f.sent.length,1);assert.match(f.logs[0],/stage=thumbnail code=THUMBNAIL_FAILED/);assert.doesNotMatch(f.logs.join("\n"),/private fixture/);
+test("cover metadata never causes a second image submission after choosing a format",async()=>{
+ for(const type of ["audio","document"]){
+  const f=setup({
+   searchTracks:async()=>[{...track,thumbnailUrl:"https://example.invalid/menu.jpg"}],
+   downloadTrack:async()=>({buffer:bytes,thumbnailUrl:"https://example.invalid/fixture.jpg",format:"mp3",mimetype:"audio/mpeg"})
+  });
+  await f.flow.search(f.ctx,f.render);
+  assert.equal(f.menu.item.thumbnailUrl,"https://example.invalid/menu.jpg");
+  await f.flow.choose(f.pick(type),f.send);
+  assert.equal(f.sent.length,1);
+  assert.equal(f.sent[0].payload.image,undefined);
+  assert.deepEqual(f.sent[0].payload[type],bytes);
+  assert.equal(f.logs.length,0);
+ }
 });
 
 test("play explains BOT_CHECK and does not send or retry media",async()=>{
