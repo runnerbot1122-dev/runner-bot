@@ -1,8 +1,6 @@
 "use strict";
 const USER=/^[0-9]+(?::[0-9]+)?@(s\.whatsapp\.net|c\.us|lid)$/;
 const GROUP=/^[0-9]+(?:-[0-9]+)?@g\.us$/;
-// Authorize from the originating address only. Alternate identities must not
-// independently grant ownership; the permission resolver may map a LID via metadata.
 async function authorizeConsole(ctx,resolvePermissions){
     const key=ctx?.message?.key;
     if(!key||key.fromMe!==false||key.remoteJid!==ctx.chat||typeof key.id!=="string"||!key.id||typeof resolvePermissions!=="function")return null;
