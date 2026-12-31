@@ -6,7 +6,11 @@
       "releases/altare-approved.json",
       "src/commands/owner/console.js",
       "src/core/commandRunner.js",
-      "src/core/handler.js"
+      "src/core/handler.js",
+      "src/utils/aiCodyConsoleCompat.js",
+      "src/utils/aiConsoleAuthorization.js",
+      "src/utils/aiConsoleResult.js",
+      "src/utils/aiSandboxWorker.js"
     ]
   }
 }
