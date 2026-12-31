@@ -1,0 +1,26 @@
+"use strict";
+const test=require("node:test"),assert=require("node:assert/strict");
+const {kind,parseMedia,formatQuoted}=require("../src/utils/aiCodyConsoleCompat");
+const {prepare}=require("../src/utils/aiCodyConsoleDelivery");
+const chat="123456@g.us",sender="123456789@s.whatsapp.net";
+function ctx(text){return {text,isOwner:true,isGroup:true,chat,sender,sessionId:"s",prefix:"7",message:{key:{id:"1",remoteJid:chat,participant:sender,fromMe:false},message:{extendedTextMessage:{contextInfo:{quotedMessage:{extendedTextMessage:{text:"hello",mediaKey:"private"}}}}}}};}
+const sticker="$\nconst stickerUrl='https://assets.example.org/s.webp'\nconst audioUrl='https://assets.example.org/a.ogg'\nawait sock.sendMessage(m.chat,{sticker:{url:stickerUrl},stickerAudio:{url:audioUrl,mimetype:'audio/mpeg'}},{quoted:m})";
+const card="$ const r=await fetch('https://assets.example.org/a.jpeg'); const thumb=Buffer.from(await r.arrayBuffer()); await sock.sendLocationButtonCard(m.chat,{title:'Online',subtitle:'Choose',text:'Menu',thumbnail:thumb,buttons:[{id:'7menu',text:'Menu'}]})";
+test("recognizes compact quote and only exposes quoted message content",()=>{
+ assert.equal(kind("$m.quoted"),"cody_quoted");assert.match(formatQuoted(ctx("$m.quoted")),/hello/);assert.doesNotMatch(formatQuoted(ctx("$m.quoted")),/mediaKey|private/);
+ assert.throws(()=>formatQuoted({...ctx("$m.quoted"),isOwner:false}),/forbidden/);
+});
+test("parses the two native media contracts as data",()=>{
+ assert.deepEqual(parseMedia(sticker),{operation:"cody_sticker",arguments:{stickerUrl:"https://assets.example.org/s.webp",audioUrl:"https://assets.example.org/a.ogg"}});
+ assert.deepEqual(parseMedia(card),{operation:"cody_card",arguments:{title:"Online",subtitle:"Choose",text:"Menu",thumbnailUrl:"https://assets.example.org/a.jpeg",buttons:[{id:"7menu",text:"Menu"}]}});
+ for(const s of [sticker.replace("m.chat","'other'"),sticker.replace("audioUrl,mimetype","process.env.TOKEN,mimetype"),sticker+";process.exit()",card.replace("https://assets.example.org","https://127.0.0.1"),card.replace("thumbnail:thumb","thumbnail:process.env.TOKEN")])assert.throws(()=>parseMedia(s));
+});
+test("prepares only the current chat and preserves the quoted sticker",async()=>{
+ const calls=[],c=ctx(sticker);
+ c.sock={sendLocationButtonCard:async(...args)=>calls.push(args)};
+ const webp=Buffer.from("RIFF0000WEBP"),audio=Buffer.from("OggS00000000");
+ const send=await prepare(c,parseMedia(sticker),{getMedia:async u=>u.endsWith(".webp")?webp:audio,encodeClip:async()=>({seconds:1}),sendSticker:async(...a)=>calls.push(a)});
+ assert.equal(calls.length,0);await send();assert.equal(calls[0][1],chat);assert.equal(calls[0][2].quoted,c.message);
+ const sendCard=await prepare(c,parseMedia(card),{getImage:async()=>Buffer.alloc(4),resize:async()=>Buffer.from([255,216,255,217])});
+ await sendCard();assert.equal(calls[1][0],chat);assert.deepEqual(calls[1][1].buttons,[{id:"7menu",text:"Menu"}]);
+});

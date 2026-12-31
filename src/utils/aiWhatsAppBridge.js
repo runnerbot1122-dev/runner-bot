@@ -2,6 +2,8 @@
 const crypto=require("node:crypto");
 const {validateAdvancedPoll,sendContent,verifyAdvancedPoll}=require("./aiAdvancedPolls");
 const {allowedOwnerChat:allowed}=require("./aiOwnerChatAccess");
+const {prepare:prepareCodyDelivery}=require("./aiCodyConsoleDelivery");
+const {normalizeRemoteImageUrl}=require("./gitplogPollRemoteAssets");
 const TTL=60000,MAX_PENDING=16,MAX_RECENT=128;
 function scope(ctx){
     if(!allowed(ctx)||typeof ctx.sessionId!=="string"||!ctx.sessionId||ctx.sessionId.length>128||typeof ctx.sender!=="string"||!ctx.sender||ctx.sender.length>128||typeof ctx.message.key.id!=="string"||!ctx.message.key.id||ctx.message.key.id.length>128)throw Error("forbidden");
@@ -26,6 +28,16 @@ function validate(request,{now=Date.now}={}){
         return {operation:"create_poll",content:{poll:{name,values,selectableCount:1}}};
     }
     if(request.operation==="create_advanced_poll")return {operation:request.operation,content:{poll:validateAdvancedPoll(a,{now})}};
+    if(request.operation==="cody_sticker"){
+        if(!exact(a,["stickerUrl","audioUrl"]))throw Error("invalid_arguments");
+        return {operation:request.operation,content:{stickerUrl:normalizeRemoteImageUrl(a.stickerUrl).toString(),audioUrl:normalizeRemoteImageUrl(a.audioUrl).toString()}};
+    }
+    if(request.operation==="cody_card"){
+        if(!exact(a,["title","subtitle","text","thumbnailUrl","buttons"])||!Array.isArray(a.buttons)||a.buttons.length<1||a.buttons.length>3)throw Error("invalid_arguments");
+        const buttons=a.buttons.map(b=>{if(!exact(b,["id","text"]))throw Error("invalid_arguments");return {id:text(b.id,100),text:text(b.text,50)};});
+        if(new Set(buttons.map(b=>b.id)).size!==buttons.length)throw Error("invalid_arguments");
+        return {operation:request.operation,content:{title:text(a.title,100),subtitle:text(a.subtitle,160),text:text(a.text,600,true),thumbnailUrl:normalizeRemoteImageUrl(a.thumbnailUrl).toString(),buttons}};
+    }
     throw Error("unsupported_operation");
 }
 // Explicit owner commands can opt into private direct delivery; other callers require a preview.
@@ -60,6 +72,11 @@ function createBridge({enabled=false,now=Date.now,sendTimeoutMs=15000,verifyPoll
                         }else content=sendContent(content.poll,{now});
                     }catch{return outcome("not_sent");}
                 }
+                if(operation==="cody_card"||operation==="cody_sticker"){
+                    try{submitPrepared=await prepareCodyDelivery(ctx,{operation,arguments:content});}
+                    catch{return outcome("not_sent");}
+                    if(typeof submitPrepared!=="function")return outcome("not_sent");
+                }
                 if(expired||now()>=p.expiresAt||!allowed(ctx)||scope(ctx)!==owner)return outcome("not_sent");
                 started=true;
                 const r=await (submitPrepared?submitPrepared():ctx.sock.sendMessage(ctx.chat,content));
@@ -73,6 +90,7 @@ function createBridge({enabled=false,now=Date.now,sendTimeoutMs=15000,verifyPoll
         propose(ctx,request){
             const owner=authorize(ctx);prune();
             const approved=validate(request,{now});
+            if(approved.operation.startsWith("cody_"))throw Error("direct_delivery_required");
             if(recent.has(owner))throw Error("busy_cooldown");
             if([...pending.values()].some(p=>p.owner===owner))throw Error("busy_pending_delivery");
             if(active||pending.size>=MAX_PENDING||recent.size>=MAX_RECENT)throw Error("busy");
