@@ -1,14 +1,12 @@
 {
   "schema": 1,
-  "revision": "8bf2ece1693dd9e2f101dd605b6a0f107e7e5186",
+  "revision": "2a4d3a643d908941c3b20a434ac2b9597905d71c",
   "from": {
-    "388a6ded937a3d4bc1d127ff4bb040a2a4686f2c": [
+    "8bf2ece1693dd9e2f101dd605b6a0f107e7e5186": [
       "releases/altare-approved.json",
-      "src/utils/aiCodyConsoleCompat.js",
-      "src/utils/aiCodyConsoleDelivery.js",
-      "src/utils/aiConsoleRouter.js",
-      "src/utils/aiWhatsAppBridge.js",
-      "tests/ai-cody-console-compat.test.js"
+      "src/commands/owner/console.js",
+      "src/core/commandRunner.js",
+      "src/core/handler.js"
     ]
   }
 }
