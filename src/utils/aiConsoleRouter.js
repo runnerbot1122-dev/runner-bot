@@ -30,6 +30,7 @@ const {router:pollRouter}=require("./gitplogPollRouting");
 const verifyRuntimePoll=pollRouter.verify;
 const prepareRuntimePoll=pollRouter.prepare;
 const {parseSendSyntax}=require("./aiConsoleSendSyntax");
+const codyCompat=require("./aiCodyConsoleCompat");
 const TTL=600000,MAX_SESSIONS=8,MAX_SEEN=256;
 const PATH="src/commands/(?:member|menu)/[a-z][a-z0-9_-]{0,39}\\.js";
 const draftPattern=new RegExp("^\\\\[ \\t]+(new|edit)[ \\t]+("+PATH+")(?:"+ "[ \\t]+([a-f0-9]{64}))?\\r?\\n([\\s\\S]+)$");
@@ -53,6 +54,8 @@ function requestKind(ctx){
     if(delivery)return {kind:"delivery_"+delivery[1],id:delivery[2]};
     const conf=/^(confirmar|cancelar) ([a-f0-9]{32})$/.exec(t);
     if(conf)return {kind:conf[1],id:conf[2]};
+    const codyKind=codyCompat.kind(t);
+    if(codyKind)return {kind:codyKind};
     if(isPastedCommand(t))return {kind:"pasted_command"};
     if(compactJavaScript(t))return {kind:"runtime",compact:true};
     if(compactPython(t))return {kind:"runtime",compact:true,python:true};
@@ -194,6 +197,17 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                 await sweep();
                 let s=sessions.get(key);
                 if(seen.has(event))return {handled:true};
+                if(req.kind==="cody_quoted"||req.kind==="cody_media"){
+                    if(seen.size>=MAX_SEEN)return reply("Limite de solicitações da console atingido.");
+                    seen.set(event,now()+TTL);
+                    if(req.kind==="cody_quoted")return {...reply(codyCompat.formatQuoted(ctx)),quoted:true};
+                    if(!enableBridge||!directDelivery(ctx)||(!s?.wa&&(!autoActivate||s?.codyWaDisabled)))return reply("Runtime WhatsApp desativado. Ative "+ctx.prefix+"console wa on.");
+                    let request;
+                    try{request=codyCompat.parseMedia(ctx.text);}catch{return reply("Sintaxe de mídia inválida.");}
+                    const result=await bridge.sendDirect(ctx,request);
+                    if(result.status==="submitted"||result.status==="duplicate")return {handled:true};
+                    return deliveryResult(result);
+                }
                 // Auto activation only enables isolated code paths; never the live WhatsApp bridge or publication.
                 const autoAllowed=autoActivate===true&&directRuntime(ctx)&&typeof runDraft==="function";
                 const autoRaw=autoAllowed&&(req.kind==="pasted_command"||req.kind==="runtime"&&/^[\x24~]/.test(ctx.text));
@@ -229,7 +243,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                         ctx.prefix+"console status | js on/off | py on/off | shell on/off | wa on/off | close",
                         "$ <JavaScript CommonJS> | $await ... | $const ... (modo async isolado)",
                         "~ <Python> | ~print(...) ",
-                        ...(autoActivate?["JavaScript, Python e criação de rascunhos ativam a sessão automaticamente. WhatsApp real continua separado."]:[]),
+                        ...(autoActivate?["JavaScript, Python e criação de rascunhos ativam a sessão automaticamente. Mídia CODY aceita envio direto quando habilitado na implantação; wa off suspende o envio nesta sessão."]:[]),
                         "\\ ai context — contrato do projeto | \\ ai provider — catálogo Gemini (privado)",
                         "\\ ai new/edit <arquivo> + tarefa em nova linha",
                         "\\ ai build <arquivo> + JSON {task,cases}",
@@ -261,7 +275,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                     if(rest.length||!["js","py","shell","wa"].includes(runtime)||!["on","off"].includes(action))return reply("Uso: "+ctx.prefix+"console status | js on/off | py on/off | shell on/off | wa on/off | close");
                     if(action==="on"&&runtime==="wa"&&enableBridge!==true)return reply("Runtime WhatsApp indisponível.");
                     if(action==="on"&&["js","py"].includes(runtime)&&typeof runDraft!=="function")return reply("Worker isolado indisponível; runtime não ativado.");
-                    if(!s&&action==="off")return reply(status(s));
+                    if(!s&&action==="off"&&!(runtime==="wa"&&autoActivate&&enableBridge&&directDelivery(ctx)))return reply(status(s));
                     if(!s){
                         if(sessions.size>=MAX_SESSIONS)return reply("Limite de sessões atingido.");
                         s=newSession();
@@ -276,7 +290,8 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                     }
                     if(action==="off"&&runtime==="wa"&&s.delivery){bridge.cancel(ctx,s.delivery.id);s.delivery=null;s.deliveryContext=null;}
                     s[runtime]=action==="on";s.expiresAt=now()+TTL;
-                    if(!s.js&&!s.py&&!s.shell&&!s.wa)await close(key,s);
+                    if(runtime==="wa"&&autoActivate&&enableBridge&&directDelivery(ctx))s.codyWaDisabled=action==="off";
+                    if(!s.js&&!s.py&&!s.shell&&!s.wa&&!s.codyWaDisabled)await close(key,s);
                     return reply(status(s));
                 }
                 s.expiresAt=now()+TTL;
@@ -763,7 +778,7 @@ async function processConsoleMessage(ctx){
     if(r.text){
         // Exact owner origin already independently authorized by the handler.
         // Preserve executable snippets and output instead of applying decorative typography.
-        if(allowedOwnerChat(ctx)&&(ctx.isGroup===false&&ctx.sender===ctx.chat||ctx.isGroup===true&&process.env.BOT_DEV_GROUP_RUNTIME==="true"&&ctx.sender===ctx.message.key.participant)&&typeof ctx.sock?.sendMessage==="function")await ctx.sock.sendMessage(ctx.chat,{text:r.text});
+        if(allowedOwnerChat(ctx)&&(ctx.isGroup===false&&ctx.sender===ctx.chat||ctx.isGroup===true&&process.env.BOT_DEV_GROUP_RUNTIME==="true"&&ctx.sender===ctx.message.key.participant)&&typeof ctx.sock?.sendMessage==="function")await ctx.sock.sendMessage(ctx.chat,{text:r.text},...(r.quoted?[{quoted:ctx.message}]:[]));
         else await ctx.reply(r.text);
     }
     return true;
