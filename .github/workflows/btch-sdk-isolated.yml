@@ -1,0 +1,38 @@
+name: BTCH isolated SDK validation
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/btch-sdk-isolated.yml'
+      - 'scripts/btch-sdk-export-check.cjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sdk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Install pinned SDK without lifecycle scripts in disposable directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/btch-sdk"
+          cd "$RUNNER_TEMP/btch-sdk"
+          npm init -y >/dev/null
+          npm install --registry=https://registry.npmjs.org --ignore-scripts --omit=dev --no-fund --no-audit --save-exact btch-downloader@6.4.0
+          npm ls --all --omit=dev >/dev/null
+          npm audit --omit=dev --audit-level=high
+      - name: Check CJS exports offline in disposable container
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp scripts/btch-sdk-export-check.cjs "$RUNNER_TEMP/btch-sdk/check.cjs"
+          docker pull node:24-bookworm-slim
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m --cpus 1 --user 1000:1000 -v "$RUNNER_TEMP/btch-sdk:/probe:ro" -w /probe node:24-bookworm-slim node check.cjs
