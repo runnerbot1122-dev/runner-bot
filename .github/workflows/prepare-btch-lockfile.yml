@@ -23,7 +23,10 @@ jobs:
           set -euo pipefail
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
           node -e 'const p=require("./package.json"),l=require("./package-lock.json");if(JSON.stringify(Object.entries(p.dependencies||{}).sort())!==JSON.stringify(Object.entries(l.packages[""].dependencies||{}).sort()))throw Error("LOCK_MISMATCH");const b=l.packages["node_modules/btch-downloader"];if(!b?.integrity||!b?.version)throw Error("BTCH_NOT_LOCKED");console.log("BTCH_LOCKED_VERSION="+b.version)'
-          test "$(git diff --name-only)" = "package-lock.json"
+          case "$(git diff --name-only)" in
+            ""|package-lock.json) ;;
+            *) echo "Unexpected generated file changes"; exit 1 ;;
+          esac
           git diff --stat
           npm ci --dry-run --ignore-scripts --no-audit --no-fund
       - name: Save generated lockfile for review
