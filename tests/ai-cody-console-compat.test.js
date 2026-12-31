@@ -41,3 +41,30 @@ test("opted-in direct CODY media needs no per-session activation and respects wa
  const disabled=createConsoleRouter({enabled:true,autoActivate:true,enableBridge:true});
  assert.match((await disabled.handle(c(invalid))).text,/WhatsApp desativado/);
 });
+
+test("CODY result shape and quote snapshot keep useful context but omit sensitive binary fields",()=>{
+ const {formatResult,quotedSnapshot}=require("../src/utils/aiCodyConsoleCompat");
+ const m=ctx("$m.quoted");
+ m.message.message.extendedTextMessage.contextInfo.participant="12345@lid";
+ m.message.message.extendedTextMessage.contextInfo.stanzaId="quoted-123";
+ const snap=quotedSnapshot(m);
+ assert.equal(snap.mtype,"extendedTextMessage");
+ assert.equal(snap.text,"hello");
+ assert.equal(snap.participant,"12345@lid");
+ assert.equal(snap.id,"quoted-123");
+ assert.equal(snap.message.extendedTextMessage.text,"hello");
+ assert.equal(snap.message.extendedTextMessage.mediaKey,undefined);
+ assert.match(formatResult({status:"ok"},2),/\\*⚉ Result\\* _\\(2ms\\)_/);
+ assert.match(formatResult("invalid",1,{error:true}),/\\*✘ Error\\*/);
+});
+test("quoted message extraction works for image captions and ephemeral wrappers",()=>{
+ const {quotedSnapshot}=require("../src/utils/aiCodyConsoleCompat");
+ const m=ctx("$m.quoted");
+ m.message.message={ephemeralMessage:{message:{imageMessage:{caption:"ola",contextInfo:{quotedMessage:{imageMessage:{caption:"quoted image",mediaKey:Buffer.from("secret"),jpegThumbnail:Buffer.from("hidden"),mimetype:"image/jpeg"}}}}}}};
+ const snap=quotedSnapshot(m);
+ assert.equal(snap.mtype,"imageMessage");
+ assert.equal(snap.text,"quoted image");
+ assert.equal(snap.message.imageMessage.mimetype,"image/jpeg");
+ assert.equal(snap.message.imageMessage.mediaKey,undefined);
+ assert.doesNotMatch(formatQuoted(m),/secret|hidden/);
+});

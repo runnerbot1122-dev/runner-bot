@@ -87,19 +87,74 @@ function parseMedia(text){
  }
  throw bad();
 }
-function formatQuoted(ctx){
- if(!allowedOwnerChat(ctx))throw Error("forbidden");
- const start=performance.now();
- const info=ctx.message?.message?.extendedTextMessage?.contextInfo;
- const q=info?.quotedMessage;
- // Never dump media keys, view-once content or unrelated chat history.
- let value;
- if(typeof q?.conversation==="string")value={mtype:"conversation",text:q.conversation};
- else if(typeof q?.extendedTextMessage?.text==="string")value={mtype:"extendedTextMessage",text:q.extendedTextMessage.text};
- else if(q)value={mtype:Object.keys(q)[0]||"unknown"};
- else value=null;
- if(value&&typeof value.text==="string")value.text=value.text.slice(0,2500);
- const elapsed=Math.round(performance.now()-start);
- return "*Result* _("+elapsed+"ms)_\n\n"+String.fromCharCode(96).repeat(3)+"\n"+inspect(value,{depth:4,colors:false,customInspect:false,getters:false})+"\n"+String.fromCharCode(96).repeat(3);
+const REDACT=/^(?:mediaKey|fileSha256|fileEncSha256|directPath|url|thumbnailDirectPath|jpegThumbnail|thumbnail|password|token|secret|authorization|accessToken|refreshToken|deviceIdentity|messageSecret)$/i;
+const MAX_INLINE=3500,MAX_NODES=120,MAX_DEPTH=6;
+const TICKS=String.fromCharCode(96).repeat(3);
+function quotedContext(message){
+ let content=message?.message;
+ for(let i=0;i<4&&content;i++){
+  const wrap=content.ephemeralMessage?.message||content.viewOnceMessage?.message||content.viewOnceMessageV2?.message||content.documentWithCaptionMessage?.message;
+  if(!wrap)break;
+  content=wrap;
+ }
+ for(const type of ["extendedTextMessage","imageMessage","videoMessage","documentMessage","audioMessage","stickerMessage","buttonsResponseMessage","listResponseMessage"]){
+  const info=content?.[type]?.contextInfo;
+  if(info?.quotedMessage)return info;
+ }
+ return null;
 }
-module.exports={kind,parseMedia,formatQuoted};
+function safeQuoted(q){
+ if(!q||typeof q!=="object")return null;
+ let nodes=0;
+ const seen=new WeakSet();
+ function project(value,depth=0){
+  if(value===null||typeof value==="boolean")return value;
+  if(typeof value==="number")return Number.isFinite(value)?value:null;
+  if(typeof value==="string")return value.length>1200?value.slice(0,1200)+"…":value;
+  if(typeof value==="bigint")return value.toString();
+  if(Buffer.isBuffer(value)||value instanceof Uint8Array)return "<binary>";
+  if(typeof value!=="object")return undefined;
+  if(depth>=MAX_DEPTH)return "[Depth limited]";
+  if(seen.has(value))return "[Circular]";
+  if(nodes++>=MAX_NODES)return "[Output limited]";
+  seen.add(value);
+  if(Array.isArray(value))return value.slice(0,15).map(x=>project(x,depth+1));
+  const out={};
+  for(const key of Object.keys(value).slice(0,35)){
+   if(REDACT.test(key))continue;
+   const descriptor=Object.getOwnPropertyDescriptor(value,key);
+   if(!descriptor||!("value" in descriptor))continue;
+   const result=project(descriptor.value,depth+1);
+   if(result!==undefined)out[key]=result;
+  }
+  return out;
+ }
+ return project(q);
+}
+function quotedSnapshot(ctx){
+ if(!allowedOwnerChat(ctx))throw Error("forbidden");
+ const info=quotedContext(ctx.message);
+ if(!info?.quotedMessage)return null;
+ const q=info.quotedMessage;
+ const mtype=Object.keys(q)[0]||"unknown";
+ const core=q[mtype]||{};
+ const rawText=typeof q.conversation==="string"?q.conversation:typeof core.text==="string"?core.text:typeof core.caption==="string"?core.caption:undefined;
+ const data=safeQuoted(q);
+ const out={mtype,...(rawText===undefined?{}:{text:rawText.slice(0,1200)}),message:data};
+ if(typeof info.participant==="string")out.participant=info.participant;
+ if(typeof info.stanzaId==="string")out.id=info.stanzaId;
+ return out;
+}
+function formatResult(value,ms=0,{error=false}={}){
+ const title=error?"*✘ Error*":"*⚉ Result*";
+ const duration=Number.isFinite(ms)&&ms>=0?Math.round(ms):0;
+ const rendered=typeof value==="string"?value:inspect(value,{depth:6,colors:false,maxArrayLength:25,customInspect:false,getters:false});
+ const output=rendered.length>MAX_INLINE?rendered.slice(0,MAX_INLINE)+"\n[Output truncated]":rendered;
+ return title+" _("+duration+"ms)_\n"+TICKS+"\n"+output+"\n"+TICKS;
+}
+function formatQuoted(ctx){
+ const start=performance.now();
+ const value=quotedSnapshot(ctx);
+ return formatResult(value,performance.now()-start);
+}
+module.exports={kind,parseMedia,formatQuoted,formatResult,quotedSnapshot,safeQuoted};
