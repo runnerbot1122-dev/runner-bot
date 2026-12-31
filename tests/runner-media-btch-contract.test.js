@@ -28,3 +28,19 @@ test("existing menu flow handles approved original asset and preserves actual Op
  assert.equal(sent[1].mimetype,"audio/ogg; codecs=opus");
  assert.equal(sent[1].fileName,"original-tone.ogg");
 });
+
+test("dynamic catalog does not require a static allowlist and checks current availability at delivery",async()=>{
+ const {createCatalogMedia}=require("../src/utils/runnerBtchMediaContract");
+ let approved=true,reads=0;
+ const media=createCatalogMedia({
+ searchCatalog:async q=>{assert.equal(q,"Original");return [{...fixture,id:"new-track"},fixture,{...fixture,id:"unavailable",downloadAndRedistribute:false}];},
+ lookupAsset:async id=>({...fixture,id,downloadAndRedistribute:approved}),
+ readApprovedAudio:async()=>{reads++;return Buffer.from("OggSfixture");}
+ });
+ const results=await media.searchTracks("Original");
+ assert.deepEqual(results.map(t=>t.videoId),["new-track",fixture.id]);
+ assert.equal((await media.downloadTrack(results[0].link)).fileName,"new-track.ogg");
+ approved=false;
+ await assert.rejects(media.downloadTrack(results[0].link),{code:"PLAY_INVALID_VIDEO"});
+ assert.equal(reads,1);
+});

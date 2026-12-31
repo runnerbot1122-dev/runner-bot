@@ -14,3 +14,6 @@ The initial CI run 52876288074 installed 143 packages but reported 9 vulnerabili
 
 ## Migration contract
 The candidate includes a response normalizer and an opt-in approved-asset interface for the existing play flow. It ignores external media URLs, requires a catalog of approved assets and an independently supplied audio reader, and never imports or calls the BTCH SDK. Contract tests exercise the same audio/document menu and correct Opus MIME. Default provider selection remains unchanged. The latest isolated import succeeded, but the security gate still failed (9 vulnerabilities). Live BTCH acquisition is not implemented or released; no unapproved dependency is added.
+
+## Dynamic source catalog
+The contract also accepts a dynamic catalog service (search, lookup, and approved file reader), rather than requiring static track registration in the bot. New available assets can appear immediately in search; delivery rechecks the current source authorization. It is a tested interface candidate, not a live BTCH integration. The SDK security gate and current production provider remain unchanged.
