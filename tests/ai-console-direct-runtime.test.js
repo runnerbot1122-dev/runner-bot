@@ -67,3 +67,13 @@ test("WhatsApp sends still require their own confirmation",async()=>{
     assert.match(p.text,/confirmar envio [a-f0-9]{32}/);
     assert.equal(sends,0);
 });
+
+test("CODY-style inspection works without activating a runtime or a worker",async()=>{
+    const router=createConsoleRouter({enabled:true,consumeInactive:true});
+    const m=ctx("$m.quoted");
+    m.message.message={extendedTextMessage:{text:m.text,contextInfo:{quotedMessage:{conversation:"hello"}}}};
+    const result=await router.handle(m);
+    assert.match(result.text,/hello/);
+    assert.deepEqual(await router.handle(m),{handled:true});
+    assert.deepEqual(await router.handle(ctx("$m.quoted",{isOwner:false})),{handled:false});
+});

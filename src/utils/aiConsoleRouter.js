@@ -30,6 +30,7 @@ const {router:pollRouter}=require("./gitplogPollRouting");
 const verifyRuntimePoll=pollRouter.verify;
 const prepareRuntimePoll=pollRouter.prepare;
 const {parseSendSyntax}=require("./aiConsoleSendSyntax");
+const {parseInspection,inspectExpression}=require("./aiConsoleInspection");
 const TTL=600000,MAX_SESSIONS=8,MAX_SEEN=256;
 const PATH="src/commands/(?:member|menu)/[a-z][a-z0-9_-]{0,39}\\.js";
 const draftPattern=new RegExp("^\\\\[ \\t]+(new|edit)[ \\t]+("+PATH+")(?:"+ "[ \\t]+([a-f0-9]{64}))?\\r?\\n([\\s\\S]+)$");
@@ -53,6 +54,8 @@ function requestKind(ctx){
     if(delivery)return {kind:"delivery_"+delivery[1],id:delivery[2]};
     const conf=/^(confirmar|cancelar) ([a-f0-9]{32})$/.exec(t);
     if(conf)return {kind:conf[1],id:conf[2]};
+    const inspection=parseInspection(t);
+    if(inspection)return {kind:"inspect_message",field:inspection};
     if(isPastedCommand(t))return {kind:"pasted_command"};
     if(compactJavaScript(t))return {kind:"runtime",compact:true};
     if(compactPython(t))return {kind:"runtime",compact:true,python:true};
@@ -194,6 +197,11 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                 await sweep();
                 let s=sessions.get(key);
                 if(seen.has(event))return {handled:true};
+                if(req.kind==="inspect_message"){
+                    if(seen.size>=MAX_SEEN)return reply("Limite de solicitações da console atingido.");
+                    seen.set(event,now()+TTL);
+                    return reply(inspectExpression(ctx,req.field,{now}));
+                }
                 // Auto activation only enables isolated code paths; never the live WhatsApp bridge or publication.
                 const autoAllowed=autoActivate===true&&directRuntime(ctx)&&typeof runDraft==="function";
                 const autoRaw=autoAllowed&&(req.kind==="pasted_command"||req.kind==="runtime"&&/^[\x24~]/.test(ctx.text));
@@ -227,6 +235,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                     if(runtime==="help"&&!action)return reply([
                         "Developer Console — ajuda",
                         ctx.prefix+"console status | js on/off | py on/off | shell on/off | wa on/off | close",
+                        "$m.quoted | $m.quoted.text | $m.quoted.mtype | $m.chat | $m.sender — inspeção no privado",
                         "$ <JavaScript CommonJS> | $await ... | $const ... (modo async isolado)",
                         "~ <Python> | ~print(...) ",
                         ...(autoActivate?["JavaScript, Python e criação de rascunhos ativam a sessão automaticamente. WhatsApp real continua separado."]:[]),
