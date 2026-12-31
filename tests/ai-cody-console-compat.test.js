@@ -150,7 +150,8 @@ test("CODY context normalizes m.msg, mimetype and nested metadata without exposi
  assert.equal(resolveContext({...c,text:"$m.msg.width"}),640);
  assert.equal(resolveContext({...c,text:"$m.mimetype"}),"image/jpeg");
  assert.equal(resolveContext({...c,text:"$m.key.id"}),"1");
- assert.equal(resolveContext({...c,text:"$m.msg.mediaKey"}),null);
+ assert.equal(kind("$m.msg.mediaKey"),null);
+ assert.throws(()=>resolveContext({...c,text:"$m.msg.mediaKey"}),/invalid_cody_context/);
  assert.equal(contextSnapshot(c).msg.mediaKey,undefined);
  assert.equal(contextSnapshot(c).msg.url,undefined);
  assert.equal(contextSnapshot(c).msg.caption,"photo caption");
@@ -165,7 +166,8 @@ test("CODY quoted media exposes sanitized m.quoted.msg and nested key and mime",
  assert.equal(resolveContext({...c,text:"$m.quoted.mimetype"}),"application/pdf");
  assert.equal(resolveContext({...c,text:"$m.quoted.key.id"}),"quoted-file");
  assert.equal(resolveContext({...c,text:"$m.quoted.msg.fileName"}),"notes.pdf");
- assert.equal(resolveContext({...c,text:"$m.quoted.msg.mediaKey"}),null);
+ assert.equal(kind("$m.quoted.msg.mediaKey"),null);
+ assert.throws(()=>resolveContext({...c,text:"$m.quoted.msg.mediaKey"}),/invalid_cody_context/);
 });
 test("CODY read-only paths reject prototype and executable access",()=>{
  const {kind,resolveContext}=require("../src/utils/aiCodyConsoleCompat");
