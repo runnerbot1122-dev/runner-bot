@@ -357,12 +357,9 @@ async function handler(sock, m, opcoes = {}) {
         const permissoes = await getPermissions(sock, chat, remetente, [identidade.jid, identidade.lid]);
         const isAdmin = permissoes.admin || permissoes.owner;
 
-        // handler.js — inserir após:
-// const isAdmin = permissoes.admin || permissoes.owner;
-
-// Interceptação do console JS via "$" (padrão CODY)
+        // Interceptação do console JS via "$" (padrão CODY)
 // Roda antes do parse de prefixo, do soadm e das automações.
-if (texto.trimStart().startsWith("$") && permissoes.owner === true) {
+if (texto.trimStart().startsWith("$") && permissoes.owner) {
     const code = texto.trimStart().slice(1).trim();
 
     if (!code) {
