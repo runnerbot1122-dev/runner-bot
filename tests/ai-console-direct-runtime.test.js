@@ -77,3 +77,22 @@ test("CODY-style inspection works without activating a runtime or a worker",asyn
     assert.deepEqual(await router.handle(m),{handled:true});
     assert.deepEqual(await router.handle(ctx("$m.quoted",{isOwner:false})),{handled:false});
 });
+
+test("live interface omits legacy activation controls and directly evaluates in groups",async()=>{
+    const {liveRequestKind}=require("../src/utils/aiConsoleRouter");
+    const calls=[];
+    const router=createConsoleRouter({codyMode:true,enabled:true,autoActivate:true,directPrivateRuntime:true,directGroupRuntime:true,runDraft:async d=>{calls.push(d);return {status:"passed",exitCode:0,output:"2"};}});
+    for(const text of ["7console status","7console js on","7wa","7py","\\ wa text hello"])assert.equal(liveRequestKind(ctx(text)),null);
+    const g="123-456@g.us",sender="123@s.whatsapp.net";
+    const m=ctx("$1+1",{chat:g,sender,isGroup:true,message:{key:{id:"group-1",remoteJid:g,participant:sender,fromMe:false}}});
+    const result=await router.handle(m);
+    assert.match(result.text,/Resultado/);assert.match(result.text,/2/);
+    assert.equal(calls[0].source,"return (\n1+1\n);");
+    assert.deepEqual(await router.handle(m),{handled:true});
+    assert.equal(calls.length,1);
+    assert.deepEqual(await router.handle({...m,isOwner:false}),{handled:false});
+});
+test("live interface fails closed without a worker",async()=>{
+    const router=createConsoleRouter({codyMode:true,enabled:true,autoActivate:true});
+    assert.match((await router.handle(ctx("$ 1+1"))).text,/Executor isolado indisponível/);
+});

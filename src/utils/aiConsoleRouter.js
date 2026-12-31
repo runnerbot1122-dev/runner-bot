@@ -31,6 +31,7 @@ const verifyRuntimePoll=pollRouter.verify;
 const prepareRuntimePoll=pollRouter.prepare;
 const {parseSendSyntax}=require("./aiConsoleSendSyntax");
 const {parseInspection,inspectExpression}=require("./aiConsoleInspection");
+const {rawCode,autoReturn,groupRuntimeEnabled}=require("./aiCodyConsoleSyntax");
 const TTL=600000,MAX_SESSIONS=8,MAX_SEEN=256;
 const PATH="src/commands/(?:member|menu)/[a-z][a-z0-9_-]{0,39}\\.js";
 const draftPattern=new RegExp("^\\\\[ \\t]+(new|edit)[ \\t]+("+PATH+")(?:"+ "[ \\t]+([a-f0-9]{64}))?\\r?\\n([\\s\\S]+)$");
@@ -64,7 +65,14 @@ function requestKind(ctx){
     if(/^[$~\\](?:[ \t]|\r?\n)/.test(t))return {kind:"runtime"};
     return null;
 }
-function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateRuntime=false,directPrivateDelivery=false,directGroupRuntime=false,directGroupDelivery=false,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode,autoApplyDrafts=false,autoActivate=false,livePreviewMenus=false,planCases,probeProvider=inspectProvider,lookupPublicationBase,writePublicationBranch,writePublicationCommit,writePublicationPR,queryPublicationCI,queryPublicationRecovery,diagnosticRegistry,selectDiagnosticTools,verifyPoll=verifyAdvancedPoll,preparePollDelivery}={}){
+function liveRequestKind(ctx){
+    const req=requestKind(ctx);
+    if(req&&["preview_click","inspect_message","pasted_command","draft_alias"].includes(req.kind))return req;
+    if(req?.kind==="runtime"&&/^[\x24~]/.test(ctx.text))return req;
+    if(typeof ctx?.text==="string"&&/^\$(?:[0-9]+\s*[-+*/%]|[({!]|[a-zA-Z_$][\w$]*[.(\[])/u.test(ctx.text))return {kind:"runtime"};
+    return null;
+}
+function createConsoleRouter({codyMode=false,enabled=false,now=Date.now,runDraft,directPrivateRuntime=false,directPrivateDelivery=false,directGroupRuntime=false,directGroupDelivery=false,enableBridge=false,consumeInactive=false,sendTimeoutMs=15000,generateCode,autoApplyDrafts=false,autoActivate=false,livePreviewMenus=false,planCases,probeProvider=inspectProvider,lookupPublicationBase,writePublicationBranch,writePublicationCommit,writePublicationPR,queryPublicationCI,queryPublicationRecovery,diagnosticRegistry,selectDiagnosticTools,verifyPoll=verifyAdvancedPoll,preparePollDelivery}={}){
     const sessions=new Map(),seen=new Map();
     const executions=[]; // Global rolling cost guard; closing a session does not reset it.
     const bridge=createBridge({enabled:enableBridge,now,sendTimeoutMs,verifyPoll,preparePollDelivery,directPrivateDelivery,directGroupDelivery});
@@ -110,8 +118,14 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
         for(const [k,exp] of seen)if(exp<=t)seen.delete(k);
     }
     async function executeDraft(draft){
+        const started=now();
         let r;
         try{r=normalizeResult(await runDraft(draft));}catch(e){r=normalizeFailure(e);}
+        if(codyMode){
+            const output=(compactDraftOutput(r,draft.language)||"(sem saída)").replace(/\x60/g,"\\u0060");
+            const label=r.status==="passed"?"Resultado":r.label;
+            return reply("*"+label+"* _("+(Math.max(0,now()-started))+"ms)_\n\x60\x60\x60\n"+output+(r.truncated?"\n[Saída truncada]":"")+"\n\x60\x60\x60");
+        }
         if(autoActivate){
             if(r.status!=="passed")return reply(r.label+(r.truncated?" (saída truncada)":""));
             return reply((compactDraftOutput(r,draft.language)||"(sem saída)")+(r.truncated?"\n[Saída truncada]":""));
@@ -177,7 +191,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
         },
         async handle(ctx,{onProgress}={}){
             if(enabled!==true||!allowedOwnerChat(ctx)||typeof ctx.sessionId!=="string"||!ctx.sessionId||ctx.sessionId.length>128||typeof ctx.sender!=="string"||!ctx.sender||ctx.sender.length>128||typeof ctx.message.key.id!=="string"||!ctx.message.key.id||ctx.message.key.id.length>128)return {handled:false};
-            const req=requestKind(ctx);
+            const req=codyMode?liveRequestKind(ctx):requestKind(ctx);
             if(!req)return {handled:false};
             const key=scope(ctx),event=JSON.stringify([key,ctx.message.key.id]);
             if(busy){
@@ -202,6 +216,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                     seen.set(event,now()+TTL);
                     return reply(inspectExpression(ctx,req.field,{now}));
                 }
+                if(codyMode&&["runtime","pasted_command"].includes(req.kind)&&(!directRuntime(ctx)||typeof runDraft!=="function"))return reply("Executor isolado indisponível. Verifique a configuração do worker.");
                 // Auto activation only enables isolated code paths; never the live WhatsApp bridge or publication.
                 const autoAllowed=autoActivate===true&&directRuntime(ctx)&&typeof runDraft==="function";
                 const autoRaw=autoAllowed&&(req.kind==="pasted_command"||req.kind==="runtime"&&/^[\x24~]/.test(ctx.text));
@@ -226,7 +241,8 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                 if(autoRaw){
                     // Validate before setting the runtime flag. This is a per-session convenience only.
                     if(req.kind==="pasted_command"){s.js=true;}
-                    else{const parsed=parseConsole(ctx.text);if(!parsed||!["javascript","javascript_async","python"].includes(parsed.language))return reply("Código inválido.");s[parsed.language==="python"?"py":"js"]=true;}
+                    else{const parsed=codyMode?rawCode(ctx.text):parseConsole(ctx.text);if(!parsed||!["javascript","javascript_async","python"].includes(parsed.language))return reply("Código inválido.");s[parsed.language==="python"?"py":"js"]=true;}
+                    if(codyMode&&enableBridge&&directDelivery(ctx))s.wa=true;
                 }
                 if(autoBuild){await openShell(s,ctx);s.shell=true;}
                 if(req.kind==="control"){
@@ -618,7 +634,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                     const r=await s.terminal.execute(ctx);
                     return reply([r.label,r.output||"(sem saída)",...(r.truncated?["[Saída truncada]"]:[])].join("\n"));
                 }
-                const draft=parseConsole(ctx.text);
+                const draft=codyMode?rawCode(ctx.text):parseConsole(ctx.text);
                 if(!draft||!(["javascript","javascript_async"].includes(draft.language)?s.js:s.py))return reply("Runtime desativado.");
                 if(directRuntime(ctx)){
                     if(["javascript","javascript_async"].includes(draft.language)){
@@ -646,6 +662,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                     while(executions.length&&executions[0]<=t-TTL)executions.shift();
                     if(executions.length>=10)return reply("Limite de 10 execuções isoladas por 10 minutos atingido.");
                     executions.push(t);
+                    if(codyMode&&draft.language==="javascript_async")draft.source=autoReturn(draft.source);
                     const hash=createHash("sha256").update(draft.source,"utf8").digest("hex");
                     return await executeDraft({...draft,hash});
                 }
@@ -750,15 +767,15 @@ let router,routerInit;
 async function processConsoleMessage(ctx){
     if(process.env.BOT_DEV_CONSOLE!=="true")return false;
     // Group sandbox access requires explicit deployment opt-in.
-    if(process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox"&&ctx.isGroup&&process.env.BOT_DEV_GROUP_RUNTIME!=="true"){
-        if(ctx.isOwner===true&&requestKind(ctx)){await ctx.reply("Console com sandbox disponível somente no privado.");return true;}
+    if(ctx.isGroup&&!groupRuntimeEnabled()){
+        if(ctx.isOwner===true&&liveRequestKind(ctx)){await ctx.reply("Console com sandbox disponível somente no privado.");return true;}
         return false;
     }
     if(!router){
         if(!routerInit)routerInit=(async()=>{
         let runDraft;
         try{runDraft=await configuredWorkerAsync();}catch{/* Fail closed; no fallback execution on the WhatsApp host. */}
-        const initialized=createConsoleRouter({enabled:true,autoApplyDrafts:true,autoActivate:true,livePreviewMenus:true,runDraft,verifyPoll:verifyRuntimePoll,preparePollDelivery:prepareRuntimePoll,directPrivateRuntime:process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox",directPrivateDelivery:process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox"&&process.env.BOT_DEV_WHATSAPP_BRIDGE==="true",directGroupRuntime:process.env.BOT_DEV_GROUP_RUNTIME==="true"&&process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox",directGroupDelivery:process.env.BOT_DEV_GROUP_RUNTIME==="true"&&process.env.BOT_DEV_WHATSAPP_BRIDGE==="true",consumeInactive:true,diagnosticRegistry:process.env.BOT_DEV_ORCHESTRATOR==="true"?require("./aiCommandRegistry").getRegistry():undefined,selectDiagnosticTools:process.env.BOT_DEV_ORCHESTRATOR==="true"&&process.env.BOT_DEV_ORCHESTRATOR_AI==="true"&&process.env.GEMINI_API_KEY?selectWithGemini:undefined,lookupPublicationBase:process.env.BOT_DEV_GITHUB_PLAN==="true"?lookupBase:undefined,writePublicationBranch:process.env.BOT_DEV_GITHUB_BRANCH==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?createBranch:undefined,writePublicationCommit:process.env.BOT_DEV_GITHUB_COMMIT==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?writeCommit:undefined,writePublicationPR:process.env.BOT_DEV_GITHUB_PR==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?openPullRequest:undefined,queryPublicationCI:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?monitorCI:undefined,queryPublicationRecovery:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?recoverPublication:undefined,generateCode:process.env.BOT_DEV_CODE_AGENT==="true"&&process.env.GEMINI_API_KEY?generateDraft:undefined,enableBridge:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true"});
+        const initialized=createConsoleRouter({codyMode:true,enabled:true,autoApplyDrafts:true,autoActivate:true,livePreviewMenus:true,runDraft,verifyPoll:verifyRuntimePoll,preparePollDelivery:prepareRuntimePoll,directPrivateRuntime:Boolean(runDraft),directPrivateDelivery:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true",directGroupRuntime:Boolean(runDraft)&&groupRuntimeEnabled(),directGroupDelivery:groupRuntimeEnabled()&&process.env.BOT_DEV_WHATSAPP_BRIDGE==="true",consumeInactive:true,diagnosticRegistry:process.env.BOT_DEV_ORCHESTRATOR==="true"?require("./aiCommandRegistry").getRegistry():undefined,selectDiagnosticTools:process.env.BOT_DEV_ORCHESTRATOR==="true"&&process.env.BOT_DEV_ORCHESTRATOR_AI==="true"&&process.env.GEMINI_API_KEY?selectWithGemini:undefined,lookupPublicationBase:process.env.BOT_DEV_GITHUB_PLAN==="true"?lookupBase:undefined,writePublicationBranch:process.env.BOT_DEV_GITHUB_BRANCH==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?createBranch:undefined,writePublicationCommit:process.env.BOT_DEV_GITHUB_COMMIT==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?writeCommit:undefined,writePublicationPR:process.env.BOT_DEV_GITHUB_PR==="true"&&process.env.BOT_GITHUB_WRITE_TOKEN?openPullRequest:undefined,queryPublicationCI:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?monitorCI:undefined,queryPublicationRecovery:process.env.BOT_DEV_GITHUB_PLAN==="true"&&process.env.BOT_GITHUB_READ_TOKEN?recoverPublication:undefined,generateCode:process.env.BOT_DEV_CODE_AGENT==="true"&&process.env.GEMINI_API_KEY?generateDraft:undefined,enableBridge:process.env.BOT_DEV_WHATSAPP_BRIDGE==="true"});
         // Cleanup idle workspaces even when no new console message arrives.
         const timer=setInterval(()=>{initialized.sweepExpired().catch(()=>{});},30000);
         timer.unref();
@@ -766,15 +783,15 @@ async function processConsoleMessage(ctx){
         })();
         router=await routerInit;
     }
-    const r=await router.handle(ctx,{onProgress:stage=>sendBuildProgress(ctx,stage)});
+    const r=await router.handle(ctx,{onProgress:stage=>sendBuildProgress(ctx,stage,{groupAllowed:groupRuntimeEnabled()})});
     if(!r.handled)return false;
-    if(r.messages){await deliverPreviewMessages(ctx,r.messages);return true;}
+    if(r.messages){await deliverPreviewMessages(ctx,r.messages,{groupAllowed:groupRuntimeEnabled()});return true;}
     if(r.text){
         // Exact owner origin already independently authorized by the handler.
         // Preserve executable snippets and output instead of applying decorative typography.
-        if(allowedOwnerChat(ctx)&&(ctx.isGroup===false&&ctx.sender===ctx.chat||ctx.isGroup===true&&process.env.BOT_DEV_GROUP_RUNTIME==="true"&&ctx.sender===ctx.message.key.participant)&&typeof ctx.sock?.sendMessage==="function")await ctx.sock.sendMessage(ctx.chat,{text:r.text});
+        if(allowedOwnerChat(ctx)&&(ctx.isGroup===false&&ctx.sender===ctx.chat||ctx.isGroup===true&&groupRuntimeEnabled()&&ctx.sender===ctx.message.key.participant)&&typeof ctx.sock?.sendMessage==="function")await ctx.sock.sendMessage(ctx.chat,{text:r.text});
         else await ctx.reply(r.text);
     }
     return true;
 }
-module.exports={createConsoleRouter,processConsoleMessage,requestKind,deliverPreviewMessages,sendBuildProgress};
+module.exports={createConsoleRouter,processConsoleMessage,requestKind,liveRequestKind,deliverPreviewMessages,sendBuildProgress};

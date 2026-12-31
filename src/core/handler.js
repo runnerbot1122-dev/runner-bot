@@ -821,11 +821,10 @@ async function handler(sock, m, opcoes = {}) {
             }
         }
         // Opt-in console: preserve configured command prefixes and only accept direct text.
-        if (process.env.BOT_DEV_CONSOLE === "true" && !botOff && !mensagemInterna && textoBruto && ctx.isOwner &&
-            (!naturalCommand || texto === ctx.prefix+"console" || texto.startsWith(ctx.prefix+"console "))) {
-            const { processConsoleMessage, requestKind } = require("../utils/aiConsoleRouter");
+        if (process.env.BOT_DEV_CONSOLE === "true" && !botOff && !mensagemInterna && textoBruto && ctx.isOwner && !naturalCommand) {
+            const { processConsoleMessage, liveRequestKind } = require("../utils/aiConsoleRouter");
             const consoleContext = {...ctx,text:textoBruto};
-            if (requestKind(consoleContext)) {
+            if (liveRequestKind(consoleContext)) {
                 const { authorizeConsole } = require("../utils/aiConsoleAuthorization");
                 const authorized = await authorizeConsole(consoleContext,getPermissions);
                 if (authorized && await processConsoleMessage(authorized)) return;

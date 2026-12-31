@@ -21,11 +21,18 @@ test("inspection reports safe quoted fields and does not expose media keys",()=>
     assert.match(inspectExpression(c,"m.quoted.text"),/Teste/);
 });
 test("blocks non-owner, group, mismatched sender and nonordinary quotes",()=>{
-    for(const extra of [{isOwner:false},{isGroup:true},{sender:"456@s.whatsapp.net"}])assert.match(inspectExpression(ctx({conversation:"secret"},extra),"m.quoted"),/privado/);
+    for(const extra of [{isOwner:false},{isGroup:true},{sender:"456@s.whatsapp.net"}])assert.match(inspectExpression(ctx({conversation:"secret"},extra),"m.quoted"),/dono autenticado/);
     for(const q of [{viewOnceMessage:{message:{imageMessage:{caption:"secret"}}}},{ephemeralMessage:{message:{conversation:"secret"}}},{imageMessage:{viewOnce:true,caption:"secret"}}])assert.match(inspectExpression(ctx(q),"m.quoted"),/mensagem comum/);
 });
 test("missing quote and unsupported fields fail closed",()=>{
     assert.match(inspectExpression(ctx(undefined),"m.quoted"),/mensagem comum/);
-    assert.match(inspectExpression(ctx({conversation:"secret"}),"m.quoted.contextInfo"),/privado/);
+    assert.match(inspectExpression(ctx({conversation:"secret"}),"m.quoted.contextInfo"),/dono autenticado/);
     assert.match(inspectExpression(ctx({conversation:"hi"}),"m.chat"),/123@s\.whatsapp\.net/);
+});
+
+test("group inspection accepts only the verified originating owner",()=>{
+    const g="123-456@g.us",sender="123@s.whatsapp.net",c=ctx({conversation:"hello"},{chat:g,sender,isGroup:true});
+    c.message.key.remoteJid=g;c.message.key.participant=sender;
+    assert.match(inspectExpression(c,"m.quoted"),/hello/);
+    assert.match(inspectExpression({...c,sender:"456@s.whatsapp.net"},"m.quoted"),/dono autenticado/);
 });

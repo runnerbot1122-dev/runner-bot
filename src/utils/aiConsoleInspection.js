@@ -1,6 +1,6 @@
 "use strict";
 const {ordinary,contextNode}=require("./aiOrdinaryContext");
-const {allowed}=require("./aiDeveloperInspector");
+const {allowedOwnerChat}=require("./aiOwnerChatAccess");
 const {normalizeResult}=require("./aiConsoleResult");
 const FIELDS=new Set(["m.quoted","m.quoted.text","m.quoted.mtype","m.chat","m.sender"]);
 function parseInspection(text){
@@ -21,7 +21,7 @@ function quotedView(ctx){
     return {mtype,text:typeof text==="string"?text.slice(0,2400):"",hasMedia:!["conversation","extendedTextMessage"].includes(mtype)};
 }
 function inspectExpression(ctx,field,{now=Date.now}={}){
-    if(!allowed(ctx)||ctx.sender!==ctx.chat||!FIELDS.has(field))return "Inspeção disponível somente no privado do dono.";
+    if(!allowedOwnerChat(ctx)||!(ctx.isGroup===false&&ctx.sender===ctx.chat||ctx.isGroup===true&&ctx.sender===ctx.message.key.participant)||!FIELDS.has(field))return "Inspeção disponível somente ao dono autenticado.";
     const started=now();
     let value;
     if(field==="m.chat")value=ctx.chat;
