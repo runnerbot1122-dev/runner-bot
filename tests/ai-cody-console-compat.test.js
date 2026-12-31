@@ -24,3 +24,20 @@ test("prepares only the current chat and preserves the quoted sticker",async()=>
  const sendCard=await prepare(c,parseMedia(card),{getImage:async()=>Buffer.alloc(4),resize:async()=>Buffer.from([255,216,255,217])});
  await sendCard();assert.equal(calls[1][0],chat);assert.deepEqual(calls[1][1].buttons,[{id:"7menu",text:"Menu"}]);
 });
+
+test("opted-in direct CODY media needs no per-session activation and respects wa off",async()=>{
+ const {createConsoleRouter}=require("../src/utils/aiConsoleRouter");
+ const r=createConsoleRouter({enabled:true,autoActivate:true,enableBridge:true,directGroupDelivery:true});
+ let seq=0;
+ const c=(text,overrides={})=>{const v=ctx(text);v.message.key.id=String(++seq);return {...v,...overrides};};
+ // Invalid payload is deliberately used to verify the routing gate without network I/O.
+ const invalid="$ await sock.sendLocationButtonCard(m.chat,{})";
+ assert.match((await r.handle(c(invalid))).text,/Sintaxe de mídia inválida/);
+ assert.deepEqual(await r.handle(c(invalid,{isOwner:false})),{handled:false});
+ await r.handle(c("7console wa off"));
+ assert.match((await r.handle(c(invalid))).text,/WhatsApp desativado/);
+ await r.handle(c("7console wa on"));
+ assert.match((await r.handle(c(invalid))).text,/Sintaxe de mídia inválida/);
+ const disabled=createConsoleRouter({enabled:true,autoActivate:true,enableBridge:true});
+ assert.match((await disabled.handle(c(invalid))).text,/WhatsApp desativado/);
+});

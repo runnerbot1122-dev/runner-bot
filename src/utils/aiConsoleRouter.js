@@ -201,7 +201,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                     if(seen.size>=MAX_SEEN)return reply("Limite de solicitações da console atingido.");
                     seen.set(event,now()+TTL);
                     if(req.kind==="cody_quoted")return {...reply(codyCompat.formatQuoted(ctx)),quoted:true};
-                    if(!enableBridge||!directDelivery(ctx)||!s?.wa)return reply("Runtime WhatsApp desativado. Ative "+ctx.prefix+"console wa on.");
+                    if(!enableBridge||!directDelivery(ctx)||(!s?.wa&&(!autoActivate||s?.codyWaDisabled)))return reply("Runtime WhatsApp desativado. Ative "+ctx.prefix+"console wa on.");
                     let request;
                     try{request=codyCompat.parseMedia(ctx.text);}catch{return reply("Sintaxe de mídia inválida.");}
                     const result=await bridge.sendDirect(ctx,request);
@@ -243,7 +243,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                         ctx.prefix+"console status | js on/off | py on/off | shell on/off | wa on/off | close",
                         "$ <JavaScript CommonJS> | $await ... | $const ... (modo async isolado)",
                         "~ <Python> | ~print(...) ",
-                        ...(autoActivate?["JavaScript, Python e criação de rascunhos ativam a sessão automaticamente. WhatsApp real continua separado."]:[]),
+                        ...(autoActivate?["JavaScript, Python e criação de rascunhos ativam a sessão automaticamente. Mídia CODY aceita envio direto quando habilitado na implantação; wa off suspende o envio nesta sessão."]:[]),
                         "\\ ai context — contrato do projeto | \\ ai provider — catálogo Gemini (privado)",
                         "\\ ai new/edit <arquivo> + tarefa em nova linha",
                         "\\ ai build <arquivo> + JSON {task,cases}",
@@ -275,7 +275,7 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                     if(rest.length||!["js","py","shell","wa"].includes(runtime)||!["on","off"].includes(action))return reply("Uso: "+ctx.prefix+"console status | js on/off | py on/off | shell on/off | wa on/off | close");
                     if(action==="on"&&runtime==="wa"&&enableBridge!==true)return reply("Runtime WhatsApp indisponível.");
                     if(action==="on"&&["js","py"].includes(runtime)&&typeof runDraft!=="function")return reply("Worker isolado indisponível; runtime não ativado.");
-                    if(!s&&action==="off")return reply(status(s));
+                    if(!s&&action==="off"&&!(runtime==="wa"&&autoActivate&&enableBridge&&directDelivery(ctx)))return reply(status(s));
                     if(!s){
                         if(sessions.size>=MAX_SESSIONS)return reply("Limite de sessões atingido.");
                         s=newSession();
@@ -290,7 +290,8 @@ function createConsoleRouter({enabled=false,now=Date.now,runDraft,directPrivateR
                     }
                     if(action==="off"&&runtime==="wa"&&s.delivery){bridge.cancel(ctx,s.delivery.id);s.delivery=null;s.deliveryContext=null;}
                     s[runtime]=action==="on";s.expiresAt=now()+TTL;
-                    if(!s.js&&!s.py&&!s.shell&&!s.wa)await close(key,s);
+                    if(runtime==="wa"&&autoActivate&&enableBridge&&directDelivery(ctx))s.codyWaDisabled=action==="off";
+                    if(!s.js&&!s.py&&!s.shell&&!s.wa&&!s.codyWaDisabled)await close(key,s);
                     return reply(status(s));
                 }
                 s.expiresAt=now()+TTL;
