@@ -179,3 +179,30 @@ test("CODY read-only paths reject prototype and executable access",()=>{
  assert.equal(kind("$m.key.id"),"cody_quoted");
  assert.throws(()=>resolveContext({...c,isOwner:false,text:"$m.key.id"}),/forbidden/);
 });
+
+test("quoted context prefers original envelope quote over empty normalized contextInfo",()=>{
+ const {quotedSnapshot,contextSnapshot,resolveContext}=require("../src/utils/aiCodyConsoleCompat");
+ const m=ctx("$m.quoted.text");
+ m.message.message={
+  extendedTextMessage:{
+   text:"outer command",
+   contextInfo:{participant:sender,stanzaId:"outer-quote",quotedMessage:{conversation:"reference"}}
+  },
+  imageMessage:{caption:"photo",contextInfo:{}}
+ };
+ assert.equal(quotedSnapshot(m).text,"reference");
+ assert.equal(quotedSnapshot(m).id,"outer-quote");
+ assert.equal(resolveContext(m),"reference");
+ assert.equal(contextSnapshot(m).text,"outer command");
+});
+test("quoted context prioritizes actual quote over mentions in another fallback envelope",()=>{
+ const {quotedSnapshot,contextSnapshot}=require("../src/utils/aiCodyConsoleCompat");
+ const m=ctx("$m.quoted");
+ m.message.message={
+  imageMessage:{caption:"photo",contextInfo:{mentionedJid:[sender]}},
+  extendedTextMessage:{text:"outer",contextInfo:{participant:sender,quotedMessage:{extendedTextMessage:{text:"quoted original"}}}}
+ };
+ assert.equal(quotedSnapshot(m).text,"quoted original");
+ assert.equal(quotedSnapshot(m).sender,sender);
+ assert.deepEqual(contextSnapshot(m).mentionedJid,[]);
+});
