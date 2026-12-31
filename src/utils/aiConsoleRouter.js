@@ -754,9 +754,9 @@ async function sendBuildProgress(ctx,stage,{groupAllowed=process.env.BOT_DEV_GRO
 }
 let router,routerInit;
 async function processConsoleMessage(ctx){
-    if(process.env.BOT_DEV_CONSOLE!=="true")return false;
+    if(process.env.BOT_DEV_CONSOLE==="false")return false;
     // Group sandbox access requires explicit deployment opt-in.
-    if(process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox"&&ctx.isGroup&&process.env.BOT_DEV_GROUP_RUNTIME!=="true"){
+    if(process.env.BOT_DEV_WORKER_PROVIDER==="railway-sandbox"&&ctx.isGroup&&process.env.BOT_DEV_GROUP_RUNTIME!=="true"&&requestKind(ctx)?.kind!=="cody_quoted"&&requestKind(ctx)?.kind!=="control"){
         if(ctx.isOwner===true&&requestKind(ctx)){await ctx.reply("Console com sandbox disponível somente no privado.");return true;}
         return false;
     }
