@@ -15,7 +15,7 @@ function source(text){return typeof text==="string"&&text[0]==="$"?text.slice(1)
 function kind(text){
  const s=source(text);
  if(!s)return null;
- if(/^m\.quoted\s*;?$/.test(s))return "cody_quoted";
+ if(/^m(?:\.(?:quoted(?:\.(?:text|mtype|sender|chat|key|id|fromMe|mentionedJid|participant|from))?|sender|chat|key|isGroup|mentionedJid|pushName|text|mtype|fromMe|id))\s*;?$/.test(s))return "cody_quoted";
  if(s.includes("sock.sendLocationButtonCard")||s.includes("stickerAudio")&&s.includes("sock.sendMessage"))return "cody_media";
  return null;
 }
@@ -137,13 +137,49 @@ function quotedSnapshot(ctx){
  if(!info?.quotedMessage)return null;
  const q=info.quotedMessage;
  const mtype=Object.keys(q)[0]||"unknown";
- const core=q[mtype]||{};
- const rawText=typeof q.conversation==="string"?q.conversation:typeof core.text==="string"?core.text:typeof core.caption==="string"?core.caption:undefined;
- const data=safeQuoted(q);
- const out={mtype,...(rawText===undefined?{}:{text:rawText.slice(0,1200)}),message:data};
- if(typeof info.participant==="string")out.participant=info.participant;
- if(typeof info.stanzaId==="string")out.id=info.stanzaId;
+ const raw=q[mtype];
+ const core=raw&&typeof raw==="object"?raw:{};
+ const rawText=typeof raw==="string"?raw:typeof q.conversation==="string"?q.conversation:typeof core.text==="string"?core.text:typeof core.caption==="string"?core.caption:typeof core.contentText==="string"?core.contentText:typeof core.selectedDisplayText==="string"?core.selectedDisplayText:typeof core.title==="string"?core.title:"";
+ const sender=typeof info.participant==="string"?info.participant:null;
+ const chat=typeof info.remoteJid==="string"?info.remoteJid:ctx.chat;
+ const id=typeof info.stanzaId==="string"?info.stanzaId:null;
+ const key={remoteJid:chat,participant:sender,fromMe:false,id};
+ const mentionedJid=Array.isArray(info.mentionedJid)?info.mentionedJid.filter(x=>typeof x==="string").slice(0,50):[];
+ const data=safeQuoted(core);
+ const out={
+  ...(data&&typeof data==="object"&&!Array.isArray(data)?data:{}),
+  mtype,text:rawText.slice(0,1200),message:safeQuoted(q),
+  key,id,chat,sender,from:ctx.isGroup?sender:chat,participant:sender,fromMe:false,
+  isBaileys:typeof id==="string"&&id.startsWith("BAE5")&&id.length===16,
+  mentionedJid
+ };
  return out;
+}
+function contextSnapshot(ctx){
+ if(!allowedOwnerChat(ctx))throw Error("forbidden");
+ const msg=ctx.message||{},key=msg.key||{};
+ const content=msg.message||{},type=Object.keys(content)[0]||null;
+ const core=type?content[type]:null;
+ const body=typeof ctx.text==="string"?ctx.text:typeof content.conversation==="string"?content.conversation:typeof core?.text==="string"?core.text:typeof core?.caption==="string"?core.caption:"";
+ const info=quotedContext(msg)||core?.contextInfo;
+ const mentionedJid=Array.isArray(info?.mentionedJid)?info.mentionedJid.filter(x=>typeof x==="string").slice(0,50):[];
+ return {
+  id:key.id||null,chat:ctx.chat,sender:ctx.sender,isGroup:ctx.isGroup===true,
+  fromMe:key.fromMe===true,pushName:typeof msg.pushName==="string"?msg.pushName:"",
+  mtype:type,text:body.slice(0,1200),
+  key:{id:key.id||null,remoteJid:key.remoteJid||ctx.chat,fromMe:key.fromMe===true,...(typeof key.participant==="string"?{participant:key.participant}:{})},
+  mentionedJid,quoted:quotedSnapshot(ctx)
+ };
+}
+const CONTEXT_PATH=/^m(?:\.(?:quoted(?:\.(?:text|mtype|sender|chat|key|id|fromMe|mentionedJid|participant|from))?|sender|chat|key|isGroup|mentionedJid|pushName|text|mtype|fromMe|id))?$/;
+function resolveContext(ctx){
+ const source=typeof ctx.text==="string"?ctx.text.slice(1).trim().replace(/;$/,"").trim():"";
+ if(!CONTEXT_PATH.test(source))throw Error("invalid_cody_context");
+ const snapshot=contextSnapshot(ctx);
+ const steps=source.split(".").slice(1);
+ let value=snapshot;
+ for(const step of steps)value=value==null?undefined:Object.hasOwn(Object(value),step)?value[step]:undefined;
+ return value===undefined?null:value;
 }
 function formatResult(value,ms=0,{error=false}={}){
  const title=error?"*✘ Error*":"*⚉ Result*";
@@ -154,7 +190,7 @@ function formatResult(value,ms=0,{error=false}={}){
 }
 function formatQuoted(ctx){
  const start=performance.now();
- const value=quotedSnapshot(ctx);
+ const value=resolveContext(ctx);
  return formatResult(value,performance.now()-start);
 }
-module.exports={kind,parseMedia,formatQuoted,formatResult,quotedSnapshot,safeQuoted};
+module.exports={kind,parseMedia,formatQuoted,formatResult,quotedSnapshot,contextSnapshot,resolveContext,safeQuoted};

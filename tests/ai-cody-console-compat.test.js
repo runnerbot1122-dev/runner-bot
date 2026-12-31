@@ -68,3 +68,34 @@ test("quoted message extraction works for image captions and ephemeral wrappers"
  assert.equal(snap.message.imageMessage.mediaKey,undefined);
  assert.doesNotMatch(formatQuoted(m),/secret|hidden/);
 });
+
+test("CODY context exposes original quoted fields as direct paths",()=>{
+ const {resolveContext,quotedSnapshot,contextSnapshot}=require("../src/utils/aiCodyConsoleCompat");
+ const c=ctx("$m.quoted.text");
+ c.message.pushName="Sender";
+ c.message.message.extendedTextMessage.contextInfo.stanzaId="ABC";
+ c.message.message.extendedTextMessage.contextInfo.participant=sender;
+ c.message.message.extendedTextMessage.contextInfo.mentionedJid=[sender];
+ assert.equal(resolveContext(c),"hello");
+ const quoted=quotedSnapshot(c);
+ assert.equal(quoted.text,"hello");
+ assert.equal(quoted.mtype,"extendedTextMessage");
+ assert.equal(quoted.sender,sender);
+ assert.equal(quoted.key.id,"ABC");
+ assert.equal(quoted.chat,chat);
+ assert.deepEqual(quoted.mentionedJid,[sender]);
+ assert.equal(quoted.id,"ABC");
+ assert.equal(contextSnapshot({...c,text:"$m"}).pushName,"Sender");
+ assert.equal(resolveContext({...c,text:"$m.sender"}),sender);
+ assert.equal(resolveContext({...c,text:"$m.isGroup"}),true);
+ assert.equal(resolveContext({...c,text:"$m.quoted.mtype"}),"extendedTextMessage");
+ assert.equal(resolveContext({...c,text:"$m.quoted.key"}).id,"ABC");
+});
+test("context contract denies arbitrary expressions and non-owner callers",()=>{
+ const {resolveContext,kind}=require("../src/utils/aiCodyConsoleCompat");
+ const c=ctx("$m.quoted.text");
+ for(const text of ["$m.constructor","$m.quoted.__proto__","$m.quoted.download()","$process.env","$m[\"key\"]"])
+   assert.equal(kind(text),null);
+ assert.throws(()=>resolveContext({...c,isOwner:false}),/forbidden/);
+ assert.equal(resolveContext({...c,text:"$m.quoted.sender"}),null);
+});
