@@ -17,14 +17,12 @@ function createSandboxWorker({createSandbox,root=path.resolve(__dirname,"../..")
         const request={language:draft.language,source:draft.source,hash:draft.hash};
         active=true;
         let box;
-        try{
-            // Read only reviewed runtime sources, not the repository or host environment.
+        try{   
             const sources=await Promise.all(FILES.map(f=>fs.readFile(path.join(root,f),"utf8")));
             box=await createSandbox({networkIsolation:"ISOLATED",idleTimeoutMinutes:5,resources:{cpu:2,memoryGB:1}});
             if(box.networkIsolation!=="ISOLATED")throw Error("runner_unavailable");
             for(let i=0;i<FILES.length;i++)await box.files.write(ROOT+"/"+FILES[i],sources[i],{mode:0o600});
             await box.files.write(ROOT+"/request.json",JSON.stringify(request),{mode:0o600});
-            // Images must already exist in the prepared sandbox/checkpoint. Never execute raw draft as shell.
             const response=await box.exec(COMMAND,{ephemeral:true,timeoutSec:40,maxOutputBytes:32768});
             if(response.exitCode!==0||response.truncated||response.timedOut||typeof response.stdout!=="string"||Buffer.byteLength(response.stdout)>32768)throw Error("runner_unavailable");
             const parsed=JSON.parse(response.stdout);
