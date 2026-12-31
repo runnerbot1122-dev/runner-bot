@@ -357,6 +357,44 @@ async function handler(sock, m, opcoes = {}) {
         const permissoes = await getPermissions(sock, chat, remetente, [identidade.jid, identidade.lid]);
         const isAdmin = permissoes.admin || permissoes.owner;
 
+        // handler.js — inserir após:
+// const isAdmin = permissoes.admin || permissoes.owner;
+
+// Interceptação do console JS via "$" (padrão CODY)
+// Roda antes do parse de prefixo, do soadm e das automações.
+if (texto.trimStart().startsWith("$") && permissoes.owner === true) {
+    const code = texto.trimStart().slice(1).trim();
+
+    if (!code) {
+        await replyNYX(
+            { sock, chat, message: m, sender: remetente },
+            "Uso: $ <código JavaScript>",
+            "bot"
+        );
+        return;
+    }
+
+    const ctxEval = {
+        sock,
+        m,
+        chat,
+        sender: remetente,
+        isOwner: true,
+        replyNYX: (txt) => replyNYX({ sock, chat, message: m, sender: remetente }, txt, "bot"),
+        rawText: texto,
+        prefix: "$",
+        command: "eval",
+        args: [code],
+    };
+
+    const { runEval } = require("../commands/owner/console");
+    try {
+        await runEval(ctxEval, code);
+    } catch (e) {
+        console.error("[console] Erro:", e);
+    }
+    return;
+}
         if (chat.endsWith("@g.us") && soadm.status(chat) && !isAdmin) {
             const prefixoPrincipal = getSetting(chat, "prefix") || config.prefix;
             const extras = getSetting(chat, "extrasPrefixos") || [];
