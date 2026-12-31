@@ -1,5 +1,4 @@
 "use strict";
-// Transport adapter only: disabled until an explicitly provisioned SDK factory is supplied.
 const fs=require("node:fs/promises");
 const path=require("node:path");
 const crypto=require("node:crypto");
