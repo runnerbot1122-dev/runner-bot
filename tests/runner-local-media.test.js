@@ -1,45 +1,51 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict");
 const fs=require("node:fs/promises"),path=require("node:path"),os=require("node:os");
-const {Readable}=require("node:stream");
-const {createLocalMedia,convertMp3}=require("../src/utils/runnerLocalMedia");
-const id="abcdefghijk",link="https://www.youtube.com/watch?v="+id;
-const first={videoId:id,title:"Synthetic track",author:{name:"Fixture"},seconds:1};
-const second={...first,videoId:"12345678901",title:"Other"};
-test("local search selects first result without API credentials, per-video allowlist or owner context",async()=>{
- const queries=[];
- const local=createLocalMedia({search:async q=>{queries.push(q);return typeof q==="string"?{videos:[first,second]}:first;}});
- const tracks=await local.searchTracks("fixture");
- assert.equal(tracks.length,1);assert.equal(tracks[0].videoId,id);
- assert.equal(tracks[0].link,link);assert.equal(tracks[0].duration_ms,1000);
- assert.equal((await local.searchTracks(link))[0].videoId,id);
- assert.deepEqual(queries,["fixture",{videoId:id}]);
+const {convertMp3}=require("../src/utils/runnerLocalMedia");
+const {safeError,createDeadlineCall,boundedAudio,verifyMp3}=require("../src/utils/runnerAudioResponseSafety");
+
+// These tests replace obsolete Ytdl-specific injection assertions. They do
+// not claim that a live external provider works or contact any media website.
+test("sanitizes external errors and preserves documented timeout and size codes",()=>{
+ const e=safeError(Object.assign(Error("https://private.invalid/token"),{code:"SECRET"}),"PLAY_LOCAL_DOWNLOAD_FAILED");
+ assert.equal(e.code,"PLAY_LOCAL_DOWNLOAD_FAILED");assert.equal(e.message,e.code);
+ assert.equal(safeError({code:"PLAY_MP3_TOO_LARGE"},"PLAY_LOCAL_DOWNLOAD_FAILED").code,"PLAY_MP3_TOO_LARGE");
+ const c=new AbortController();c.abort();
+ assert.equal(safeError(Error("fixture"),"PLAY_SEARCH_FAILED",c.signal).code,"PLAY_LOCAL_TIMEOUT");
 });
-test("local audio pipeline uses v5 metadata, one stream, private temporary paths and cleans up",async()=>{
- const raw=Buffer.from("synthetic source"),mp3=Buffer.from("synthetic conversion");
- let input,output,downloads=0;
- class Ytdl{
-  async getInfo(url,options){assert.equal(url,link);assert.ok(options.signal);return {videoDetails:{id,title:"Synthetic",lengthSeconds:1,author:{name:"Fixture"}},formats:[{hasAudio:true,hasVideo:false}]};}
-  download(info,options){downloads++;assert.equal(info.videoDetails.id,id);assert.equal(options.quality,1);assert.equal(options.filter.hasVideo,false);return Readable.from([raw]);}
- }
- const local=createLocalMedia({loadSdk:async()=>({Ytdl,Quality:{HighestAudio:1}}),convert:async(i,o)=>{input=i;output=o;assert.deepEqual(await fs.readFile(i),raw);assert.equal((await fs.stat(i)).mode&0o777,0o600);await fs.writeFile(o,mp3);}});
- const result=await local.downloadTrack(link);
- assert.equal(downloads,1);assert.deepEqual(result.buffer,mp3);assert.equal(result.mimetype,"audio/mpeg");assert.equal(result.fileName,"Synthetic.mp3");
- await assert.rejects(fs.stat(input),{code:"ENOENT"});await assert.rejects(fs.stat(output),{code:"ENOENT"});
+test("deadline releases caller but retains pending SDK slot until it settles",async()=>{
+ const call=createDeadlineCall(),c=new AbortController();
+ let resolve,started;const begin=new Promise(r=>{started=r;});
+ const operation=call(()=>{started();return new Promise(r=>{resolve=r;});},c.signal);
+ await begin;c.abort();await assert.rejects(operation,{code:"PLAY_LOCAL_TIMEOUT"});
+ await assert.rejects(call(()=>42,new AbortController().signal),{code:"PLAY_BUSY"});
+ resolve(1);await new Promise(r=>setImmediate(r));
+ assert.equal(await call(()=>42,new AbortController().signal),42);
 });
-test("local backend rejects invalid video URLs, unavailable formats and sanitizes SDK failures",async()=>{
- let downloads=0;
- class Ytdl{
-  async getInfo(){return {videoDetails:{id,lengthSeconds:1},formats:[{hasAudio:true,hasVideo:false,isDrm:true}]};}
-  download(){downloads++;return Readable.from([]);}
- }
- const local=createLocalMedia({loadSdk:async()=>({Ytdl,Quality:{HighestAudio:1}})});
- await assert.rejects(local.downloadTrack("https://example.invalid/private"),{code:"PLAY_INVALID_VIDEO"});
- await assert.rejects(local.downloadTrack(link),{code:"PLAY_NO_AUDIO"});
- assert.equal(downloads,0);
- const broken=createLocalMedia({loadSdk:async()=>{throw Error("private fixture");}});
- await assert.rejects(broken.downloadTrack(link),error=>error.code==="PLAY_LOCAL_DOWNLOAD_FAILED"&&!error.message.includes("private fixture"));
+test("deadline call propagates failure without retry and permits next independent call",async()=>{
+ const call=createDeadlineCall(),signal=new AbortController().signal;let attempts=0;
+ await assert.rejects(call(()=>{attempts++;throw Error("fixture");},signal),/fixture/);
+ assert.equal(attempts,1);assert.equal(await call(()=>42,signal),42);
 });
+test("bounded reader accepts a complete small payload and rejects malformed lengths",async()=>{
+ assert.deepEqual(await boundedAudio(new Response(Buffer.from("fixture"))),Buffer.from("fixture"));
+ await assert.rejects(boundedAudio(new Response("x",{headers:{"content-length":"12"}})),{code:"PLAY_MP3_INVALID"});
+ await assert.rejects(boundedAudio(new Response("x",{headers:{"content-length":String(12*1024*1024)}})),{code:"PLAY_MP3_TOO_LARGE"});
+});
+test("bounded reader cancels streams that exceed the memory budget without Content-Length",async()=>{
+ let cancelled=false;
+ const stream=new ReadableStream({pull(controller){controller.enqueue(new Uint8Array(6*1024*1024));},cancel(){cancelled=true;}});
+ await assert.rejects(boundedAudio(new Response(stream)),{code:"PLAY_MP3_TOO_LARGE"});
+ assert.equal(cancelled,true);
+});
+test("FFprobe verifies actual synthetic MP3 and rejects non-audio bytes",async t=>{
+ const {spawnSync,execFileSync}=require("node:child_process");
+ if(["ffmpeg","ffprobe"].some(bin=>spawnSync(bin,["-version"],{timeout:5000}).status!==0))return t.skip("local media binaries unavailable");
+ const audio=execFileSync("ffmpeg",["-nostdin","-v","error","-f","lavfi","-i","sine=frequency=440:duration=1","-c:a","libmp3lame","-f","mp3","pipe:1"],{timeout:15000,maxBuffer:1024*1024});
+ await verifyMp3(audio,AbortSignal.timeout(10000));
+ await assert.rejects(verifyMp3(Buffer.from("not an MP3"),AbortSignal.timeout(10000)),{code:"PLAY_MP3_INVALID"});
+});
+
 test("local FFmpeg conversion validates actual MP3 from synthetic PCM WAV",async t=>{
  const {spawnSync}=require("node:child_process");
  if(["ffmpeg","ffprobe"].some(bin=>spawnSync(bin,["-version"],{timeout:5000}).status!==0))return t.skip("local media binaries unavailable");
@@ -52,43 +58,4 @@ test("local FFmpeg conversion validates actual MP3 from synthetic PCM WAV",async
   await fs.writeFile(input,wav);
   await convertMp3(input,output,AbortSignal.timeout(15000));assert.ok((await fs.stat(output)).size>0);
  }finally{await fs.rm(dir,{recursive:true,force:true});}
-});
-
-test("local diagnostic retains safe provider code and stage without raw messages or URLs",async()=>{
- class Ytdl{async getInfo(){throw Object.assign(Error("https://private.invalid/token"),{code:"REQUEST_FAILED",cause:Object.assign(Error("secret"),{code:"ECONNRESET",status:503})});}}
- const local=createLocalMedia({loadSdk:async()=>({Ytdl,Quality:{HighestAudio:1}})});
- await assert.rejects(local.downloadTrack(link),e=>e.code==="PLAY_LOCAL_DOWNLOAD_FAILED"&&e.localPhase==="metadata"&&e.providerCode==="REQUEST_FAILED"&&e.providerCause==="ECONNRESET"&&e.status===503&&!JSON.stringify(e).includes("secret")&&!e.message.includes("private.invalid"));
- const broken=createLocalMedia({loadSdk:async()=>{throw Object.assign(Error("private"),{code:"ERR_MODULE_NOT_FOUND"});}});
- await assert.rejects(broken.downloadTrack(link),e=>e.localPhase==="sdk_import"&&e.providerCode==="ERR_MODULE_NOT_FOUND");
-});
-
-test("local media reuses one SDK instance across successful independent calls",async()=>{
- let loads=0,constructs=0,lookups=0;
- class Ytdl{
-  constructor(){constructs++;}
-  async getInfo(){lookups++;return {videoDetails:{id,lengthSeconds:1},formats:[{hasAudio:true,hasVideo:false}]};}
-  download(){return Readable.from([Buffer.from("fixture")]);}
- }
- const local=createLocalMedia({loadSdk:async()=>{loads++;return {Ytdl,Quality:{HighestAudio:1}};},convert:async(i,o)=>fs.writeFile(o,"fixture mp3")});
- await local.downloadTrack(link);await local.downloadTrack(link);
- assert.equal(loads,1);assert.equal(constructs,1);assert.equal(lookups,2);
-});
-test("provider BOT_CHECK is propagated without retry or replacement client",async()=>{
- let loads=0,lookups=0,downloads=0;
- class Ytdl{
-  async getInfo(){lookups++;throw Object.assign(Error("provider refused"),{code:"BOT_CHECK"});}
-  download(){downloads++;return Readable.from([]);}
- }
- const local=createLocalMedia({loadSdk:async()=>{loads++;return {Ytdl,Quality:{HighestAudio:1}};}});
- await assert.rejects(local.downloadTrack(link),e=>e.localPhase==="metadata"&&e.providerCode==="BOT_CHECK");
- assert.equal(loads,1);assert.equal(lookups,1);assert.equal(downloads,0);
-});
-test("failed SDK initialization does not cache a broken instance",async()=>{
- let loads=0;
- class Ytdl{
-  async getInfo(){return {videoDetails:{id,lengthSeconds:1},formats:[{hasAudio:true,hasVideo:false,isDrm:true}]};}
- }
- const local=createLocalMedia({loadSdk:async()=>{if(++loads===1)throw Object.assign(Error("fixture"),{code:"ERR_MODULE_NOT_FOUND"});return {Ytdl,Quality:{HighestAudio:1}};}});
- await assert.rejects(local.downloadTrack(link),e=>e.localPhase==="sdk_import");
- await assert.rejects(local.downloadTrack(link),{code:"PLAY_NO_AUDIO"});assert.equal(loads,2);
 });
