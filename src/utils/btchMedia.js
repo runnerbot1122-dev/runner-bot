@@ -1,9 +1,10 @@
 // src/utils/btchMedia.js
 "use strict";
 
-const { yts, youtube } = require("btch-downloader");
+const { youtube } = require("btch-downloader");
+const yts = require("yt-search");
 const {safeError,createDeadlineCall,boundedAudio,verifyMp3}=require("./runnerAudioResponseSafety");
-const searchCall=createDeadlineCall(),mediaCall=createDeadlineCall();
+const mediaCall=createDeadlineCall();
 
 /**
  * Cria um erro com a propriedade `code` para ser tratado pelo runnerMediaFlow.
@@ -12,33 +13,48 @@ function fail(code) {
   return Object.assign(new Error(code), { code });
 }
 
-/**
- * Pesquisa faixas no YouTube usando btch-downloader.
- * @param {string} query - Termo de busca.
- * @returns {Promise<Array>} Lista de objetos "track".
- */
-async function searchTracks(query) {
-  const signal=AbortSignal.timeout(20000);
+// The locked BTCH release has no search export. Keep search on the existing
+// metadata-only dependency and preserve the previous direct-video lookup.
+function searchVideoId(value) {
+  if (typeof value !== "string") return null;
+  if (/^[A-Za-z0-9_-]{11}$/.test(value)) return value;
   try {
-    const results = await searchCall(()=>yts(query),signal);
-    // O formato de retorno pode variar. Supomos que `results.videos` seja o array.
-    const videos = results?.videos || results?.data || [];
-    if (!videos.length) return [];
-
-    return videos.map(video => ({
-      videoId: video.videoId,
-      title: video.title,
-      artist: video.author?.name || video.author || "Desconhecido",
-      link: `https://www.youtube.com/watch?v=${video.videoId}`,
-      duration_ms: (video.duration?.seconds || video.seconds || 0) * 1000,
-      thumbnailUrl: video.thumbnailUrl || `https://i.ytimg.com/vi/${video.videoId}/hqdefault.jpg`,
-    }));
-  } catch (error) {
-    const safe=safeError(error,"PLAY_SEARCH_FAILED",signal);
-    console.error("[btchMedia] search",safe.code);
-    throw safe;
-  }
+    const u = new URL(value);
+    if (u.protocol !== "https:" || u.username || u.password || u.port) return null;
+    const id = u.hostname === "youtu.be" ? u.pathname.slice(1)
+      : ["www.youtube.com","youtube.com","m.youtube.com"].includes(u.hostname) && u.pathname === "/watch" ? u.searchParams.get("v") : null;
+    return /^[A-Za-z0-9_-]{11}$/.test(id || "") ? id : null;
+  } catch { return null; }
 }
+function createSearchTracks(search = yts) {
+  const searchCall = createDeadlineCall();
+  return async function searchTracks(query) {
+    if (typeof query !== "string" || !query.trim() || query.length > 200) throw fail("PLAY_QUERY_TOO_LONG");
+    const direct = searchVideoId(query.trim());
+    const signal = AbortSignal.timeout(20000);
+    try {
+      const results = await searchCall(() => search(direct ? {videoId: direct} : query), signal);
+      const videos = direct ? (results ? [results] : []) : Array.isArray(results?.videos) ? results.videos : [];
+      return videos.map(video => {
+        const id = searchVideoId(video?.videoId || video?.url);
+        if (!id || (direct && id !== direct)) throw fail("PLAY_SEARCH_FAILED");
+        return {
+          videoId: id,
+          title: video.title,
+          artist: video.author?.name || video.author || "Desconhecido",
+          link: "https://www.youtube.com/watch?v=" + id,
+          duration_ms: (video.duration?.seconds || video.seconds || 0) * 1000,
+          thumbnailUrl: video.thumbnailUrl || video.thumbnail || "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg",
+        };
+      });
+    } catch (error) {
+      const safe = safeError(error, "PLAY_SEARCH_FAILED", signal);
+      console.error("[btchMedia] search", safe.code);
+      throw safe;
+    }
+  };
+}
+const searchTracks = createSearchTracks();
 
 /**
  * Obtém o link de download de áudio e baixa o arquivo.
@@ -91,4 +107,4 @@ async function downloadTrack(link) {
   }finally{downloadActive=false;}
 }
 
-module.exports = { searchTracks, downloadTrack };
+module.exports = { searchTracks, downloadTrack, createSearchTracks };
