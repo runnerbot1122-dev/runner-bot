@@ -54,7 +54,7 @@ test("unknown command runner result never claims execution succeeded",async()=>{
 });
 test("real loader exposes reviewed commands and legacy translation preserves AI controls",()=>{
     const {getRegistry}=require("../src/utils/aiCommandRegistry");
-    assert.deepEqual(getRegistry().list(ctx).map(x=>x.name),["show_ai_menu","show_menu","roll_dice","choose_option","flip_coin","random_joke","random_phrase","color_palette","bar_chart","style_text","calculate","generate_qr","random_advice","motivation","multiplication_table","make_nickname","bot_ping"]);
+    assert.deepEqual(getRegistry().list(ctx).map(x=>x.name),["show_ai_menu","show_menu","roll_dice","choose_option","flip_coin","random_joke","random_phrase","color_palette","bar_chart","style_text","calculate","generate_qr","random_advice","motivation","multiplication_table","make_nickname","show_download_menu","show_games_menu","show_utilities_menu","show_image_effects_menu","query_weather","translate_text","bot_ping"]);
     for(const command of ["chatbot","modoia","memoriaia","ia","gpt"]){
         const c={command,args:["off"]};normalizeCommandArguments(c);assert.deepEqual(c.args,["off"]);
     }

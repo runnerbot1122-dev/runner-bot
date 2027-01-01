@@ -41,10 +41,12 @@ module.exports = {
 ╚═━═━═━═━ ᴅᴇᴠ ᴇᴢ ━═━═━═━✰`;
 
             await replyNYX(ctx, texto, "bot");
+            return {ok:true};
 
         } catch (error) {
             console.error("[CLIMA] Erro:", error.message);
             await replyNYX(ctx, "❌ Não consegui buscar o clima para essa cidade.", "bot");
+            return {ok:false};
         }
     }
 };

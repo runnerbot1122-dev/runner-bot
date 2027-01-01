@@ -27,6 +27,12 @@ const TOOLS=Object.freeze([
     Object.freeze({name:"motivation",command:"motivacao",description:"Envia uma mensagem motivacional curta do catálogo do bot.",schema:{type:"object",properties:{},required:[],additionalProperties:false}}),
     Object.freeze({name:"multiplication_table",command:"tabela",description:"Gera a tabuada de um inteiro de -1000 a 1000 explicitamente solicitado.",schema:{type:"object",properties:{number:{type:"string",minLength:1,maxLength:5}},required:["number"],additionalProperties:false}}),
     Object.freeze({name:"make_nickname",command:"fazernick",description:"Gera seis versões decorativas de um apelido informado pelo usuário.",schema:{type:"object",properties:{text:{type:"string",minLength:1,maxLength:80}},required:["text"],additionalProperties:false}}),
+    Object.freeze({"name":"show_download_menu","command":"menudownload","category":"menu","description":"Envia o menu original de downloads, sem baixar mídia.","schema":{"type":"object","properties":{},"required":[],"additionalProperties":false}}),
+    Object.freeze({"name":"show_games_menu","command":"menubrincadeiras","category":"menu","description":"Envia o menu original de brincadeiras.","schema":{"type":"object","properties":{},"required":[],"additionalProperties":false}}),
+    Object.freeze({"name":"show_utilities_menu","command":"menucons","category":"menu","description":"Envia o menu original de consultas.","schema":{"type":"object","properties":{},"required":[],"additionalProperties":false}}),
+    Object.freeze({"name":"show_image_effects_menu","command":"efeitosimg","category":"menu","description":"Envia o menu original de efeitos de imagem.","schema":{"type":"object","properties":{},"required":[],"additionalProperties":false}}),
+    Object.freeze({"name":"query_weather","command":"clima","description":"Consulta clima atual de uma cidade explicitamente indicada no pedido; não deduza localização.","schema":{"type":"object","properties":{"city":{"type":"string","minLength":1,"maxLength":100}},"required":["city"],"additionalProperties":false}}),
+    Object.freeze({"name":"translate_text","command":"traduzir","description":"Traduz texto literalmente fornecido no pedido atual, para o idioma solicitado. Não use histórico ou texto citado.","schema":{"type":"object","properties":{"language":{"type":"string","enum":["pt","en","es","fr","de","it","ja","ko","ru","ar","zh-CN"]},"text":{"type":"string","minLength":1,"maxLength":1000}},"required":["language","text"],"additionalProperties":false}}),
     Object.freeze({name:"bot_ping",command:"ping",description:"Executa o comando de teste de resposta do bot; não é um teste de saúde da infraestrutura.",schema:{type:"object",properties:{},required:[],additionalProperties:false}})
 ]);
 function fail(code){return Object.assign(Error(code),{code});}
@@ -81,6 +87,14 @@ function validate(tool,args,ctx){
     if(tool.name==="style_text"){
         if(Object.keys(args).length!==2||!["smallcaps","fullwidth","bolinha"].includes(args.style)||typeof args.text!=="string"||!args.text.trim()||args.text.length>200||/[\u0000-\u001f\u007f]/.test(args.text))throw fail("invalid_arguments");
         return [args.style,args.text.trim()];
+    }
+    if(tool.name==="query_weather"){
+        if(Object.keys(args).length!==1||typeof args.city!=="string"||!args.city.trim()||args.city.length>100||! /^[\p{L}\p{M}\p{N} .,'’-]+$/u.test(args.city)||typeof ctx?.text!=="string"||!ctx.text.toLocaleLowerCase().includes(args.city.trim().toLocaleLowerCase()))throw fail("invalid_arguments");
+        return [args.city.trim()];
+    }
+    if(tool.name==="translate_text"){
+        if(Object.keys(args).length!==2||!tool.schema.properties.language.enum.includes(args.language)||typeof args.text!=="string"||!args.text.trim()||args.text.length>1000||/[\u0000-\u001f\u007f]/.test(args.text)||typeof ctx?.text!=="string"||!ctx.text.includes(args.text.trim()))throw fail("invalid_arguments");
+        return [args.language,args.text.trim()];
     }
     if(Object.keys(args).length)throw fail("invalid_arguments");
     return [];
