@@ -51,16 +51,42 @@ async function withContent(options,consume){
  ...(Array.isArray(mentions)&&mentions.length?{mentions}:{}),...(contextInfo?{contextInfo}:{})});
  }finally{await fs.rm(dir,{recursive:true,force:true}).catch(()=>{});}
 }
-async function sendNativeSoundSticker(sock,jid,options){
- if(typeof sock?.sendMessage!=="function"||typeof jid!=="string"||!/^[0-9]+(?:-[0-9]+)?@(s\.whatsapp\.net|lid|g\.us)$/.test(jid))throw Error("GITPLOG_STICKER_CONTEXT_INVALID");
- return withContent(options,async content=>{
-  try{
-   const result=await sock.sendMessage(jid,content,options.quoted?{quoted:options.quoted}:{});
-   // This is evidence from SDK submission, not proof of client playback.
-   console.log("[FIG-SOM] stage=submitted "+JSON.stringify(summarizeSubmittedSound(result)));
-   return result;
+async function sendNativeSoundSticker(sock, jid, options) {
+  if (typeof sock?.sendMessage !== "function" || typeof jid !== "string" || !/^[0-9]+(?:-[0-9]+)?@(s\.whatsapp\.net|lid|g\.us)$/.test(jid)) {
+    throw Error("gitplog_sticker_context_invalid");
   }
-  catch(error){throw Object.assign(Error("Não foi possível confirmar o envio da figurinha com som.",{cause:error}),{code:"GITPLOG_STICKER_SUBMISSION_UNCERTAIN"});}
- });
+  validateMedia(options);
+  const g = require("gitplog");
+  if (typeof sock.waUploadToServer === "function" && typeof sock.relayMessage === "function" && g?.prepareWAMessageMedia && g?.generateWAMessageFromContent) {
+    const { webp, clip, mentions, contextInfo, quoted } = options;
+    const upload = sock.waUploadToServer;
+    const st = await g.prepareWAMessageMedia({ sticker: webp }, { upload });
+    const au = await g.prepareWAMessageMedia({ audio: clip.ogg, ptt: false }, { upload });
+    const sm = st?.stickerMessage, am = au?.audioMessage;
+    if (!sm || !am) throw Error("gitplog_sticker_media_invalid");
+    sm.isAnimated = animatedWebp(webp);
+    sm.width = 512;
+    sm.height = 512;
+    am.ptt = false;
+    am.seconds = clip.seconds;
+    am.waveform = Buffer.isBuffer(clip.waveform) && clip.waveform.length === 64 ? Buffer.from(clip.waveform) : Buffer.alloc(64, 0x40);
+    if (Array.isArray(mentions) && mentions.length) sm.contextInfo = { ...(sm.contextInfo || {}), mentionedJid: mentions };
+    if (contextInfo) sm.contextInfo = { ...(sm.contextInfo || {}), ...contextInfo };
+    sm.audioMessage = am;
+    const full = g.generateWAMessageFromContent(jid, { stickerMessage: sm }, quoted ? { quoted } : {});
+    await sock.relayMessage(jid, full.message, { messageId: full.key.id });
+    console.log("[FIG-SOM] stage=submitted " + JSON.stringify({ shape: "direct", audioPresent: true, audioMediaKeyPresent: Boolean(am.mediaKey?.length), audioLocationPresent: Boolean(am.directPath || am.url), audioSeconds: am.seconds, animated: sm.isAnimated, ptt: am.ptt, waveform: am.waveform.length }));
+    return full;
+  }
+  return withContent(options, async content => {
+    try {
+      const result = await sock.sendMessage(jid, content, options.quoted ? { quoted: options.quoted } : {});
+      console.log("[FIG-SOM] stage=submitted " + JSON.stringify(summarizeSubmittedSound(result)));
+      return result;
+    } catch (err) {
+      throw Object.assign(Error("nao foi possivel confirmar o envio.", { cause: err }), { code: "gitplog_sticker_submission_uncertain" });
+    }
+  });
 }
+
 module.exports={verifyNativeCodec,validateMedia,withContent,sendNativeSoundSticker,animatedWebp,summarizeSubmittedSound};
