@@ -67,6 +67,11 @@ async function answerWithPresence(ctx,provider){
             if(!result.toolDelivered)await sendText(ctx,{text:result.text});
             return;
         }
+        // Explicit native media operations take precedence over media analysis.
+        if(require("./aiSemanticRouter").verifiedMediaIntent(ctx,getBotName())){
+            const result=await require("./aiFunctionCalling").runAgent({ctx,messages:[],provider,fallback:()=>null});
+            if(result){if(!result.toolDelivered)await sendText(ctx,{text:result.text});return;}
+        }
         ctx=require("./aiAddressedMedia").addressedMediaContext(ctx,getBotName());
         const task=multimodal.begin(ctx);
         const freshTopic=/^(?:mudando de assunto|mudei de assunto|outro assunto|agora outro assunto|sobre outro assunto)(?:[\s,:.!?]|$)/iu.test(ctx.text.trim());

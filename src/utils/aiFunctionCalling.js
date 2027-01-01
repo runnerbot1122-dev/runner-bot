@@ -70,6 +70,10 @@ function createAgent({registry,plan=geminiPlan,botName=getBotName,naturalDiagnos
     const orchestrate=createOrchestrator({registry,directCall,botName});
     return async ({ctx,messages,provider,fallback,voiceTranscript,quotedSequenceOnly=false})=>{
         if(ctx.isOwner!==true)return fallback();
+        if(portable&&!quotedSequenceOnly&&typeof voiceTranscript!=="string"){
+            const media=require("./aiSemanticRouter").verifiedMediaIntent(ctx,botName());
+            if(media){const declarations=registry.list(ctx);if(declarations.some(d=>d.name===media.name))return portable({ctx,messages,provider,declarations,fallback,explicitRequest:media,mediaBotName:botName()});}
+        }
         if(quotedSequenceOnly){
             if(!portable)return null;
             const sequence=require("./aiNativeCommandSequence").resolveQuotedSequence(ctx,registry,botName(),{directCall,resolveIntent:require("./aiSemanticRouter").resolveIntent});

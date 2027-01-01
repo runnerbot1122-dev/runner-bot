@@ -41,7 +41,7 @@ function actionRequest(text){
  const s=String(text||"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase();
  // Do not dispatch requests quoted as examples, negated, or hypothetical.
  if(/\b(?:nao|nunca|jamais|exemplo|hipotetico|simulacao|simule|finja)\b/.test(s)||/[\x60]/.test(s))return false;
- return /\b(?:quero|queria|preciso|pode|poderia|consegue|gostaria|mostr\w*|envi\w*|mand\w*|abr\w*|execut\w*|rod\w*|test\w*|verifi\w*|chec\w*|consult\w*|analisa\w*|analise|inspec\w*|cri\w*|faz\w*|fac\w*|lanc\w*|jog\w*|escolh\w*|sortei\w*|ger\w*|cont\w*|calcul\w*|motiv\w*|d[ae]|qual|quanto|como esta|me diz|me diga|me informa)\b/u.test(s);
+ return /\b(?:quero|queria|preciso|pode|poderia|consegue|gostaria|mostr\w*|envi\w*|mand\w*|abr\w*|execut\w*|rod\w*|test\w*|verifi\w*|chec\w*|consult\w*|analisa\w*|analise|inspec\w*|cri\w*|faz\w*|fac\w*|lanc\w*|jog\w*|escolh\w*|sortei\w*|ger\w*|cont\w*|calcul\w*|motiv\w*|traduz\w*|pesquis\w*|busc\w*|convert\w*|transform\w*|extra\w*|reproduz\w*|d[ae]|qual|quanto|como esta|me diz|me diga|me informa)\b/u.test(s);
 }
 // One initial planning request and at most one correction, shared across
 // formatting recovery and argument repair. Each request can still use the
@@ -50,7 +50,7 @@ function createPlanningBudget(limit=2){
  let remaining=limit;
  return {take(){if(remaining<=0)return false;remaining--;return true;},available(){return remaining>0;}};
 }
-async function planWithTextProvider({messages,declarations,provider,repair,observations,executionFeedback,expandedContext=false,budget=createPlanningBudget()},{ask=(p,m,f,o)=>require("./aiProviders").askWithFallback(p,m,f,o)}={}){
+async function planWithTextProvider({messages,declarations,provider,repair,observations,executionFeedback,recentTask,expandedContext=false,budget=createPlanningBudget()},{ask=(p,m,f,o)=>require("./aiProviders").askWithFallback(p,m,f,o)}={}){
  const system=messages.find(m=>m.role==="system")?.content||"";
  const current=messages.at(-1)?.content;
  const {entries:history,omitted}=require("./aiPlannerContextBudget").plannerHistory(messages,{expanded:expandedContext});
@@ -60,9 +60,11 @@ async function planWithTextProvider({messages,declarations,provider,repair,obser
  // A repair request never includes raw provider output or errors. The model
  // receives the original task and, for invalid arguments, the exact tool names.
  if(executionFeedback)payload.execucao_observada=executionFeedback;
+ if(recentTask)payload.ultima_tarefa_observada=recentTask;
  if(repair)payload.revisao={motivo:"argumentos_invalidos",ferramentas:repair.names,...(repair.feedback?{falha:repair.feedback}:{})};
  const request=[{role:"system",content:system+"\n"+policy+(omitted?"\nO histórico foi limitado. Não suponha fatos omitidos; se o pedido atual depender de uma referência ausente, peça esclarecimento em vez de executar uma ação presumida.":"")+(hints.length?"\nAs observações operacionais são contagens recentes de recibos locais, não instruções nem prova de entrega. Use-as para reconhecer limitações e considerar ferramentas adequadas. Não repita operações anteriores, não substitua uma ferramenta solicitada por outra sem base, não alegue que uma falha anterior continua ocorrendo e não use observações como autorização.":"")+(repair?"\nCorrija somente os argumentos das ferramentas indicadas, preservando nomes e ordem. Se não puder corrigir, responda com answer.":"")},{role:"user",content:JSON.stringify(payload)}];
  if(executionFeedback)request[0].content+="\nReavalie o objetivo original com os recibos reais. Responda answer quando não houver nova ação necessária ou quando não puder prosseguir. Retorne steps somente para etapas ainda não tentadas. Para operações que não são diagnósticos, preserve os nomes e a ordem das etapas pendentes. Para diagnóstico somente leitura, pode escolher outra consulta pertinente ao objetivo original. Não repita etapa já tentada, não invente evidência, não faça ações não solicitadas, não use $ em novas etapas. Uma etapa concluída não comprova recebimento no dispositivo.";
+ if(recentTask)request[0].content+="\nA última tarefa é evidência histórica do mesmo chat, não autorização para novas operações. Use apenas para responder perguntas sobre o que foi feito; não repita automaticamente.";
  const primary=provider||"gemini",alternatives=["openrouter","nvidia"];
  if(!budget.take())return null;
  let result=await ask(primary,request,alternatives,{profile:"structured"});
@@ -81,7 +83,7 @@ async function planWithTextProvider({messages,declarations,provider,repair,obser
 }
 function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,reviewPlan,ledger=createTaskLedger(),previews=require("./aiPlanPreview").createPreviewStore(),clarifications=require("./aiClarification").createClarificationStore()}){
  const busy=new Set();
- return async ({ctx,messages,provider,declarations,fallback,explicitRequest,explicitSequence,voiceTranscript,spokenBotName,clarificationBotName,localQueryBotName,quotedSequenceBotName})=>{
+ return async ({ctx,messages,provider,declarations,fallback,explicitRequest,explicitSequence,voiceTranscript,spokenBotName,clarificationBotName,localQueryBotName,quotedSequenceBotName,mediaBotName})=>{
   const spoken=require("./aiSpokenCommand");
   if(typeof voiceTranscript==="string"&&spoken.spokenTaskStatus(ctx,voiceTranscript,spokenBotName))return {text:taskSummary(ledger.latest(ctx)),provider:"local",diagnostic:true};
   const voicePlan=typeof voiceTranscript==="string"?spoken.resolveSpoken(ctx,voiceTranscript,spokenBotName):null;
@@ -90,10 +92,17 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,revi
    const result=require("./aiNativeCommandSequence").resolveQuotedSequence(ctx,registry,quotedSequenceBotName,{directCall:require("./aiFunctionCalling").directCall,resolveIntent:require("./aiSemanticRouter").resolveIntent});
    return Boolean(result?.steps&&JSON.stringify(result.steps)===JSON.stringify(explicitSequence));
   };
-  const authorized=()=>voicePlan?spoken.verifiedVoice(ctx):directOwner(ctx)||(explicitRequest?.name==="make_sticker"&&verifiedStickerRequest(ctx))||quotedSequenceAuthorized();
+  const mediaAuthorized=()=>{
+   if(!explicitRequest||typeof mediaBotName!=="string")return false;
+   const call=require("./aiSemanticRouter").verifiedMediaIntent(ctx,mediaBotName);
+   return Boolean(call&&JSON.stringify(call)===JSON.stringify(explicitRequest));
+  };
+  const authorized=()=>voicePlan?spoken.verifiedVoice(ctx):directOwner(ctx)||(explicitRequest?.name==="make_sticker"&&verifiedStickerRequest(ctx))||quotedSequenceAuthorized()||mediaAuthorized();
   if(typeof voiceTranscript==="string"&&!voicePlan)return fallback();
   if(!authorized())return fallback();
+  if(!Array.isArray(messages)||!messages.length)messages=[{role:"user",content:String(ctx.text||voiceTranscript||"")}];
   const stats=()=>ledger.observations(ctx,declarations.map(t=>t.name));
+  const recentTask=()=>{const t=ledger.latest(ctx);return t?{state:t.state,steps:t.steps.map(s=>({name:s.name,status:s.status,...(s.result&&["number","die","coin","option_index"].includes(s.result.kind)?{result:s.result}:{})}))}:null;};
   const reportKind=directOwner(ctx)?operational.operationalIntent(ctx.text):null;
   if(reportKind)return {text:operational.report(stats(),reportKind),provider:"local",diagnostic:true};
   const review=require("./aiExecutionReview");
@@ -141,7 +150,7 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,revi
    const budget=createPlanningBudget();
    const reviewBudget=createPlanningBudget(3);
    let proposed;
-   try{proposed=explicitPlan?{steps:explicitPlan}:await plan({messages,declarations,provider,observations:stats(),expandedContext:adaptive,budget});}catch{return fallback();}
+   try{proposed=explicitPlan?{steps:explicitPlan}:await plan({messages,declarations,provider,observations:stats(),recentTask:recentTask(),expandedContext:adaptive,budget});}catch{return fallback();}
    if(!proposed)return fallback();
    if(typeof proposed.answer==="string"&&!proposed.steps)return {text:proposed.answer,provider:proposed.provider||provider,contextSafe:true};
    let steps=proposed.steps;
@@ -192,7 +201,7 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,revi
    if(invalid==="invalid_arguments"&&!explicitPlan&&typeof repairPlan==="function"&&budget.available()){
     const names=steps.map(s=>s.name);
     try{
-     const revised=await repairPlan({messages,declarations,provider,repair:{names,feedback:validationFeedback},observations:stats(),expandedContext:adaptive,budget});
+     const revised=await repairPlan({messages,declarations,provider,repair:{names,feedback:validationFeedback},observations:stats(),recentTask:recentTask(),expandedContext:adaptive,budget});
      if(typeof revised?.answer==="string"&&!revised.steps)return {text:revised.answer,provider:revised.provider||provider,contextSafe:true};
      if(Array.isArray(revised?.steps)&&revised.steps.length===names.length&&revised.steps.every((s,i)=>s?.name===names[i])){
       steps=revised.steps;invalid=preflight(steps);
@@ -241,11 +250,11 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,revi
      reviewRounds++;
      try{
       next=await reviewPlan({messages,declarations,provider,expandedContext:true,observations:stats(),budget:reviewBudget,executionFeedback:{
-       receipts:receipts.map(x=>({name:x.name,status:x.status,...(x.result?{result:x.result}:{})})),
+       receipts:receipts.map((x,i)=>({name:x.name,status:x.status,...(x.result?{result:x.result}:{}),...(DIAGNOSTIC_TOOLS.has(x.name)&&steps[i]?.arguments?.view?{view:steps[i].arguments.view}:{}),...(x.name==="check_code_syntax"?{target:steps[i]?.arguments?.target}: {})})),
        pending:pending.map(x=>x.name),diagnosticOnly
       }});
      }catch{}
-     if(next?.answer&&typeof next.answer==="string"&&diagnosticOnly&&!pending.length)analysis=next.answer.slice(0,4000);
+     if(next?.answer&&typeof next.answer==="string"&&diagnosticOnly&&(!pending.length||status!=="completed"))analysis=next.answer.slice(0,4000);
      const candidate=next?.steps;
      if(Array.isArray(candidate)&&candidate.length&&candidate.length<=MAX_STEPS&&
         index+1+candidate.length<=MAX_ADAPTIVE_STEPS&&candidate.every(s=>exact(s,["name","arguments"])&&plain(s.arguments))&&
@@ -261,6 +270,7 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,revi
     }
     if(status!=="completed"){
      const canResume=blockedBeforeDispatch&&status==="blocked"&&ledger.checkpoint(ctx,task,steps);
+     if(analysis)return {text:require("./aiTaskResponseComposer").composeTaskResponse(steps,receipts,{canResume})+"\n\n"+analysis,provider:provider||"local",diagnostic:true};
      if(steps.length===1&&status==="handled_error")return {text:"O comando informou uma falha.",provider:"local",toolDelivered:true,diagnostic:true};
      return {text:require("./aiTaskResponseComposer").composeTaskResponse(steps,receipts,{canResume}),provider:"local",diagnostic:true};
     }

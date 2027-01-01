@@ -45,4 +45,32 @@ function resolveVerifiedIntent(ctx,botName){
     if(typeof direct!=="string"||typeof ctx.text!=="string"||direct.trim()!==ctx.text.trim())return null;
     return resolveIntent(ctx.text,botName);
 }
-module.exports={resolveIntent,resolveVerifiedIntent};
+// Fast media dispatch follows the current user's explicit operation, never
+// a caption or instruction embedded inside the quoted media.
+function resolveMediaIntent(text,botName){
+ const s=cleanRequest(text,botName);
+ if(!s||/\b(?:nao|nunca|jamais|exemplo|simule|finja|hipotetico)\b/.test(s))return null;
+ const rules=[
+  [/^(?:(?:execute|executa|rode|use) (?:o )?comando saudio|(?:faz|faca|cria|crie|gera|gere|transforma|transforme|converta|converte) (?:(?:esse|este|essa|esta|o|a|um|uma) )?(?:(?:video|audio|midia) (?:em|numa|em uma) )?(?:(?:uma|a) )?(?:figurinha|sticker) (?:com som|com audio|sonora|sonoro))$/,"make_sound_sticker"],
+  [/^(?:(?:execute|executa|rode|use) (?:o )?comando (?:toimg|toimage)|(?:transforma|transforme|converte|converta) (?:essa |esta |a )?(?:figurinha|sticker) (?:em|para) (?:uma )?(?:imagem|foto|png))$/,"sticker_to_image"],
+  [/^(?:(?:execute|executa|rode|use) (?:o )?comando togif|(?:transforma|transforme|converte|converta) (?:essa |esta |a )?(?:figurinha|sticker) (?:em|para) (?:um )?(?:gif|video|mp4))$/,"sticker_to_video"],
+  [/^(?:(?:execute|executa|rode|use) (?:o )?comando somfig|(?:extrai|extraia|tira|tire|manda|envia|envie) (?:o )?(?:som|audio) d(?:a|essa|esta) (?:figurinha|sticker))$/,"extract_sticker_sound"],
+  [/^(?:(?:execute|executa|rode|use) (?:o )?comando (?:stickerinfo|figinfo)|(?:mostra|mostre|consulta|consulte) (?:as )?(?:informacoes|dados) d(?:a|essa|esta) (?:figurinha|sticker))$/,"sticker_information"],
+  [/^(?:faz|faca|cria|crie|gera|gere|transforma|transforme|converta|converte) (?:(?:essa|esta|esse|este|a|o|uma|um) )?(?:(?:imagem|video|audio|foto|midia) (?:em|numa|em uma) )?(?:uma )?(?:figurinha|sticker)$/,"make_sticker"]
+ ];
+ const rule=rules.find(([pattern])=>pattern.test(s));
+ return rule?{name:rule[1],arguments:{}}:null;
+}
+function verifiedMediaIntent(ctx,botName){
+ if(ctx?.naturalOwnerVerified!==true||!allowedOwnerChat(ctx)||ctx.isCommand||ctx.isInternal||ctx.aiToolCall)return null;
+ const m=ctx.message?.message;
+ if(!require("./aiOrdinaryContext").ordinary(m))return null;
+ const body=m.conversation||m.extendedTextMessage?.text||m.imageMessage?.caption||m.videoMessage?.caption;
+ if(typeof body!=="string"||typeof ctx.text!=="string"||body.trim()!==ctx.text.trim())return null;
+ const call=resolveMediaIntent(body,botName);
+ if(!call)return null;
+ const registry=require("./aiCommandRegistry");
+ const valid=call.name==="make_sticker"?registry.hasStickerMedia(ctx):registry.hasOrdinaryMedia(ctx,call.name==="make_sound_sticker"?"sound":"sticker");
+ return valid?call:null;
+}
+module.exports={resolveIntent,resolveVerifiedIntent,resolveMediaIntent,verifiedMediaIntent};

@@ -331,6 +331,8 @@ async function executarComando(ctx){
             chat: ctx.chat
         });
         if(ctx.aiToolCall===true){
+            // Preserve the sound-sticker implementation: its legacy error reply is not a success receipt.
+            if(ctx.command==="saudio"&&executionResult?.ok!==true)return {status:"unconfirmed"};
             const result=require("../utils/aiToolResult").commandResult(ctx.command,executionResult,ctx.args);
             return {status:"completed",...(result?{result}:{})};
         }

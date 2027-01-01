@@ -256,3 +256,27 @@ test("adaptive diagnostic cannot replay an attempted tool or continue an uncerta
   assert.equal(calls,1);assert.equal(reviews,status==="completed"?1:0);
  }
 });
+
+
+test("explicit owner sound-sticker request uses the existing native command without model planning",async()=>{
+ const calls=[];
+ const registry=createRegistry({loader:new Map([["saudio",{category:"member",execute(){}}]]),runCommand:async c=>{calls.push(c);return {status:"completed"};}});
+ const c=ctx("faz uma figurinha com som");
+ c.message.message={videoMessage:{caption:c.text,fileLength:100,seconds:10}};
+ const agent=createAgent({registry,portablePlan:()=>assert.fail("no model"),botName:()=>"Bot Alpha"});
+ const result=await agent({ctx:c,messages:[],provider:"openrouter",fallback:()=>({text:"fallback"})});
+ assert.equal(result.toolDelivered,true);assert.equal(calls[0].command,"saudio");
+ const denied=ctx("faz uma figurinha com som");denied.message.message={videoMessage:{caption:denied.text,fileLength:100,seconds:10,viewOnce:true}};
+ assert.equal((await agent({ctx:denied,messages:[],provider:"openrouter",fallback:()=>({text:"fallback"})})).text,"fallback");assert.equal(calls.length,1);
+});
+test("sticker conversion only consumes an ordinary same-chat quote and dispatches native command",async()=>{
+ const calls=[];
+ const registry=createRegistry({loader:new Map([["toimg",{category:"member",execute(){}}]]),runCommand:async c=>{calls.push(c);return {status:"completed"};}});
+ const c=ctx("transforma essa figurinha em imagem");
+ c.message.message={extendedTextMessage:{text:c.text,contextInfo:{stanzaId:"st",remoteJid:chat,quotedMessage:{stickerMessage:{fileLength:123}}}}};
+ const agent=createAgent({registry,portablePlan:()=>assert.fail("no model"),botName:()=>"Bot Alpha"});
+ const run=()=>agent({ctx:c,messages:[],provider:"openrouter",fallback:()=>({text:"fallback"})});
+ assert.equal((await run()).toolDelivered,true);assert.equal(calls[0].command,"toimg");
+ c.message.message.extendedTextMessage.contextInfo.remoteJid="999@g.us";
+ assert.equal((await run()).text,"fallback");assert.equal(calls.length,1);
+});

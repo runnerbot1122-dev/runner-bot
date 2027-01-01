@@ -11,7 +11,7 @@ module.exports = {
             const quoted = kit.quotedOf(ctx.message);
             const sticker = kit.stickerOf(quoted);
             if (!sticker) {
-                return replyNYX(ctx, `🖼️ *TOGIF*\n\nUso: Responda a uma figurinha com ${ctx.prefix}togif`, "bot");
+                await replyNYX(ctx, `🖼️ *TOGIF*\n\nUso: Responda a uma figurinha com ${ctx.prefix}togif`, "bot");return {ok:false};
             }
 
             try { await ctx.react("🔄"); } catch (e) {}
@@ -33,9 +33,10 @@ module.exports = {
                     gifPlayback: true
                 }, ctx.message);
             }
+            return {ok:true};
         } catch (error) {
             console.error("[TOGIF] Erro:", error.stderr || error.message);
-            await replyNYX(ctx, "❌ Erro ao converter a figurinha em vídeo.", "bot");
+            await replyNYX(ctx, "❌ Erro ao converter a figurinha em vídeo.", "bot");return {ok:false};
         }
     }
 };

@@ -8,19 +8,20 @@ module.exports = {
         try {
             const kit = await getSoundStickerKit();
             const sticker = kit.stickerOf(kit.quotedOf(ctx.message));
-            if (!sticker) return replyNYX(ctx, "🎧 Responda a uma figurinha com som usando .somfig.", "bot");
+            if (!sticker) {await replyNYX(ctx, "🎧 Responda a uma figurinha com som usando .somfig.", "bot");return {ok:false};}
 
             const clip = await kit.getStickerSound(sticker);
-            if (!clip?.ogg?.length) return replyNYX(ctx, "❌ Essa figurinha não contém um áudio disponível.", "bot");
+            if (!clip?.ogg?.length) {await replyNYX(ctx, "❌ Essa figurinha não contém um áudio disponível.", "bot");return {ok:false};}
 
             await ctx.sock.sendMessage(ctx.chat, {
                 audio: clip.ogg,
                 mimetype: "audio/ogg; codecs=opus",
                 ptt: true
             }, { quoted: ctx.message });
+            return {ok:true};
         } catch (erro) {
             console.error("[SOMFIG] Erro:", erro.message);
-            return replyNYX(ctx, "❌ Não consegui extrair o som dessa figurinha.", "bot");
+            await replyNYX(ctx, "❌ Não consegui extrair o som dessa figurinha.", "bot");return {ok:false};
         }
     }
 };

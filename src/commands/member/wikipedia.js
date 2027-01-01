@@ -21,7 +21,7 @@ module.exports = {
             const pageId = Object.keys(pages)[0];
 
             if (pageId === "-1") {
-                return replyNYX(ctx, "❌ Artigo não encontrado na Wikipedia.", "bot");
+                await replyNYX(ctx, "❌ Artigo não encontrado na Wikipedia.", "bot");return {ok:false};
             }
 
             const info = pages[pageId];
@@ -36,7 +36,7 @@ _${resumo}_
 
 ╚═━═━═━═━ ᴅᴇᴠ ᴇᴢ ━═━═━═━✰`;
 
-            await replyNYX(ctx, texto, "bot");
-        } catch (e) { await replyNYX(ctx, "❌ Erro ao buscar na Wikipedia.", "bot"); }
+            await replyNYX(ctx, texto, "bot");return {ok:true};
+        } catch (e) { await replyNYX(ctx, "❌ Erro ao buscar na Wikipedia.", "bot");return {ok:false}; }
     }
 };

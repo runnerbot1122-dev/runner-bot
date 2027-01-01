@@ -17,7 +17,7 @@ module.exports = {
             const data = res.data;
 
             if (!data.state) {
-                return replyNYX(ctx, "❌ DDD não encontrado.", "bot");
+                await replyNYX(ctx, "❌ DDD não encontrado.", "bot");return {ok:false};
             }
 
             // Pega as 10 primeiras cidades pra não ficar um texto gigante
@@ -34,11 +34,11 @@ module.exports = {
 
 ╚═━═━═━═━ ᴅᴇᴠ ᴇᴢ ━═━═━═━✰`;
 
-            await replyNYX(ctx, texto, "bot");
+            await replyNYX(ctx, texto, "bot");return {ok:true};
 
         } catch (error) {
             console.error("[DDD] Erro:", error.message);
-            await replyNYX(ctx, "❌ DDD inválido ou não encontrado.", "bot");
+            await replyNYX(ctx, "❌ DDD inválido ou não encontrado.", "bot");return {ok:false};
         }
     }
 };

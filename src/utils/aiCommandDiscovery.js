@@ -22,6 +22,9 @@ function argumentsFor(tool,raw){
  switch(tool.name){
   case "calculate":return {expression:text};
   case "query_weather":return {city:text};
+  case "lookup_ddd":return {code:text};
+  case "lookup_encyclopedia":return {topic:text};
+  case "calculate_age":return {date:text};
   case "translate_text":case "speak_text":{
    const match=/^(pt|en|es|fr|de|it|ja|ko|ru|ar|zh-CN)\s+(.+)$/u.exec(text);
    return match?{language:match[1],text:match[2]}:null;
@@ -41,7 +44,7 @@ function argumentsFor(tool,raw){
  }
 }
 function usage(tool){
- const names={query_weather:"cidade",translate_text:"idioma texto",speak_text:"idioma texto",calculate:"expressão",multiplication_table:"número",make_nickname:"apelido",generate_qr:"texto",style_text:"estilo texto",choose_option:"opção A | opção B",color_palette:"#HEX #HEX",bar_chart:"A=1 | B=2",query_hosting:"status|resources|version",query_github:"repo|branches|commits|ci",inspect_code:"alvo",check_code_syntax:"alvo"};
+ const names={lookup_ddd:"DDD",lookup_encyclopedia:"termo",calculate_age:"DD/MM/AAAA",query_weather:"cidade",translate_text:"idioma texto",speak_text:"idioma texto",calculate:"expressão",multiplication_table:"número",make_nickname:"apelido",generate_qr:"texto",style_text:"estilo texto",choose_option:"opção A | opção B",color_palette:"#HEX #HEX",bar_chart:"A=1 | B=2",query_hosting:"status|resources|version",query_github:"repo|branches|commits|ci",inspect_code:"alvo",check_code_syntax:"alvo"};
  return "execute o comando "+tool.command+(names[tool.name]?" "+names[tool.name]:"");
 }
 function resolve(ctx,registry,botName){

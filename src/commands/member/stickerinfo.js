@@ -8,7 +8,7 @@ module.exports = {
     execute: async (ctx) => {
         try {
             const sticker = await findSticker(ctx.message);
-            if (!sticker) return replyNYX(ctx, "🏷️ Responda a uma figurinha com este comando.", "bot");
+            if (!sticker) {await replyNYX(ctx, "🏷️ Responda a uma figurinha com este comando.", "bot");return {ok:false};}
             try { await ctx.react("🏷️"); } catch (e) {}
 
             const buffer = await downloadSticker(ctx, sticker);
@@ -23,10 +23,10 @@ module.exports = {
 ║╎⊹ ࣪ ˖ 🔊 ▸ sᴏᴍ: *${clip ? `${clip.seconds}s` : "Não"}*
 
 ╚═━═━═━═━ ᴅᴇᴠ ᴇᴢ ━═━═━═━✰`;
-            return replyNYX(ctx, texto, "bot");
+            await replyNYX(ctx, texto, "bot");return {ok:true};
         } catch (error) {
             console.error("[STICKERINFO] Erro:", error.message);
-            return replyNYX(ctx, "❌ Não consegui ler as informações dessa figurinha.", "bot");
+            await replyNYX(ctx, "❌ Não consegui ler as informações dessa figurinha.", "bot");return {ok:false};
         }
     }
 };
