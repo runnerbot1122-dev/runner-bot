@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": "9f29cf83cbb8a4b133cc0052f6e14d27cf9b1273",
+  "revision": "1bf3dda024861f8b83349c3699ffe1649e39c409",
   "from": {
     "0809a01d80c49449ba7f2ba1a9ab0502ff73620f": [
       "packages/runner-baileys/gitplog-sound-sticker.js",
