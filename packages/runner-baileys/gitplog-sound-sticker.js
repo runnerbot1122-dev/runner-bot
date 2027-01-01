@@ -15,7 +15,7 @@ function verifyNativeCodec(sdk){
 function validateMedia({webp,clip}={}){
  if(!Buffer.isBuffer(webp)||webp.length<12||webp.length>MAX_WEBP||webp.toString("ascii",0,4)!=="RIFF"||webp.toString("ascii",8,12)!=="WEBP"||
  !Buffer.isBuffer(clip?.ogg)||clip.ogg.length<28||clip.ogg.length>MAX_OGG||clip.ogg.toString("ascii",0,4)!=="OggS"||!clip.ogg.includes(Buffer.from("OpusHead"))||
- !Number.isInteger(clip.seconds)||clip.seconds<1||clip.seconds>30)throw Error("GITPLOG_STICKER_MEDIA_INVALID");
+ !Number.isInteger(clip.seconds)||clip.seconds<1||clip.seconds>30)throw Error("gitplog_sticker_media_invalid");
 }
 function animatedWebp(bytes){
  // Inspect actual RIFF chunk boundaries instead of matching arbitrary metadata.
