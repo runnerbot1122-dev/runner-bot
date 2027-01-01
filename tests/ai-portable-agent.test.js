@@ -244,7 +244,7 @@ test("adaptive review consumes observed receipts and can continue independent pe
  const c=ctx("quero abrir o menu, testar a resposta e jogar um dado");
  const agent=createPortableAgent({registry,plan:async()=>({steps:[menu,ping,dice]}),reviewPlan:async req=>{seen.push(req.executionFeedback);return req.executionFeedback.receipts.at(-1).status==="handled_error"?{steps:[dice]}:null;}});
  const result=await agent({ctx:c,messages:[{role:"user",content:c.text}],declarations:registry.list(c),fallback:()=>assert.fail("fallback")});
- assert.deepEqual(calls,["menu","ping","dado"]);assert.equal(seen[1].receipts.at(-1).status,"handled_error");assert.match(result.text,/2\\/3/);assert.match(result.text,/reavaliou/);
+ assert.deepEqual(calls,["menu","ping","dado"]);assert.equal(seen[1].receipts.at(-1).status,"handled_error");assert.match(result.text,/2\/3/);assert.match(result.text,/reavaliou/);
 });
 test("adaptive diagnostic cannot replay an attempted tool or continue an uncertain operation",async()=>{
  for(const status of ["completed","unconfirmed"]){
