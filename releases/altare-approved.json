@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "revision": "be418e0379a1e3cacde2bc491b7887eafdd3cedc",
+  "revision": "b2a14787563fe8cc7d66164f8d617c2939a7f011",
   "from": {
-    "9dfc05e655b3d4814ce9eb428fb0063c999e1f42": [
+    "be418e0379a1e3cacde2bc491b7887eafdd3cedc": [
       "packages/runner-baileys/gitplog-sound-sticker.js",
       "releases/altare-approved.json"
     ]
