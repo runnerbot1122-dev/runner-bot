@@ -58,6 +58,7 @@ async function sendNativeSoundSticker(sock, jid, options) {
   validateMedia(options);
   const g = require("gitplog");
   if (typeof sock.waUploadToServer === "function" && typeof sock.relayMessage === "function" && g?.prepareWAMessageMedia && g?.generateWAMessageFromContent) {
+    try {
     const { webp, clip, mentions, contextInfo, quoted } = options;
     const upload = sock.waUploadToServer;
     const st = await g.prepareWAMessageMedia({ sticker: webp }, { upload });
@@ -77,6 +78,10 @@ async function sendNativeSoundSticker(sock, jid, options) {
     await sock.relayMessage(jid, full.message, { messageId: full.key.id });
     console.log("[FIG-SOM] stage=submitted " + JSON.stringify({ shape: "direct", audioPresent: true, audioMediaKeyPresent: Boolean(am.mediaKey?.length), audioLocationPresent: Boolean(am.directPath || am.url), audioSeconds: am.seconds, animated: sm.isAnimated, ptt: am.ptt, waveform: am.waveform.length }));
     return full;
+    } catch (err) {
+      if (err.message === "gitplog_sticker_media_invalid") throw err;
+      throw Object.assign(Error("nao foi possivel confirmar o envio.", { cause: err }), { code: "gitplog_sticker_submission_uncertain" });
+    }
   }
   return withContent(options, async content => {
     try {
