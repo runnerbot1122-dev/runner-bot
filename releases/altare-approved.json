@@ -1,16 +1,10 @@
 {
   "schema": 1,
-  "revision": "2a4d3a643d908941c3b20a434ac2b9597905d71c",
+  "revision": "b9fcafd644ac756a1525b80a1457eae5e0b259f3",
   "from": {
-    "8bf2ece1693dd9e2f101dd605b6a0f107e7e5186": [
+    "2a4d3a643d908941c3b20a434ac2b9597905d71c": [
       "releases/altare-approved.json",
-      "src/commands/owner/console.js",
-      "src/core/commandRunner.js",
-      "src/core/handler.js",
-      "src/utils/aiCodyConsoleCompat.js",
-      "src/utils/aiConsoleAuthorization.js",
-      "src/utils/aiConsoleResult.js",
-      "src/utils/aiSandboxWorker.js"
+      "src/commands/owner/console.js"
     ]
   }
 }
