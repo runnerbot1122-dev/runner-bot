@@ -56,40 +56,43 @@ async function sendNativeSoundSticker(sock, jid, options) {
     throw Error("gitplog_sticker_context_invalid");
   }
   validateMedia(options);
-  const g = require("gitplog");
-  if (typeof sock.waUploadToServer === "function" && typeof sock.relayMessage === "function" && g?.prepareWAMessageMedia && g?.generateWAMessageFromContent) {
+  const { webp, clip, mentions, contextInfo, quoted } = options;
+  let g = null;
+  if (typeof sock.waUploadToServer === "function" && typeof sock.relayMessage === "function") {
+    try { g = require("gitplog"); } catch {}
+  }
+  if (g?.prepareWAMessageMedia && g?.generateWAMessageFromContent) {
     try {
-    const { webp, clip, mentions, contextInfo, quoted } = options;
-    const upload = sock.waUploadToServer;
-    const st = await g.prepareWAMessageMedia({ sticker: webp }, { upload });
-    const au = await g.prepareWAMessageMedia({ audio: clip.ogg, ptt: false }, { upload });
-    const sm = st?.stickerMessage, am = au?.audioMessage;
-    if (!sm || !am) throw Error("gitplog_sticker_media_invalid");
-    sm.isAnimated = animatedWebp(webp);
-    sm.width = 512;
-    sm.height = 512;
-    am.ptt = false;
-    am.seconds = clip.seconds;
-    am.waveform = Buffer.isBuffer(clip.waveform) && clip.waveform.length === 64 ? Buffer.from(clip.waveform) : Buffer.alloc(64, 0x40);
-    if (Array.isArray(mentions) && mentions.length) sm.contextInfo = { ...(sm.contextInfo || {}), mentionedJid: mentions };
-    if (contextInfo) sm.contextInfo = { ...(sm.contextInfo || {}), ...contextInfo };
-    sm.audioMessage = am;
-    const full = g.generateWAMessageFromContent(jid, { stickerMessage: sm }, quoted ? { quoted } : {});
-    await sock.relayMessage(jid, full.message, { messageId: full.key.id });
-    console.log("[FIG-SOM] stage=submitted " + JSON.stringify({ shape: "direct", audioPresent: true, audioMediaKeyPresent: Boolean(am.mediaKey?.length), audioLocationPresent: Boolean(am.directPath || am.url), audioSeconds: am.seconds, animated: sm.isAnimated, ptt: am.ptt, waveform: am.waveform.length }));
-    return full;
+      const upload = sock.waUploadToServer;
+      const st = await g.prepareWAMessageMedia({ sticker: webp }, { upload });
+      const au = await g.prepareWAMessageMedia({ audio: clip.ogg, ptt: false }, { upload });
+      const sm = st?.stickerMessage, am = au?.audioMessage;
+      if (!sm || !am) throw Error("gitplog_sticker_media_invalid");
+      sm.isAnimated = animatedWebp(webp);
+      sm.width = 512;
+      sm.height = 512;
+      am.ptt = false;
+      am.seconds = clip.seconds;
+      am.waveform = Buffer.isBuffer(clip.waveform) && clip.waveform.length === 64 ? Buffer.from(clip.waveform) : Buffer.alloc(64, 0x40);
+      if (Array.isArray(mentions) && mentions.length) sm.contextInfo = { ...(sm.contextInfo || {}), mentionedJid: mentions };
+      if (contextInfo) sm.contextInfo = { ...(sm.contextInfo || {}), ...contextInfo };
+      sm.audioMessage = am;
+      const full = g.generateWAMessageFromContent(jid, { stickerMessage: sm }, quoted ? { quoted } : {});
+      await sock.relayMessage(jid, full.message, { messageId: full.key.id });
+      console.log("[FIG-SOM] stage=submitted " + JSON.stringify({ shape: "direct", audioPresent: true, audioMediaKeyPresent: Boolean(am.mediaKey?.length), audioLocationPresent: Boolean(am.directPath || am.url), audioSeconds: am.seconds, animated: sm.isAnimated, ptt: am.ptt, waveform: am.waveform.length }));
+      return full;
     } catch (err) {
       if (err.message === "gitplog_sticker_media_invalid") throw err;
-      throw Object.assign(Error("nao foi possivel confirmar o envio.", { cause: err }), { code: "gitplog_sticker_submission_uncertain" });
+      throw Object.assign(Error("não foi possível confirmar o envio da figurinha com som.", { cause: err }), { code: "gitplog_sticker_submission_uncertain" });
     }
   }
   return withContent(options, async content => {
     try {
-      const result = await sock.sendMessage(jid, content, options.quoted ? { quoted: options.quoted } : {});
+      const result = await sock.sendMessage(jid, content, quoted ? { quoted } : {});
       console.log("[FIG-SOM] stage=submitted " + JSON.stringify(summarizeSubmittedSound(result)));
       return result;
     } catch (err) {
-      throw Object.assign(Error("nao foi possivel confirmar o envio.", { cause: err }), { code: "gitplog_sticker_submission_uncertain" });
+      throw Object.assign(Error("não foi possível confirmar o envio da figurinha com som.", { cause: err }), { code: "gitplog_sticker_submission_uncertain" });
     }
   });
 }
