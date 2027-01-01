@@ -15,7 +15,7 @@ function verifyNativeCodec(sdk){
 function validateMedia({webp,clip}={}){
  if(!Buffer.isBuffer(webp)||webp.length<12||webp.length>MAX_WEBP||webp.toString("ascii",0,4)!=="RIFF"||webp.toString("ascii",8,12)!=="WEBP"||
  !Buffer.isBuffer(clip?.ogg)||clip.ogg.length<28||clip.ogg.length>MAX_OGG||clip.ogg.toString("ascii",0,4)!=="OggS"||!clip.ogg.includes(Buffer.from("OpusHead"))||
- !Number.isInteger(clip.seconds)||clip.seconds<1||clip.seconds>30)throw Error("gitplog_sticker_media_invalid");
+ !Number.isInteger(clip.seconds)||clip.seconds<1||clip.seconds>30)throw Error("GITPLOG_STICKER_MEDIA_INVALID");
 }
 function animatedWebp(bytes){
  // Inspect actual RIFF chunk boundaries instead of matching arbitrary metadata.
@@ -53,7 +53,7 @@ async function withContent(options,consume){
 }
 async function sendNativeSoundSticker(sock, jid, options) {
   if (typeof sock?.sendMessage !== "function" || typeof jid !== "string" || !/^[0-9]+(?:-[0-9]+)?@(s\.whatsapp\.net|lid|g\.us)$/.test(jid)) {
-    throw Error("gitplog_sticker_context_invalid");
+    throw Error("GITPLOG_STICKER_CONTEXT_INVALID");
   }
   validateMedia(options);
   const { webp, clip, mentions, contextInfo, quoted } = options;
@@ -67,7 +67,7 @@ async function sendNativeSoundSticker(sock, jid, options) {
       const st = await g.prepareWAMessageMedia({ sticker: webp }, { upload });
       const au = await g.prepareWAMessageMedia({ audio: clip.ogg, ptt: false }, { upload });
       const sm = st?.stickerMessage, am = au?.audioMessage;
-      if (!sm || !am) throw Error("gitplog_sticker_media_invalid");
+      if (!sm || !am) throw Error("GITPLOG_STICKER_MEDIA_INVALID");
       sm.isAnimated = animatedWebp(webp);
       sm.width = 512;
       sm.height = 512;
@@ -82,8 +82,8 @@ async function sendNativeSoundSticker(sock, jid, options) {
       console.log("[FIG-SOM] stage=submitted " + JSON.stringify({ shape: "direct", audioPresent: true, audioMediaKeyPresent: Boolean(am.mediaKey?.length), audioLocationPresent: Boolean(am.directPath || am.url), audioSeconds: am.seconds, animated: sm.isAnimated, ptt: am.ptt, waveform: am.waveform.length }));
       return full;
     } catch (err) {
-      if (err.message === "gitplog_sticker_media_invalid") throw err;
-      throw Object.assign(Error("não foi possível confirmar o envio da figurinha com som.", { cause: err }), { code: "gitplog_sticker_submission_uncertain" });
+      if (err.message === "GITPLOG_STICKER_MEDIA_INVALID") throw err;
+      throw Object.assign(Error("não foi possível confirmar o envio da figurinha com som.", { cause: err }), { code: "GITPLOG_STICKER_SUBMISSION_UNCERTAIN" });
     }
   }
   return withContent(options, async content => {
@@ -92,7 +92,7 @@ async function sendNativeSoundSticker(sock, jid, options) {
       console.log("[FIG-SOM] stage=submitted " + JSON.stringify(summarizeSubmittedSound(result)));
       return result;
     } catch (err) {
-      throw Object.assign(Error("não foi possível confirmar o envio da figurinha com som.", { cause: err }), { code: "gitplog_sticker_submission_uncertain" });
+      throw Object.assign(Error("não foi possível confirmar o envio da figurinha com som.", { cause: err }), { code: "GITPLOG_STICKER_SUBMISSION_UNCERTAIN" });
     }
   });
 }
