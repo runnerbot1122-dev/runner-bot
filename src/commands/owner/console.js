@@ -127,19 +127,19 @@ async function runEval(ctx, code) {
     try {
         try {
             const exprFn = new AsyncFunction(
-                "sock", "m", "console",
+                "sock", "m", "console", "require",
                 `"use strict"; return (\n${code}\n);`
             );
-            result = await exprFn(sock, m, sandboxConsole);
+            result = await exprFn(sock, m, sandboxConsole, require);
             modoExpressao = true;
         } catch (err) {
             if (!(err instanceof SyntaxError)) throw err;
 
             const blockFn = new AsyncFunction(
-                "sock", "m", "console",
+                "sock", "m", "console", "require",
                 `"use strict";\n${code}`
             );
-            result = await blockFn(sock, m, sandboxConsole);
+            result = await blockFn(sock, m, sandboxConsole, require);
         }
     } catch (err) {
         const elapsed = Date.now() - start;
