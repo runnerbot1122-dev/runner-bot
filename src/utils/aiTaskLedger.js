@@ -41,9 +41,20 @@ function createTaskLedger({now=Date.now}={}){
   const observed=status==="completed"?validateResult(task.steps[index].name,result):null;
   if(observed)task.steps[index].result=observed;
   if(status!=="completed")task.state="interrupted";
-  else if(task.steps.every(x=>x.status==="completed"))task.state="completed";
+  else if(task.steps.every(x=>x.status!=="pending"))task.state=task.steps.every(x=>x.status==="completed")?"completed":"interrupted";
   task.expires=now()+TTL;record.expires=task.expires;
   if(task.discard&&task.state!=="running")record.tasks=record.tasks.filter(x=>x!==task);
+ }
+ function revise(ctx,task,count,steps){
+  const record=scope(ctx);
+  if(!record?.tasks.includes(task)||task.discard||!Number.isInteger(count)||count<1||
+     !Array.isArray(steps)||steps.length<=count||steps.length>12||
+     task.steps.slice(0,count).length!==count||
+     task.steps.slice(0,count).some((s,i)=>s.name!==steps[i]?.name||!["completed","handled_error","blocked"].includes(s.status))||
+     task.steps.slice(count).some(s=>s.status!=="pending")||
+     steps.slice(count).some(s=>typeof s?.name!=="string"))return false;
+  task.steps.splice(count,task.steps.length-count,...steps.slice(count).map(s=>({name:s.name,status:"pending"})));
+  task.state="running";delete task.recovery;task.expires=now()+TTL;record.expires=task.expires;return true;
  }
  function checkpoint(ctx,task,steps){
   const record=scope(ctx),policy=require("./aiTaskRecovery");
@@ -88,7 +99,7 @@ function createTaskLedger({now=Date.now}={}){
   for(const task of record.tasks)task.discard=true;
   if(!record.tasks.length)scopes.delete(key);
  }
- return {begin,step,lookup,latest,clear,checkpoint,recovery,resume,observations};
+ return {begin,step,revise,lookup,latest,clear,checkpoint,recovery,resume,observations};
 }
 function isTaskStatus(text,botName=""){
  const s=require("./aiLocalQueryText").localQueryText(text,botName);

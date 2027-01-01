@@ -17,9 +17,9 @@ function composeTaskResponse(steps,receipts,{canResume=false}={}){
  const summary=taskSummary({state:complete?"completed":"interrupted",steps:observed});
  if(complete)return summary+"\nConclusões registradas pelo executor.";
  const reason=problem?.status==="blocked"
-  ?"A próxima etapa não foi executada: faltou um resultado válido ou a validação falhou."
+  ?(observed.slice(observed.indexOf(problem)+1).some(s=>s.status!=="pending")?"Uma etapa foi bloqueada; as etapas posteriores registradas acima foram reavaliadas.":"A próxima etapa não foi executada: faltou um resultado válido ou a validação falhou.")
   :problem?.status==="handled_error"
-  ?"O comando informou uma falha. As etapas restantes não foram iniciadas."
+  ?(observed.slice(observed.indexOf(problem)+1).some(s=>s.status!=="pending")?"Uma etapa falhou; o agente reavaliou e executou as etapas posteriores registradas acima.":"O comando informou uma falha. As etapas restantes não foram iniciadas.")
   :problem?.status==="unconfirmed"
   ?"Não consegui confirmar a execução dessa etapa. Não vou repeti-la automaticamente."
   :"Ainda não há confirmação das etapas restantes.";

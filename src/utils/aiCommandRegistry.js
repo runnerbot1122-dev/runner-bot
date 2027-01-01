@@ -33,6 +33,11 @@ const TOOLS=Object.freeze([
     Object.freeze({"name":"show_image_effects_menu","command":"efeitosimg","category":"menu","description":"Envia o menu original de efeitos de imagem.","schema":{"type":"object","properties":{},"required":[],"additionalProperties":false}}),
     Object.freeze({"name":"query_weather","command":"clima","description":"Consulta clima atual de uma cidade explicitamente indicada no pedido; não deduza localização.","schema":{"type":"object","properties":{"city":{"type":"string","minLength":1,"maxLength":100}},"required":["city"],"additionalProperties":false}}),
     Object.freeze({"name":"translate_text","command":"traduzir","description":"Traduz texto literalmente fornecido no pedido atual, para o idioma solicitado. Não use histórico ou texto citado.","schema":{"type":"object","properties":{"language":{"type":"string","enum":["pt","en","es","fr","de","it","ja","ko","ru","ar","zh-CN"]},"text":{"type":"string","minLength":1,"maxLength":1000}},"required":["language","text"],"additionalProperties":false}}),
+    Object.freeze({"name":"show_main_menu","command":"menuprincipal","category":"menu","description":"Envia o menu principal de categorias.","schema":{"type":"object","properties":{},"required":[],"additionalProperties":false}}),
+    Object.freeze({"name":"show_owner_menu","command":"menudono","category":"menu","description":"Exibe menu de comandos do dono, sem executá-los.","schema":{"type":"object","properties":{},"required":[],"additionalProperties":false}}),
+    Object.freeze({"name":"show_admin_menu","command":"menuadm","category":"menu","description":"Exibe o menu de administração, sem executar ações administrativas.","schema":{"type":"object","properties":{},"required":[],"additionalProperties":false}}),
+    Object.freeze({"name":"show_reference_menu","command":"menuref","category":"menu","description":"Exibe o menu de referência.","schema":{"type":"object","properties":{},"required":[],"additionalProperties":false}}),
+    Object.freeze({"name":"speak_text","command":"gtts","description":"Gera áudio de um texto fornecido explicitamente pelo dono para este chat, até 200 caracteres.","schema":{"type":"object","properties":{"language":{"type":"string","enum":["pt","en","es","fr","de","it","ja","ko","ru","ar"]},"text":{"type":"string","minLength":1,"maxLength":200}},"required":["language","text"],"additionalProperties":false}}),
     Object.freeze({name:"bot_ping",command:"ping",description:"Executa o comando de teste de resposta do bot; não é um teste de saúde da infraestrutura.",schema:{type:"object",properties:{},required:[],additionalProperties:false}})
 ]);
 function fail(code){return Object.assign(Error(code),{code});}
@@ -92,8 +97,8 @@ function validate(tool,args,ctx){
         if(Object.keys(args).length!==1||typeof args.city!=="string"||!args.city.trim()||args.city.length>100||! /^[\p{L}\p{M}\p{N} .,'’-]+$/u.test(args.city)||typeof ctx?.text!=="string"||!ctx.text.toLocaleLowerCase().includes(args.city.trim().toLocaleLowerCase()))throw fail("invalid_arguments");
         return [args.city.trim()];
     }
-    if(tool.name==="translate_text"){
-        if(Object.keys(args).length!==2||!tool.schema.properties.language.enum.includes(args.language)||typeof args.text!=="string"||!args.text.trim()||args.text.length>1000||/[\u0000-\u001f\u007f]/.test(args.text)||typeof ctx?.text!=="string"||!ctx.text.includes(args.text.trim()))throw fail("invalid_arguments");
+    if(tool.name==="translate_text"||tool.name==="speak_text"){
+        if(Object.keys(args).length!==2||!tool.schema.properties.language.enum.includes(args.language)||typeof args.text!=="string"||!args.text.trim()||args.text.length>tool.schema.properties.text.maxLength||/[\u0000-\u001f\u007f]/.test(args.text)||typeof ctx?.text!=="string"||!ctx.text.includes(args.text.trim()))throw fail("invalid_arguments");
         return [args.language,args.text.trim()];
     }
     if(Object.keys(args).length)throw fail("invalid_arguments");

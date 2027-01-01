@@ -8,5 +8,5 @@ module.exports={name:"devhost",description:"Diagnóstico local da hospedagem no 
     let result;
     try{result=snapshot(ctx,view);}catch{await ctx.reply("Diagnóstico indisponível.");return {ok:false};}
     const {reportTable,sendTable}=require("../../utils/aiRichMessages");
-    await sendTable(ctx,reportTable("Hospedagem — diagnóstico local",result.lines));return {ok:true};
+    await sendTable(ctx,reportTable("Hospedagem — diagnóstico local",result.lines));return {ok:true,...(view==="resources"&&Number.isFinite(result.evidence?.rssBytes)?{agentResult:{kind:"rss_mib",value:Math.round(result.evidence.rssBytes/104857.6)/10}}:{})};
 }};

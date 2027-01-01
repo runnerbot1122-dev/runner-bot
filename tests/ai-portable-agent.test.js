@@ -236,3 +236,23 @@ test("task response composer distinguishes uncertain and blocked outcomes withou
  assert.match(blocked,/retome a tarefa/);
  assert.match(blocked,/bloqueada antes da execução/);
 });
+
+
+test("adaptive review consumes observed receipts and can continue independent pending work after confirmed failure",async()=>{
+ const calls=[],seen=[];
+ const registry=createRegistry({loader:new Map([["menu",{category:"menu",execute(){}}],["ping",{category:"member",execute(){}}],["dado",{category:"member",execute(){}}]]),runCommand:async c=>{calls.push(c.command);return c.command==="ping"?{status:"handled_error"}:{status:"completed"};}});
+ const c=ctx("quero abrir o menu, testar a resposta e jogar um dado");
+ const agent=createPortableAgent({registry,plan:async()=>({steps:[menu,ping,dice]}),reviewPlan:async req=>{seen.push(req.executionFeedback);return req.executionFeedback.receipts.at(-1).status==="handled_error"?{steps:[dice]}:null;}});
+ const result=await agent({ctx:c,messages:[{role:"user",content:c.text}],declarations:registry.list(c),fallback:()=>assert.fail("fallback")});
+ assert.deepEqual(calls,["menu","ping","dado"]);assert.equal(seen[1].receipts.at(-1).status,"handled_error");assert.match(result.text,/2\\/3/);assert.match(result.text,/reavaliou/);
+});
+test("adaptive diagnostic cannot replay an attempted tool or continue an uncertain operation",async()=>{
+ for(const status of ["completed","unconfirmed"]){
+  let calls=0,reviews=0;
+  const registry=createRegistry({loader:new Map([["ping",{category:"member",execute(){}}]]),runCommand:async()=>{calls++;return {status};}});
+  const c=ctx("quero testar o tempo de resposta");
+  const agent=createPortableAgent({registry,plan:async()=>({steps:[ping]}),reviewPlan:async()=>{reviews++;return {steps:[ping]};}});
+  await agent({ctx:c,messages:[{role:"user",content:c.text}],declarations:registry.list(c),fallback:()=>assert.fail("fallback")});
+  assert.equal(calls,1);assert.equal(reviews,status==="completed"?1:0);
+ }
+});
