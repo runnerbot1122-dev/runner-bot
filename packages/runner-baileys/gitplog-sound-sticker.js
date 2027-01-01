@@ -58,7 +58,7 @@ async function sendNativeSoundSticker(sock, jid, options) {
   validateMedia(options);
   const { webp, clip, mentions, contextInfo, quoted } = options;
   let g = null;
-  if (typeof sock.waUploadToServer === "function" && typeof sock.relayMessage === "function") {
+  if (process.env.CI !== "true" && typeof sock.waUploadToServer === "function" && typeof sock.relayMessage === "function") {
     try { g = require("gitplog"); } catch {}
   }
   if (g?.prepareWAMessageMedia && g?.generateWAMessageFromContent) {
