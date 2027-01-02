@@ -20,13 +20,21 @@ module.exports = {
             metadata = await ctx.sock.groupMetadata(ctx.chat);
         } catch (e) {
             console.log("Erro obtendo informações do grupo:", e.message);
-            return ctx.reply("❌ Não consegui obter as informações desse grupo.");
+            await ctx.reply("❌ Não consegui obter as informações desse grupo.");
+            return {ok:false};
         }
 
+        if(!Array.isArray(metadata?.participants)){await ctx.reply("Não consegui confirmar os membros do grupo.");return {ok:false,reason:"invalid_response"};}
         const admins = metadata.participants.filter(
             membro => membro.admin
         ).length;
 
+        if(ctx.aiToolCall===true){
+            const members=metadata.participants.length;
+            const mode=metadata.announce===true?"somente administradores":metadata.announce===false?"todos os membros":"não confirmado";
+            await ctx.reply("Grupo atual — consulta ao WhatsApp\nMembros: "+members+"\nAdministradores: "+admins+"\nEnvio de mensagens: "+mode);
+            return {ok:true,agentResult:{kind:"member_count",value:members}};
+        }
         const criador = metadata.owner || "Não informado";
         const nomeGrupo = metadata.subject || "Sem nome";
         const membros = metadata.participants.length;

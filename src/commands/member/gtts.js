@@ -46,9 +46,11 @@ module.exports = {
                 mimetype: "audio/mpeg",
                 ptt: true
             }, ctx.message);
+            return {ok:true};
         } catch (error) {
             console.error("[GTTS] Erro:", error.response?.status || error.message);
             await replyNYX(ctx, "❌ Não consegui gerar o áudio. Verifique o texto e tente novamente.", "bot");
+            return {ok:false,reason:require("../../utils/aiToolResult").classifyExternalFailure(error)};
         }
     }
 };

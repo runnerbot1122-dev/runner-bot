@@ -31,6 +31,7 @@ function fixture({image=false,diagnostic=false,uncertain=false,missing=false,own
   "./aiCommandDiscovery":{request:()=>false},
   "./aiResultFollowup":{resultFollowup:()=>false},
   "./aiFunctionCalling":{runAgent:async req=>{if(req.quotedSequenceOnly){if(quoteSequence){localCalls++;return {text:"Sequência concluída",diagnostic:true};}return null;}assert.equal(localQuery,true);assert.equal(req.messages.length,0);localCalls++;return {text:"consulta local",diagnostic:true};}},
+  "./aiSemanticRouter":require("../src/utils/aiSemanticRouter"),
   "./aiAddressedMedia":{addressedMediaContext:ctx=>ctx},
   "./aiVision":{selectImage:()=>image,analyzeImage:async()=>({text:"análise da imagem"})},
   "./aiAudio":{selectAudio:()=>false},

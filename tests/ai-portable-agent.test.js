@@ -236,3 +236,100 @@ test("task response composer distinguishes uncertain and blocked outcomes withou
  assert.match(blocked,/retome a tarefa/);
  assert.match(blocked,/bloqueada antes da execução/);
 });
+
+
+test("adaptive review consumes observed receipts and can continue independent pending work after confirmed failure",async()=>{
+ const calls=[],seen=[];
+ const registry=createRegistry({loader:new Map([["menu",{category:"menu",execute(){}}],["ping",{category:"member",execute(){}}],["dado",{category:"member",execute(){}}]]),runCommand:async c=>{calls.push(c.command);return c.command==="ping"?{status:"handled_error"}:{status:"completed"};}});
+ const c=ctx("quero abrir o menu, testar a resposta e jogar um dado");
+ const agent=createPortableAgent({registry,plan:async()=>({steps:[menu,ping,dice]}),reviewPlan:async req=>{seen.push(req.executionFeedback);return req.executionFeedback.receipts.at(-1).status==="handled_error"?{steps:[dice]}:null;}});
+ const result=await agent({ctx:c,messages:[{role:"user",content:c.text}],declarations:registry.list(c),fallback:()=>assert.fail("fallback")});
+ assert.deepEqual(calls,["menu","ping","dado"]);assert.equal(seen[1].receipts.at(-1).status,"handled_error");assert.match(result.text,/2\/3/);assert.match(result.text,/reavaliou/);
+});
+test("adaptive diagnostic cannot replay an attempted tool or continue an uncertain operation",async()=>{
+ for(const status of ["completed","unconfirmed"]){
+  let calls=0,reviews=0;
+  const registry=createRegistry({loader:new Map([["ping",{category:"member",execute(){}}]]),runCommand:async()=>{calls++;return {status};}});
+  const c=ctx("quero testar o tempo de resposta");
+  const agent=createPortableAgent({registry,plan:async()=>({steps:[ping]}),reviewPlan:async()=>{reviews++;return {steps:[ping]};}});
+  await agent({ctx:c,messages:[{role:"user",content:c.text}],declarations:registry.list(c),fallback:()=>assert.fail("fallback")});
+  assert.equal(calls,1);assert.equal(reviews,status==="completed"?1:0);
+ }
+});
+
+
+test("explicit owner sound-sticker request uses the existing native command without model planning",async()=>{
+ const calls=[];
+ const registry=createRegistry({loader:new Map([["saudio",{category:"member",execute(){}}]]),runCommand:async c=>{calls.push(c);return {status:"completed"};}});
+ const c=ctx("faz uma figurinha com som");
+ c.message.message={videoMessage:{caption:c.text,fileLength:100,seconds:10}};
+ const agent=createAgent({registry,portablePlan:()=>assert.fail("no model"),botName:()=>"Bot Alpha"});
+ const result=await agent({ctx:c,messages:[],provider:"openrouter",fallback:()=>({text:"fallback"})});
+ assert.equal(result.toolDelivered,true);assert.equal(calls[0].command,"saudio");
+ const denied=ctx("faz uma figurinha com som");denied.message.message={videoMessage:{caption:denied.text,fileLength:100,seconds:10,viewOnce:true}};
+ assert.equal((await agent({ctx:denied,messages:[],provider:"openrouter",fallback:()=>({text:"fallback"})})).text,"fallback");assert.equal(calls.length,1);
+});
+test("sticker conversion only consumes an ordinary same-chat quote and dispatches native command",async()=>{
+ const calls=[];
+ const registry=createRegistry({loader:new Map([["toimg",{category:"member",execute(){}}]]),runCommand:async c=>{calls.push(c);return {status:"completed"};}});
+ const c=ctx("transforma essa figurinha em imagem");
+ c.message.message={extendedTextMessage:{text:c.text,contextInfo:{stanzaId:"st",remoteJid:chat,quotedMessage:{stickerMessage:{fileLength:123}}}}};
+ const agent=createAgent({registry,portablePlan:()=>assert.fail("no model"),botName:()=>"Bot Alpha"});
+ const run=()=>agent({ctx:c,messages:[],provider:"openrouter",fallback:()=>({text:"fallback"})});
+ assert.equal((await run()).toolDelivered,true);assert.equal(calls[0].command,"toimg");
+ c.message.message.extendedTextMessage.contextInfo.remoteJid="999@g.us";
+ assert.equal((await run()).text,"fallback");assert.equal(calls.length,1);
+});
+
+test("verified reply to the bot dispatches one independent reviewed command without using quoted instructions",async()=>{
+ const calls=[];
+ const registry=createRegistry({loader:new Map([["ping",{category:"member",execute(){}}]]),runCommand:async c=>{calls.push(c);return {status:"completed"};}});
+ const c=ctx("execute ping");
+ c.message.message={extendedTextMessage:{text:c.text,contextInfo:{stanzaId:"previous",participant:"555@s.whatsapp.net",remoteJid:chat,quotedMessage:{conversation:"texto anterior"}}}};
+ const agent=createAgent({registry,portablePlan:()=>assert.fail("no model"),botName:()=>"Bot Alpha"});
+ const run=()=>agent({ctx:c,messages:[],provider:"openrouter",quotedSequenceOnly:true,fallback:()=>null});
+ assert.equal((await run()).toolDelivered,true);assert.equal(calls.length,1);
+ c.message.message.extendedTextMessage.contextInfo.participant=sender;
+ assert.equal(await run(),null);assert.equal(calls.length,1);
+});
+test("natural literal queries and native sequence reuse reviewed commands without a model",async()=>{
+ const calls=[];
+ const registry=createRegistry({loader:new Map(["clima","ddd","imdb","noticias"].map(name=>[name,{category:"member",execute(){}}])),runCommand:async c=>{calls.push([c.command,c.args]);return {status:"completed"};}});
+ const c=ctx("Ei Bot Alpha, consulte o clima de Belo Horizonte e depois consulte o DDD 31 e então pesquise Interestelar no IMDb");
+ const agent=createAgent({registry,portablePlan:()=>assert.fail("no model"),botName:()=>"Bot Alpha"});
+ const result=await agent({ctx:c,messages:[],provider:"openrouter",fallback:()=>assert.fail("no fallback")});
+ assert.match(result.text,/3\/3/);assert.deepEqual(calls,[["clima",["Belo Horizonte"]],["ddd",["31"]],["imdb",["Interestelar"]]]);
+});
+
+test("explicit sequence reviews confirmed failure and retains only the original remaining operations",async()=>{
+ const calls=[],reviews=[];
+ const registry=createRegistry({loader:new Map([["ping",{category:"member",execute(){}}],["menu",{category:"menu",execute(){}}]]),runCommand:async c=>{calls.push(c.command);return c.command==="ping"?{status:"handled_error",reason:"timeout"}:{status:"completed"};}});
+ const agent=createAgent({registry,portablePlan:()=>assert.fail("no initial planning"),portableReviewPlan:async req=>{reviews.push(req.executionFeedback);return {steps:[menu]};},botName:()=>"Bot Alpha"});
+ const c=ctx("execute ping e depois mostre o menu");
+ const result=await agent({ctx:c,messages:[],provider:"openrouter",fallback:()=>assert.fail("no fallback")});
+ assert.deepEqual(calls,["ping","menu"]);assert.equal(reviews.length,1);assert.equal(reviews[0].receipts[0].reason,"timeout");assert.equal(reviews[0].explicitSequence,true);assert.match(result.text,/1\/2/);
+});
+
+test("analysis of fresh public observations uses the actual query targets and cannot dispatch from the final answer",async()=>{
+ const calls=[],reviews=[];
+ const evidence={temperatureC:25,feelsLikeC:26,humidityPct:70,windKmh:10,minC:20,maxC:28};
+ const registry=createRegistry({loader:new Map([["clima",{category:"member",execute(){}}]]),runCommand:async c=>{calls.push(c.args[0]);const v=c.args[0]==="Belo Horizonte"?25:20;return {status:"completed",result:{kind:"temperature_c",value:v},evidence:{...evidence,temperatureC:v}};}});
+ const proposed=[{name:"query_weather",arguments:{city:"Belo Horizonte"}},{name:"query_weather",arguments:{city:"São Paulo"}}];
+ const agent=createAgent({registry,portablePlan:async()=>({steps:proposed}),portableReviewPlan:async req=>{reviews.push(req);return {answer:"Belo Horizonte está 5 °C mais quente."};},botName:()=>"Bot Alpha"});
+ const c=ctx("Compare as temperaturas de Belo Horizonte e São Paulo e diga qual está mais quente");
+ const result=await agent({ctx:c,messages:[{role:"user",content:c.text}],provider:"openrouter",fallback:()=>assert.fail("no fallback")});
+ assert.deepEqual(calls,["Belo Horizonte","São Paulo"]);assert.equal(reviews.length,1);assert.deepEqual(reviews[0].declarations,[]);
+ assert.equal(reviews[0].executionFeedback.finalOnly,true);assert.deepEqual(reviews[0].executionFeedback.receipts.map(x=>[x.target,x.result.value,x.evidence.humidityPct]),[["Belo Horizonte",25,70],["São Paulo",20,70]]);
+ assert.match(result.text,/5 °C mais quente/);assert.match(result.text,/2\/2/);
+});
+test("expanded planner accepts longer distinct plans without changing default preview schema",async()=>{
+ const proposed=Array.from({length:9},(_,i)=>({name:"calculate",arguments:{expression:String(i+1)}}));
+ assert.equal(parsePlan(JSON.stringify({steps:proposed})),null);
+ assert.deepEqual(parsePlan(JSON.stringify({steps:proposed}),{expanded:true}),{steps:proposed});
+ const calls=[];
+ const registry=createRegistry({loader:new Map([["calc",{category:"member",execute(){}}]]),runCommand:async c=>{calls.push(c.args[0]);return {status:"completed"};}});
+ const agent=createPortableAgent({registry,plan:async()=>({steps:proposed}),reviewPlan:async()=>null});
+ const c=ctx("calcule todos os nove valores solicitados");
+ const result=await agent({ctx:c,messages:[],provider:"openrouter",declarations:registry.list(c),fallback:()=>assert.fail("no fallback")});
+ assert.equal(calls.length,9);assert.match(result.text,/9\/9/);
+});

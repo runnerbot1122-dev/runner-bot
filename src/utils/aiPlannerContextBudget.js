@@ -2,14 +2,14 @@
 // Budget only optional conversation history. The current request, system
 // instructions and live command schemas are never compressed or rewritten.
 const MAX_HISTORY_BYTES=10000,MAX_HISTORY_MESSAGES=6,MAX_MESSAGE_CHARS=2000;
-function plannerHistory(messages){
+function plannerHistory(messages,{expanded=false}={}){
  const prior=messages.slice(0,-1).filter(m=>m?.role!=="system");
  const entries=[];
- let omitted=0,remaining=MAX_HISTORY_BYTES-2;
+ let omitted=0,remaining=(expanded?24000:MAX_HISTORY_BYTES)-2;
  // Keep a contiguous suffix of complete user/assistant turns. Never detach
  // an answer from its question or resurrect older context across a gap.
  let index=prior.length;
- while(index>=2&&entries.length<MAX_HISTORY_MESSAGES){
+ while(index>=2&&entries.length<(expanded?12:MAX_HISTORY_MESSAGES)){
   const user=prior[index-2],assistant=prior[index-1];
   if(user?.role!=="user"||assistant?.role!=="assistant"||
      typeof user.content!=="string"||typeof assistant.content!=="string"||

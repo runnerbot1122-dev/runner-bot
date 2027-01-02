@@ -97,7 +97,7 @@ function createConversationMemory({store=createMemoryStore(),now=Date.now}={}){
                 degraded=true;
                 ephemeral.delete(scope.key);
             }
-            const history=degraded?[]:record ? compact(record.messages,now(),PERSIST_TTL,LIMIT) : compact(ephemeral.get(scope.key)||[],now(),TTL,6);
+            const history=degraded?[]:record ? compact(record.messages,now(),PERSIST_TTL,LIMIT) : compact(ephemeral.get(scope.key)||[],now(),TTL,LIMIT);
             const task={scope,revision:record?.revision,history,cancelled:false,degraded};
             pending.set(scope.key,task);return task;
         },
@@ -109,7 +109,7 @@ function createConversationMemory({store=createMemoryStore(),now=Date.now}={}){
                     {role:"assistant",content:String(assistant).slice(0,MAX_TEXT),at}].slice(-LIMIT);
                 if(task.revision)return store.commit(task.scope,task.revision,messages);
                 if(ephemeral.size>=1000&&!ephemeral.has(task.scope.key))ephemeral.delete(ephemeral.keys().next().value);
-                ephemeral.set(task.scope.key,messages.slice(-6));return true;
+                ephemeral.set(task.scope.key,messages.slice(-LIMIT));return true;
             }finally{if(pending.get(task.scope.key)===task)pending.delete(task.scope.key);}
         },
         abort(task){if(pending.get(task.scope.key)===task)pending.delete(task.scope.key);},

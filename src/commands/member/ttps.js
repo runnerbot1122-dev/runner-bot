@@ -21,10 +21,10 @@ module.exports = {
                 maxChars: 20
             });
 
-            return sendNYXMedia(ctx.sock, ctx.chat, { sticker }, ctx.message);
+            await sendNYXMedia(ctx.sock, ctx.chat, { sticker }, ctx.message);return {ok:true};
         } catch (error) {
             console.error("[TTPS] Erro:", error.message);
-            return replyNYX(ctx, "❌ Não consegui criar a figurinha de texto.", "bot");
+            await replyNYX(ctx, "❌ Não consegui criar a figurinha de texto.", "bot");return {ok:false};
         }
     }
 };

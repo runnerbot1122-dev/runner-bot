@@ -52,5 +52,6 @@ module.exports = {
 ║╎⊹ ࣪ ˖ 📅 ▸ ɪᴅᴀᴅᴇ: *${anos} anos, ${meses} meses e ${dias} dias*
 
 ╚═━═━═━═━ ᴅᴇᴠ ᴇᴢ ━═━═━═━✰`, "bot");
+        return {ok:true};
     }
 };

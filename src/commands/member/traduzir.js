@@ -120,10 +120,12 @@ module.exports = {
                 `╔═━✰『 ᴛʀᴀᴅᴜçãᴏ 』═━✰\n\n║╎⊹ ࣪ ˖ 🌐 ▸ ᴏʀɪɢᴇᴍ: *${origem}*\n║╎⊹ ࣪ ˖ 🎯 ▸ ᴅᴇsᴛɪɴᴏ: *${destino}*\n║╎⊹ ࣪ ˖ 📝 ▸ ${traducao}\n\n╚═━═━═━═━ ᴅᴇᴠ ᴇᴢ ━═━═━═━✰`,
                 "bot"
             );
+            return {ok:true};
         } catch (error) {
             console.error("[TRADUZIR] Erro:", error.response?.data || error.message);
             try { await ctx.react("❌"); } catch (e) {}
             await replyNYX(ctx, "❌ Não consegui traduzir esse texto agora. Tente novamente em alguns instantes.", "bot");
+            return {ok:false,reason:require("../../utils/aiToolResult").classifyExternalFailure(error)};
         }
     }
 };

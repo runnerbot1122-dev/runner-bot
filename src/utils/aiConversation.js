@@ -36,8 +36,15 @@ async function askConversation({chat,sender,sessionId,sock,provider,text,fallbac
         let style;
         try{style=store.get(chat,sender);}
         catch{style="natural";console.warn("[IA:personality] settings_unavailable");}
+        let runtimeContext="";
+        if(agentContext?.naturalOwnerVerified===true&&require("./aiOwnerChatAccess").allowedOwnerChat(agentContext)){
+            try{
+                const catalog=require("./aiCommandRegistry").getRegistry().catalog(agentContext);
+                runtimeContext="\nCapacidades nativas disponíveis neste chat: "+JSON.stringify(catalog.map(t=>({name:t.name,command:t.command,description:t.description})))+". Você está em "+(agentContext.isGroup?"um grupo":"uma conversa privada")+" e o interlocutor atual foi verificado como dono. Não afirme execução pelo simples fato de uma ferramenta estar disponível; somente o executor confirma resultados.";
+            }catch{}
+        }
         const messages=[
-            {role:"system",content:buildSystemPrompt(style,getBotName())+(agentContext?"\n"+require("./aiVerifiedMentions").ownMentionContext(agentContext,getBotName()):"")+(task.degraded?"\nO histórico está temporariamente indisponível. Responda apenas com o contexto atual. Se faltar uma referência anterior, informe isso e peça o contexto necessário; não invente lembranças.":"")},
+            {role:"system",content:buildSystemPrompt(style,getBotName())+runtimeContext+(agentContext?"\n"+require("./aiVerifiedMentions").ownMentionContext(agentContext,getBotName()):"")+(task.degraded?"\nO histórico está temporariamente indisponível. Responda apenas com o contexto atual. Se faltar uma referência anterior, informe isso e peça o contexto necessário; não invente lembranças.":"")},
             ...(freshTopic?[]:task.history.map(({role,content})=>({role,content}))),
             {role:"user",content:text}
         ];

@@ -14,6 +14,7 @@ module.exports = {
             if (res.data.status !== "ok") throw new Error("Falha no RSS");
 
             const noticias = res.data.items.slice(0, 5);
+            if(!noticias.length){await replyNYX(ctx,"Nenhuma manchete disponível no feed.","bot");return {ok:false,reason:"not_found"};}
             
             let texto = `╔═━✰『 úʟᴛɪᴍᴀs ɴᴏᴛíᴄɪᴀs 』═━✰\n\n`;
             
@@ -24,7 +25,7 @@ module.exports = {
 
             texto += `╚═━═━═━═━ ᴅᴇᴠ ᴇᴢ ━═━═━═━✰`;
 
-            await replyNYX(ctx, texto, "bot");
-        } catch (e) { await replyNYX(ctx, "❌ Erro ao buscar as notícias.", "bot"); }
+            await replyNYX(ctx, texto, "bot");return {ok:true,agentResult:{kind:"headline_count",value:noticias.length}};
+        } catch (e) { await replyNYX(ctx, "❌ Erro ao buscar as notícias.", "bot");return {ok:false,reason:require("../../utils/aiToolResult").classifyExternalFailure(e)}; }
     }
 };

@@ -20,5 +20,6 @@ module.exports = {
 ╰━━━━━━〔 ${fonteNYX("DEV EZ")} 〕━━━━━━╯`,
             "bot"
         );
+        return {ok:true,agentResult:{kind:"latency_ms",value:tempo}};
     }
 };

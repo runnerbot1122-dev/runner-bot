@@ -294,7 +294,10 @@ async function executarComando(ctx){
         normalizeCommandArguments(ctx);
 
         const executionResult = await cmd.execute(ctx);
-        if (ctx.aiToolCall === true && executionResult?.ok === false) return {status:"handled_error"};
+        if (ctx.aiToolCall === true && executionResult?.ok === false) {
+            const reason=require("../utils/aiToolResult").validateFailure(executionResult.reason);
+            return {status:"handled_error",...(reason?{reason}:{})};
+        }
 
         // Registra apenas execuções concluídas sem erro para o painel ativadms.
         if (ctx.isGroup && ctx.isAdmin && !ctx.isOwner) {
@@ -331,8 +334,12 @@ async function executarComando(ctx){
             chat: ctx.chat
         });
         if(ctx.aiToolCall===true){
+            if(executionResult?.agentUnconfirmed===true||(ctx.command==="enquete"&&executionResult?.ok!==true))return {status:"unconfirmed"};
+            // Preserve the sound-sticker implementation: its legacy error reply is not a success receipt.
+            if(ctx.command==="saudio"&&executionResult?.ok!==true)return {status:"unconfirmed"};
             const result=require("../utils/aiToolResult").commandResult(ctx.command,executionResult,ctx.args);
-            return {status:"completed",...(result?{result}:{})};
+            const evidence=require("../utils/aiToolResult").commandEvidence(ctx.command,executionResult);
+            return {status:"completed",...(result?{result}:{}),...(evidence?{evidence}:{})};
         }
         return {status:"completed"};
 

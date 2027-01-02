@@ -119,3 +119,12 @@ test("verified quoted bot reply executes independent native utility sequence fro
  assert.equal(await ask(quoted("Não teste o ping, depois mostre o menu.","quoted-7")),null);
  assert.equal(calls.length,5);
 });
+
+test("expanded dependency references use the observed numeric result of the actual prior step",()=>{
+ const steps=Array.from({length:8},()=>({name:"calculate",arguments:{expression:"1"}}));
+ steps[6]={name:"query_weather",arguments:{city:"A"}};
+ steps[7]={name:"calculate",arguments:{expression:"$7-5"}};
+ const spec=dependencySpec(steps[7],steps,7);
+ const receipts=Array(6).fill(null).concat({name:"query_weather",status:"completed",result:{kind:"temperature_c",value:25}});
+ assert.equal(resolveDependency(spec,receipts,steps).arguments.expression,"(25)-5");
+});

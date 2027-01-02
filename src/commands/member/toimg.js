@@ -12,7 +12,7 @@ module.exports = {
             const quoted = kit.quotedOf(ctx.message);
             const stickerMessage = kit.stickerOf(quoted) || kit.stickerOf(kit.unwrapMessage(ctx.message?.message));
             if (!stickerMessage) {
-                return replyNYX(ctx, "🖼️ Responda a uma figurinha com este comando para convertê-la em imagem.", "bot");
+                await replyNYX(ctx, "🖼️ Responda a uma figurinha com este comando para convertê-la em imagem.", "bot");return {ok:false};
             }
 
             try { await ctx.react("🖼️"); } catch (e) {}
@@ -28,9 +28,10 @@ module.exports = {
             if (clip) {
                 await replyNYX(ctx, "ℹ️ A imagem não preserva o áudio da figurinha.", "bot");
             }
+            return {ok:true};
         } catch (error) {
             console.error("[TOIMG] Erro:", error.message);
-            await replyNYX(ctx, "❌ Não consegui converter essa figurinha.", "bot");
+            await replyNYX(ctx, "❌ Não consegui converter essa figurinha.", "bot");return {ok:false};
         }
     }
 };

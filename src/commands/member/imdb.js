@@ -34,7 +34,7 @@ module.exports = {
         try {
             const data = await omdb({ s: query, page: 1 });
             if (data.Response === "False" || !Array.isArray(data.Search)) {
-                return replyNYX(ctx, "❌ Nenhum título encontrado no IMDb.", "bot");
+                await replyNYX(ctx, "❌ Nenhum título encontrado no IMDb.", "bot");return {ok:false,reason:"not_found"};
             }
 
             const resultados = data.Search.slice(0, 8);
@@ -48,10 +48,10 @@ module.exports = {
             });
 
             texto += "╚═━═━═━═━ ᴅᴇᴠ ᴇᴢ ━═━═━═━✰";
-            return replyNYX(ctx, texto, "bot");
+            await replyNYX(ctx, texto, "bot");return {ok:true,agentResult:{kind:"movie_count",value:resultados.length}};
         } catch (error) {
             console.error("[IMDB] Erro:", error.message);
-            return replyNYX(ctx, "❌ Erro ao pesquisar no IMDb. Tente novamente.", "bot");
+            await replyNYX(ctx, "❌ Erro ao pesquisar no IMDb. Tente novamente.", "bot");return {ok:false,reason:require("../../utils/aiToolResult").classifyExternalFailure(error)};
         }
     }
 };
