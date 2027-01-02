@@ -4,7 +4,7 @@
 const {allowedOwnerChat}=require("./aiOwnerChatAccess");
 const MAX_STEPS=6, MAX_OUTPUT=8000, MAX_ADAPTIVE_STEPS=12;
 // Only read-only observations may introduce an additional diagnostic action.
-const DIAGNOSTIC_TOOLS=new Set(["query_hosting","query_github","check_update","check_code_syntax","bot_ping","query_weather"]);
+const DIAGNOSTIC_TOOLS=new Set(["lookup_ddd","lookup_encyclopedia","search_movies","latest_news","query_hosting","query_github","check_update","check_code_syntax","bot_ping","query_weather"]);
 const fingerprint=s=>JSON.stringify([s.name,Object.keys(s.arguments).sort().map(k=>[k,s.arguments[k]])]);
 const {createTaskLedger,isTaskStatus,taskSummary}=require("./aiTaskLedger");
 const taskLedger=createTaskLedger();

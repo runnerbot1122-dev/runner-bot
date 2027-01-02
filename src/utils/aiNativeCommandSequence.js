@@ -2,7 +2,7 @@
 // A bounded local fast path for explicitly sequenced reviewed commands.
 // No model-generated names, shell, arbitrary code or alternate recipient.
 const MAX_STEPS=6;
-const SAFE=new Set(["bot_ping","show_menu","show_ai_menu","show_bot_info","roll_dice","flip_coin","random_joke","random_phrase","random_advice","motivation","calculate","multiplication_table","query_hosting","query_github","check_update","check_code_syntax","inspect_code"]);
+const SAFE=new Set(["query_weather","lookup_ddd","lookup_encyclopedia","search_movies","latest_news","make_text_sticker","generate_qr","make_nickname","color_palette","bar_chart","translate_text","speak_text","show_download_menu","show_games_menu","show_utilities_menu","bot_ping","show_menu","show_ai_menu","show_bot_info","roll_dice","flip_coin","random_joke","random_phrase","random_advice","motivation","calculate","multiplication_table","query_hosting","query_github","check_update","check_code_syntax","inspect_code"]);
 // Only explicit references to the immediately preceding numeric step.
 // No free-form expressions, guessing a value, or selecting an older receipt.
 function dependentArithmetic(part,previousIndex){
@@ -64,6 +64,12 @@ function resolveQuotedSequence(ctx,registry,botName,{directCall,resolveIntent}){
  if(!require("./aiLocalVoiceReply").quotedBotText(ctx))return null;
  const sequence=resolveSequence(ctx,registry,botName,{directCall,resolveIntent});
  if(sequence?.invalid)return sequence;
- return sequence?.steps?.every(s=>QUOTED_SAFE.has(s.name))?sequence:null;
+ if(sequence)return sequence.steps?.every(s=>QUOTED_SAFE.has(s.name))?sequence:null;
+ // A verified reply to the bot can address a single independently parsed utility.
+ // The quoted body never supplies commands or arguments.
+ const step=directCall(ctx.text,botName)||resolveIntent(ctx.text,botName);
+ if(!step||!QUOTED_SAFE.has(step.name))return null;
+ try{registry.validateRequest(ctx,step);}catch{return {invalid:true};}
+ return {steps:[step]};
 }
 module.exports={resolveSequence,resolveQuotedSequence,MAX_STEPS};

@@ -64,3 +64,10 @@ test("scalar results expire with temporary receipt history and never retain raw 
  assert.equal(ledger.latest(c).steps[0].reason,"timeout");
  assert.match(taskSummary(ledger.latest(c)),/tempo limite excedido/);
 });
+
+test("runtime and public query observations accept only typed, bounded values",()=>{
+ assert.deepEqual(validateResult("query_hosting",{kind:"node_version",value:"v24.24.0"}),{kind:"node_version",value:"v24.24.0"});
+ assert.equal(validateResult("query_hosting",{kind:"node_version",value:"v24.24.0 private fixture"}),null);
+ assert.deepEqual(commandResult("imdb",{ok:true,agentResult:{kind:"movie_count",value:5}},[]),{kind:"movie_count",value:5});
+ assert.equal(validateResult("latest_news",{kind:"headline_count",value:6}),null);
+});

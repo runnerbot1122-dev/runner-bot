@@ -46,6 +46,9 @@ const TOOLS=Object.freeze([
     Object.freeze({"name":"lookup_ddd","command":"ddd","description":"Consulta o estado de um código DDD brasileiro de dois dígitos fornecido no pedido.","schema":{"type":"object","properties":{"code":{"type":"string","pattern":"^[1-9][0-9]$"}},"required":["code"],"additionalProperties":false}}),
     Object.freeze({"name":"lookup_encyclopedia","command":"wiki","description":"Consulta um resumo enciclopédico na Wikipédia em português para um termo indicado no pedido.","schema":{"type":"object","properties":{"topic":{"type":"string","minLength":1,"maxLength":120}},"required":["topic"],"additionalProperties":false}}),
     Object.freeze({"name":"calculate_age","command":"idade","description":"Calcula a idade a partir de uma data de nascimento DD/MM/AAAA fornecida no pedido.","schema":{"type":"object","properties":{"date":{"type":"string","pattern":"^\\d{1,2}[/-]\\d{1,2}[/-]\\d{4}$"}},"required":["date"],"additionalProperties":false}}),
+    Object.freeze({"name":"search_movies","command":"imdb","description":"Pesquisa títulos de filmes ou séries no IMDb pelo termo explicitamente fornecido pelo usuário.","schema":{"type":"object","properties":{"topic":{"type":"string","minLength":1,"maxLength":120}},"required":["topic"],"additionalProperties":false}}),
+    Object.freeze({"name":"latest_news","command":"noticias","description":"Consulta as manchetes recentes do feed público do G1; não afirma ter lido os artigos completos.","schema":{"type":"object","properties":{},"required":[],"additionalProperties":false}}),
+    Object.freeze({"name":"make_text_sticker","command":"ttps","description":"Transforma texto literalmente fornecido pelo usuário em figurinha de texto.","schema":{"type":"object","properties":{"text":{"type":"string","minLength":1,"maxLength":120}},"required":["text"],"additionalProperties":false}}),
     Object.freeze({name:"bot_ping",command:"ping",description:"Executa o comando de teste de resposta do bot; não é um teste de saúde da infraestrutura.",schema:{type:"object",properties:{},required:[],additionalProperties:false}})
 ]);
 function fail(code){return Object.assign(Error(code),{code});}
@@ -109,11 +112,12 @@ function validate(tool,args,ctx){
         if(Object.keys(args).length!==2||!tool.schema.properties.language.enum.includes(args.language)||typeof args.text!=="string"||!args.text.trim()||args.text.length>tool.schema.properties.text.maxLength||/[\u0000-\u001f\u007f]/.test(args.text)||typeof ctx?.text!=="string"||!ctx.text.includes(args.text.trim()))throw fail("invalid_arguments");
         return [args.language,args.text.trim()];
     }
-    if(["lookup_ddd","lookup_encyclopedia","calculate_age"].includes(tool.name)){
+    if(["lookup_ddd","lookup_encyclopedia","calculate_age","search_movies","make_text_sticker"].includes(tool.name)){
         const field=tool.schema.required[0],value=args[field];
         if(Object.keys(args).length!==1||typeof value!=="string"||!value.trim()||value.length>120||/[\u0000-\u001f\u007f]/u.test(value)||typeof ctx?.text!=="string"||!ctx.text.toLocaleLowerCase().includes(value.trim().toLocaleLowerCase()))throw fail("invalid_arguments");
         if(tool.name==="lookup_ddd"&&!/^[1-9][0-9]$/.test(value))throw fail("invalid_arguments");
-        if(tool.name==="lookup_encyclopedia"&&!/^[\p{L}\p{M}\p{N} .,'’()\-]+$/u.test(value))throw fail("invalid_arguments");
+        if(["lookup_encyclopedia","search_movies"].includes(tool.name)&&!/^[\p{L}\p{M}\p{N} .,'’()\-]+$/u.test(value))throw fail("invalid_arguments");
+        if(tool.name==="make_text_sticker"&&(/[\p{C}%]/u.test(value)||!ctx.text.includes(value.trim())))throw fail("invalid_arguments");
         if(tool.name==="calculate_age"){
             const date=/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(value);
             if(!date)throw fail("invalid_arguments");

@@ -8,6 +8,7 @@ const {resolveVerifiedIntent}=require("./aiSemanticRouter");
 function directCall(text,botName){
     let value=String(text||"").trim();
     const name=String(botName||"").trim();
+    value=value.replace(/^(?:ei|oi|opa|fala)[ ,!:\-]+/iu,"");
     if(name&&value.toLowerCase().startsWith(name.toLowerCase())){
         const rest=value.slice(name.length);
         if(/^[\s,:!-]/.test(rest))value=rest.replace(/^[\s,:!-]+/,"");
@@ -15,6 +16,16 @@ function directCall(text,botName){
     value=value.replace(/^@\d{5,20}[\s,:!-]+/,"");
     if(/^(?:faz|faça|cria|crie|transforma|transforme)\s+(?:(?:uma|essa|esta|esse|este|a)\s+)?(?:figurinha|sticker)(?:\s+(?:a[ií]|pfv|por favor|pra mim))*[.!?]*$/iu.test(value))return {name:"make_sticker",arguments:{}};
     if(/^(?:verifica|verifique|checa|cheque|consulta|consulte|procura|procure)\s+(?:(?:as|a|por)\s+)?(?:atualiza(?:ção|ções)|updates?)(?:\s+(?:do bot|a[ií]|pfv|por favor))*[.!?]*$/iu.test(value))return {name:"check_update",arguments:{}};
+    const literal=value.replace(/[?!]+$/u,"").trim();
+    const weather=/^(?:consulte|consulta|verifique|verifica|mostre|mostra|qual (?:é|e))\s+(?:o\s+)?(?:clima|tempo)\s+(?:de|em)\s+(.{1,100})$/iu.exec(literal);
+    if(weather)return {name:"query_weather",arguments:{city:weather[1].trim()}};
+    const ddd=/^(?:consulte|consulta|verifique|verifica|mostre|mostra)\s+(?:o\s+)?DDD\s+([1-9]\d)$/iu.exec(literal);
+    if(ddd)return {name:"lookup_ddd",arguments:{code:ddd[1]}};
+    const wiki=/^(?:pesquise|pesquisa|busque|busca|procure|procura)\s+(?:sobre\s+)?(.{1,120})\s+na\s+wikipedia$/iu.exec(literal);
+    if(wiki)return {name:"lookup_encyclopedia",arguments:{topic:wiki[1].trim()}};
+    const movies=/^(?:pesquise|pesquisa|busque|busca|procure|procura)\s+(?:o\s+)?(?:filme\s+|série\s+)?(.{1,120})\s+no\s+IMDb$/iu.exec(literal);
+    if(movies)return {name:"search_movies",arguments:{topic:movies[1].trim()}};
+    if(/^(?:mostre|mostra|envie|envia|mande|manda|consulte|consulta)\s+(?:as\s+)?(?:últimas|ultimas|recentes)\s+notícias(?:\s+do\s+G1)?$/iu.test(literal))return {name:"latest_news",arguments:{}};
     const hosting=/^(?:mostra|mostre|consulta|consulte|verifica|verifique|checa|cheque)\s+(?:(?:o|a|os)\s+)?(status da hospedagem|status do servidor|uptime|recursos|consumo de memória|consumo de cpu|versão em execução|versão do node)(?:\s+(?:do bot|a[ií]|pfv|por favor))*[.!?]*$/iu.exec(value);
     if(hosting){const key=hosting[1].toLowerCase();return {name:"query_hosting",arguments:{view:key.startsWith("versão")?"version":key==="recursos"||key.startsWith("consumo")?"resources":"status"}};}
     const github=/^(?:mostra|mostre|consulta|consulte|lista|liste|verifica|verifique)\s+(?:(?:o|os|as|a)\s+)?(?:github|repositório|repositorio|branches|commits|ci|github actions)(?:\s+(?:do bot|do github|a[ií]|pfv|por favor))*[.!?]*$/iu.exec(value);

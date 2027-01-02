@@ -280,3 +280,23 @@ test("sticker conversion only consumes an ordinary same-chat quote and dispatche
  c.message.message.extendedTextMessage.contextInfo.remoteJid="999@g.us";
  assert.equal((await run()).text,"fallback");assert.equal(calls.length,1);
 });
+
+test("verified reply to the bot dispatches one independent reviewed command without using quoted instructions",async()=>{
+ const calls=[];
+ const registry=createRegistry({loader:new Map([["ping",{category:"member",execute(){}}]]),runCommand:async c=>{calls.push(c);return {status:"completed"};}});
+ const c=ctx("execute ping");
+ c.message.message={extendedTextMessage:{text:c.text,contextInfo:{stanzaId:"previous",participant:"555@s.whatsapp.net",remoteJid:chat,quotedMessage:{conversation:"texto anterior"}}}};
+ const agent=createAgent({registry,portablePlan:()=>assert.fail("no model"),botName:()=>"Bot Alpha"});
+ const run=()=>agent({ctx:c,messages:[],provider:"openrouter",quotedSequenceOnly:true,fallback:()=>null});
+ assert.equal((await run()).toolDelivered,true);assert.equal(calls.length,1);
+ c.message.message.extendedTextMessage.contextInfo.participant=sender;
+ assert.equal(await run(),null);assert.equal(calls.length,1);
+});
+test("natural literal queries and native sequence reuse reviewed commands without a model",async()=>{
+ const calls=[];
+ const registry=createRegistry({loader:new Map(["clima","ddd","imdb","noticias"].map(name=>[name,{category:"member",execute(){}}])),runCommand:async c=>{calls.push([c.command,c.args]);return {status:"completed"};}});
+ const c=ctx("Ei Bot Alpha, consulte o clima de Belo Horizonte e depois consulte o DDD 31 e então pesquise Interestelar no IMDb");
+ const agent=createAgent({registry,portablePlan:()=>assert.fail("no model"),botName:()=>"Bot Alpha"});
+ const result=await agent({ctx:c,messages:[],provider:"openrouter",fallback:()=>assert.fail("no fallback")});
+ assert.match(result.text,/3\/3/);assert.deepEqual(calls,[["clima",["Belo Horizonte"]],["ddd",["31"]],["imdb",["Interestelar"]]]);
+});
