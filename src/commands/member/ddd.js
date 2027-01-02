@@ -34,7 +34,7 @@ module.exports = {
 
 ╚═━═━═━═━ ᴅᴇᴠ ᴇᴢ ━═━═━═━✰`;
 
-            await replyNYX(ctx, texto, "bot");return {ok:true};
+            await replyNYX(ctx, texto, "bot");return {ok:true,agentResult:{kind:"state_code",value:data.state}};
 
         } catch (error) {
             console.error("[DDD] Erro:", error.message);
