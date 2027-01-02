@@ -42,13 +42,13 @@ module.exports = {
             } else {
                 const busca = await omdb({ s: query, page: 1 });
                 if (busca.Response === "False" || !busca.Search?.length) {
-                    return replyNYX(ctx, "❌ Nenhum título encontrado no IMDb.", "bot");
+                    await replyNYX(ctx, "❌ Nenhum título encontrado no IMDb.", "bot");return {ok:false,reason:"not_found"};
                 }
                 data = await omdb({ i: busca.Search[0].imdbID, plot: "short" });
             }
 
             if (data.Response === "False") {
-                return replyNYX(ctx, "❌ Não encontrei informações para esse título.", "bot");
+                await replyNYX(ctx, "❌ Não encontrei informações para esse título.", "bot");return {ok:false,reason:"not_found"};
             }
 
             const tipo = data.Type === "series" ? "Série" : data.Type === "episode" ? "Episódio" : "Filme";
@@ -74,10 +74,14 @@ ${sinopse}
 
 ╚═━═━═━═━ ᴅᴇᴠ ᴇᴢ ━═━═━═━✰`;
 
-            return replyNYX(ctx, texto, "bot");
+            await replyNYX(ctx, texto, "bot");
+            const rating=typeof data.imdbRating==="string"&&/^(?:\d(?:\.\d+)?|10(?:\.0+)?)$/.test(data.imdbRating)?Number(data.imdbRating):null;
+            const runtime=/^(\d+) min$/.exec(String(data.Runtime||""));
+            const year=/^(\d{4})$/.exec(String(data.Year||""));
+            return {ok:true,...(rating!==null?{agentResult:{kind:"movie_rating",value:rating}}:{}),agentEvidence:{imdbId:data.imdbID,rating,runtimeMinutes:runtime?Number(runtime[1]):null,year:year?Number(year[1]):null}};
         } catch (error) {
             console.error("[IMDBINFO] Erro:", error.message);
-            return replyNYX(ctx, "❌ Erro ao buscar as informações no IMDb.", "bot");
+            await replyNYX(ctx, "❌ Erro ao buscar as informações no IMDb.", "bot");return {ok:false,reason:require("../../utils/aiToolResult").classifyExternalFailure(error)};
         }
     }
 };

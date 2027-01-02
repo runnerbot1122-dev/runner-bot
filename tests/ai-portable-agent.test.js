@@ -309,3 +309,27 @@ test("explicit sequence reviews confirmed failure and retains only the original 
  const result=await agent({ctx:c,messages:[],provider:"openrouter",fallback:()=>assert.fail("no fallback")});
  assert.deepEqual(calls,["ping","menu"]);assert.equal(reviews.length,1);assert.equal(reviews[0].receipts[0].reason,"timeout");assert.equal(reviews[0].explicitSequence,true);assert.match(result.text,/1\/2/);
 });
+
+test("analysis of fresh public observations uses the actual query targets and cannot dispatch from the final answer",async()=>{
+ const calls=[],reviews=[];
+ const evidence={temperatureC:25,feelsLikeC:26,humidityPct:70,windKmh:10,minC:20,maxC:28};
+ const registry=createRegistry({loader:new Map([["clima",{category:"member",execute(){}}]]),runCommand:async c=>{calls.push(c.args[0]);const v=c.args[0]==="Belo Horizonte"?25:20;return {status:"completed",result:{kind:"temperature_c",value:v},evidence:{...evidence,temperatureC:v}};}});
+ const proposed=[{name:"query_weather",arguments:{city:"Belo Horizonte"}},{name:"query_weather",arguments:{city:"São Paulo"}}];
+ const agent=createAgent({registry,portablePlan:async()=>({steps:proposed}),portableReviewPlan:async req=>{reviews.push(req);return {answer:"Belo Horizonte está 5 °C mais quente."};},botName:()=>"Bot Alpha"});
+ const c=ctx("Compare as temperaturas de Belo Horizonte e São Paulo e diga qual está mais quente");
+ const result=await agent({ctx:c,messages:[{role:"user",content:c.text}],provider:"openrouter",fallback:()=>assert.fail("no fallback")});
+ assert.deepEqual(calls,["Belo Horizonte","São Paulo"]);assert.equal(reviews.length,1);assert.deepEqual(reviews[0].declarations,[]);
+ assert.equal(reviews[0].executionFeedback.finalOnly,true);assert.deepEqual(reviews[0].executionFeedback.receipts.map(x=>[x.target,x.result.value,x.evidence.humidityPct]),[["Belo Horizonte",25,70],["São Paulo",20,70]]);
+ assert.match(result.text,/5 °C mais quente/);assert.match(result.text,/2\/2/);
+});
+test("expanded planner accepts longer distinct plans without changing default preview schema",async()=>{
+ const proposed=Array.from({length:9},(_,i)=>({name:"calculate",arguments:{expression:String(i+1)}}));
+ assert.equal(parsePlan(JSON.stringify({steps:proposed})),null);
+ assert.deepEqual(parsePlan(JSON.stringify({steps:proposed}),{expanded:true}),{steps:proposed});
+ const calls=[];
+ const registry=createRegistry({loader:new Map([["calc",{category:"member",execute(){}}]]),runCommand:async c=>{calls.push(c.args[0]);return {status:"completed"};}});
+ const agent=createPortableAgent({registry,plan:async()=>({steps:proposed}),reviewPlan:async()=>null});
+ const c=ctx("calcule todos os nove valores solicitados");
+ const result=await agent({ctx:c,messages:[],provider:"openrouter",declarations:registry.list(c),fallback:()=>assert.fail("no fallback")});
+ assert.equal(calls.length,9);assert.match(result.text,/9\/9/);
+});

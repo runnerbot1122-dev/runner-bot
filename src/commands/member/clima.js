@@ -41,7 +41,7 @@ module.exports = {
 ╚═━═━═━═━ ᴅᴇᴠ ᴇᴢ ━═━═━═━✰`;
 
             await replyNYX(ctx, texto, "bot");
-            return {ok:true,agentResult:{kind:"temperature_c",value:Number(temp)}};
+            return {ok:true,agentResult:{kind:"temperature_c",value:Number(temp)},agentEvidence:{temperatureC:Number(temp),feelsLikeC:Number(sensacao),humidityPct:Number(umidade),windKmh:Number(vento),minC:Number(min),maxC:Number(max)}};
 
         } catch (error) {
             console.error("[CLIMA] Erro:", error.message);

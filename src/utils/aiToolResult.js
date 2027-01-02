@@ -1,7 +1,7 @@
 "use strict";
 // Reviewed scalar results only. No message text, arguments, recipient, raw command output,
 // arbitrary strings, provider response or private server data crosses this boundary.
-const COMMAND_TO_TOOL=Object.freeze({calc:"calculate",dado:"roll_dice",caraoucoroa:"flip_coin",sorte:"choose_option",ping:"bot_ping",clima:"query_weather",devhost:"query_hosting",imdb:"search_movies",noticias:"latest_news",ddd:"lookup_ddd"});
+const COMMAND_TO_TOOL=Object.freeze({calc:"calculate",dado:"roll_dice",caraoucoroa:"flip_coin",sorte:"choose_option",ping:"bot_ping",clima:"query_weather",devhost:"query_hosting",imdb:"search_movies",imdbinfo:"movie_details",noticias:"latest_news",ddd:"lookup_ddd"});
 function validateResult(tool,result){
  if(!result||Object.getPrototypeOf(result)!==Object.prototype||Object.keys(result).length!==2||!Object.hasOwn(result,"kind")||!Object.hasOwn(result,"value"))return null;
  const {kind,value}=result;
@@ -15,6 +15,7 @@ function validateResult(tool,result){
  if(tool==="query_hosting"&&kind==="uptime_s"&&Number.isSafeInteger(value)&&value>=0)return {kind,value};
  if(tool==="query_hosting"&&kind==="node_version"&&typeof value==="string"&&/^v\d{1,3}\.\d{1,4}\.\d{1,4}$/.test(value))return {kind,value};
  if(tool==="lookup_ddd"&&kind==="state_code"&&["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"].includes(value))return {kind,value};
+ if(tool==="movie_details"&&kind==="movie_rating"&&typeof value==="number"&&Number.isFinite(value)&&value>=0&&value<=10)return {kind,value};
  if(tool==="search_movies"&&kind==="movie_count"&&Number.isInteger(value)&&value>=1&&value<=8)return {kind,value};
  if(tool==="latest_news"&&kind==="headline_count"&&Number.isInteger(value)&&value>=1&&value<=5)return {kind,value};
  return null;
@@ -36,6 +37,7 @@ function resultLabel(result){
   case "uptime_s":return "uptime: "+result.value+" s";
   case "node_version":return "Node.js: "+result.value;
   case "state_code":return "estado: "+result.value;
+  case "movie_rating":return "nota IMDb: "+result.value+"/10";
   case "movie_count":return "títulos encontrados: "+result.value;
   case "headline_count":return "manchetes: "+result.value;
   case "number":return "resultado: "+String(result.value);
@@ -67,4 +69,23 @@ function classifyExternalFailure(error){
  if(["ENOTFOUND","EAI_AGAIN","ECONNREFUSED","ECONNRESET"].includes(error?.code))return "upstream_unavailable";
  return validateFailure(error?.code)||"invalid_response";
 }
-module.exports={validateResult,commandResult,resultLabel,validateFailure,failureLabel,classifyExternalFailure};
+// Additional public observations for current-task reasoning only. No raw
+// response, synopsis, content, credentials, arbitrary strings or server paths.
+function validateEvidence(tool,value){
+ if(!value||Object.getPrototypeOf(value)!==Object.prototype)return null;
+ const exact=keys=>Object.keys(value).length===keys.length&&keys.every(k=>Object.hasOwn(value,k));
+ const number=(v,min,max)=>typeof v==="number"&&Number.isFinite(v)&&v>=min&&v<=max;
+ if(tool==="query_weather"&&exact(["temperatureC","feelsLikeC","humidityPct","windKmh","minC","maxC"])&&
+    ["temperatureC","feelsLikeC","minC","maxC"].every(k=>number(value[k],-100,100))&&number(value.humidityPct,0,100)&&number(value.windKmh,0,500)&&value.minC<=value.maxC)return {...value};
+ if(tool==="movie_details"&&exact(["imdbId","rating","runtimeMinutes","year"])&&
+    typeof value.imdbId==="string"&&/^tt\d{5,12}$/.test(value.imdbId)&&
+    (value.rating===null||number(value.rating,0,10))&&
+    (value.runtimeMinutes===null||Number.isInteger(value.runtimeMinutes)&&number(value.runtimeMinutes,1,3000))&&
+    (value.year===null||Number.isInteger(value.year)&&number(value.year,1800,2200)))return {...value};
+ return null;
+}
+function commandEvidence(command,result){
+ const tool=Object.hasOwn(COMMAND_TO_TOOL,command)?COMMAND_TO_TOOL[command]:null;
+ return tool&&result?.ok===true?validateEvidence(tool,result.agentEvidence):null;
+}
+module.exports={validateResult,commandResult,resultLabel,validateFailure,failureLabel,classifyExternalFailure,validateEvidence,commandEvidence};

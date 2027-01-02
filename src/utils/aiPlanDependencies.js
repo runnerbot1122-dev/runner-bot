@@ -1,17 +1,17 @@
 "use strict";
 const {calculate,validateSyntax}=require("./safeArithmetic");
 const {validateResult}=require("./aiToolResult");
-// $1 ... $6 identify numeric results within this plan only, never previous
+// $1 ... $12 identify numeric results within this plan only, never previous
 // chat messages, environment variables, file paths or arbitrary tool output.
-const SOURCES=new Set(["calculate","roll_dice","choose_option"]);
+const SOURCES=new Set(["calculate","roll_dice","choose_option","query_weather","bot_ping","movie_details"]);
 function dependencySpec(step,steps,index){
  if(step?.name!=="calculate"||typeof step.arguments?.expression!=="string"||!step.arguments.expression.includes("$"))return null;
  const args=step.arguments,expression=args.expression;
  if(Object.keys(args).length!==1||expression.length>240)throw Error("invalid_dependency");
- const refs=[...expression.matchAll(/\$([1-6])(?!\d)/g)].map(m=>Number(m[1])-1);
+ const refs=[...expression.matchAll(/\$(1[0-2]|[1-9])(?!\d)/g)].map(m=>Number(m[1])-1);
  if(!refs.length||refs.some(i=>i>=index||!SOURCES.has(steps[i]?.name)))throw Error("invalid_dependency");
  // Require a complete arithmetic expression even before actual values exist.
- const sample=expression.replace(/\$[1-6](?!\d)/g,"(1)");
+ const sample=expression.replace(/\$(?:1[0-2]|[1-9])(?!\d)/g,"(1)");
  if(sample.includes("$"))throw Error("invalid_dependency");
  validateSyntax(sample);
  return {expression,refs:[...new Set(refs)]};
@@ -27,7 +27,7 @@ function decimal(value){
  return m[1]+digits.slice(0,point)+"."+digits.slice(point);
 }
 function resolveDependency(spec,receipts,steps){
- const expression=spec.expression.replace(/\$([1-6])(?!\d)/g,(_,n)=>{
+ const expression=spec.expression.replace(/\$(1[0-2]|[1-9])(?!\d)/g,(_,n)=>{
   const i=Number(n)-1,receipt=receipts[i];
   const result=receipt?.status==="completed"&&receipt.name===steps[i]?.name?validateResult(receipt.name,receipt.result):null;
   if(!result||typeof result.value!=="number")throw Error("missing_dependency_result");

@@ -71,3 +71,14 @@ test("runtime and public query observations accept only typed, bounded values",(
  assert.deepEqual(commandResult("imdb",{ok:true,agentResult:{kind:"movie_count",value:5}},[]),{kind:"movie_count",value:5});
  assert.equal(validateResult("latest_news",{kind:"headline_count",value:6}),null);
 });
+
+test("current task evidence is typed, rejects unknown fields and never accepts upstream instructions",()=>{
+ const {validateEvidence,commandEvidence}=require("../src/utils/aiToolResult");
+ const valid={temperatureC:25,feelsLikeC:26,humidityPct:70,windKmh:10,minC:20,maxC:28};
+ assert.deepEqual(commandEvidence("clima",{ok:true,agentEvidence:valid}),valid);
+ assert.equal(validateEvidence("query_weather",{...valid,humidityPct:101}),null);
+ assert.equal(validateEvidence("query_weather",{...valid,raw:"private fixture"}),null);
+ assert.equal(commandEvidence("clima",{ok:false,agentEvidence:valid}),null);
+ assert.deepEqual(validateEvidence("movie_details",{imdbId:"tt0816692",rating:8.7,runtimeMinutes:169,year:2014}),{imdbId:"tt0816692",rating:8.7,runtimeMinutes:169,year:2014});
+ assert.equal(validateEvidence("movie_details",{imdbId:"arbitrary",rating:8.7,runtimeMinutes:169,year:2014}),null);
+});
