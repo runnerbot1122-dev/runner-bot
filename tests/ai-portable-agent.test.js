@@ -300,3 +300,12 @@ test("natural literal queries and native sequence reuse reviewed commands withou
  const result=await agent({ctx:c,messages:[],provider:"openrouter",fallback:()=>assert.fail("no fallback")});
  assert.match(result.text,/3\/3/);assert.deepEqual(calls,[["clima",["Belo Horizonte"]],["ddd",["31"]],["imdb",["Interestelar"]]]);
 });
+
+test("explicit sequence reviews confirmed failure and retains only the original remaining operations",async()=>{
+ const calls=[],reviews=[];
+ const registry=createRegistry({loader:new Map([["ping",{category:"member",execute(){}}],["menu",{category:"menu",execute(){}}]]),runCommand:async c=>{calls.push(c.command);return c.command==="ping"?{status:"handled_error",reason:"timeout"}:{status:"completed"};}});
+ const agent=createAgent({registry,portablePlan:()=>assert.fail("no initial planning"),portableReviewPlan:async req=>{reviews.push(req.executionFeedback);return {steps:[menu]};},botName:()=>"Bot Alpha"});
+ const c=ctx("execute ping e depois mostre o menu");
+ const result=await agent({ctx:c,messages:[],provider:"openrouter",fallback:()=>assert.fail("no fallback")});
+ assert.deepEqual(calls,["ping","menu"]);assert.equal(reviews.length,1);assert.equal(reviews[0].receipts[0].reason,"timeout");assert.equal(reviews[0].explicitSequence,true);assert.match(result.text,/1\/2/);
+});

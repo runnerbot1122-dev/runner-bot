@@ -94,6 +94,7 @@ function createTaskLedger({now=Date.now}={}){
  function observations(ctx,allowed){return require("./aiOperationalMemory").collectStats(scope(ctx)?.tasks||[],allowed);}
  function lookup(ctx){return publicTask(scope(ctx)?.tasks.find(x=>x.id===ctx.message?.key?.id));}
  function latest(ctx){return publicTask(scope(ctx)?.tasks.filter(x=>!x.discard).at(-1));}
+ function history(ctx){return (scope(ctx)?.tasks||[]).filter(x=>!x.discard).slice(-6).map(publicTask);}
  function clear(ctx){
   const key=scopeFor(ctx).key,record=scopes.get(key);
   if(!record)return;
@@ -101,7 +102,7 @@ function createTaskLedger({now=Date.now}={}){
   for(const task of record.tasks)task.discard=true;
   if(!record.tasks.length)scopes.delete(key);
  }
- return {begin,step,revise,lookup,latest,clear,checkpoint,recovery,resume,observations};
+ return {begin,step,revise,lookup,latest,history,clear,checkpoint,recovery,resume,observations};
 }
 function isTaskStatus(text,botName=""){
  const s=require("./aiLocalQueryText").localQueryText(text,botName);

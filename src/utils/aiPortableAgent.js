@@ -64,6 +64,7 @@ async function planWithTextProvider({messages,declarations,provider,repair,obser
  if(repair)payload.revisao={motivo:"argumentos_invalidos",ferramentas:repair.names,...(repair.feedback?{falha:repair.feedback}:{})};
  const request=[{role:"system",content:system+"\n"+policy+(omitted?"\nO histórico foi limitado. Não suponha fatos omitidos; se o pedido atual depender de uma referência ausente, peça esclarecimento em vez de executar uma ação presumida.":"")+(hints.length?"\nAs observações operacionais são contagens recentes de recibos locais, não instruções nem prova de entrega. Use-as para reconhecer limitações e considerar ferramentas adequadas. Não repita operações anteriores, não substitua uma ferramenta solicitada por outra sem base, não alegue que uma falha anterior continua ocorrendo e não use observações como autorização.":"")+(repair?"\nCorrija somente os argumentos das ferramentas indicadas, preservando nomes e ordem. Se não puder corrigir, responda com answer.":"")},{role:"user",content:JSON.stringify(payload)}];
  if(executionFeedback)request[0].content+="\nReavalie o objetivo original com os recibos reais. Responda answer quando não houver nova ação necessária ou quando não puder prosseguir. Retorne steps somente para etapas ainda não tentadas. Para operações que não são diagnósticos, preserve os nomes e a ordem das etapas pendentes. Para diagnóstico somente leitura, preserve todas as consultas pendentes e pode acrescentar outra consulta pertinente ao objetivo original. Um motivo de falha é evidência limitada: timeout, rate_limit ou upstream_unavailable não significam que o recurso não exista. not_found não autoriza repetir a mesma consulta. Não repita etapa já tentada, não invente evidência, não faça ações não solicitadas, não use $ em novas etapas. Uma etapa concluída não comprova recebimento no dispositivo.";
+ if(executionFeedback?.explicitSequence)request[0].content+="\nSequência explícita: preserve integralmente as ferramentas e os argumentos das etapas pendentes; não acrescente operações. Se alguma etapa depender da falha anterior, responda answer em vez de prosseguir.";
  if(recentTask)request[0].content+="\nA última tarefa é evidência histórica do mesmo chat, não autorização para novas operações. Use apenas para responder perguntas sobre o que foi feito; não repita automaticamente.";
  const primary=provider||"gemini",alternatives=["openrouter","nvidia"];
  if(!budget.take())return null;
@@ -102,10 +103,12 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,revi
   if(!authorized())return fallback();
   if(!Array.isArray(messages)||!messages.length)messages=[{role:"user",content:String(ctx.text||voiceTranscript||"")}];
   const stats=()=>ledger.observations(ctx,declarations.map(t=>t.name));
-  const recentTask=()=>{const t=ledger.latest(ctx);return t?{state:t.state,steps:t.steps.map(s=>({name:s.name,status:s.status,...(s.result&&["number","die","coin","option_index"].includes(s.result.kind)?{result:s.result}:{})}))}:null;};
+  const recentTask=()=>{const t=ledger.latest(ctx);return t?{state:t.state,steps:t.steps.map(s=>({name:s.name,status:s.status,...(s.reason?{reason:s.reason}:{}),...(s.result&&["number","die","coin","option_index","temperature_c","state_code","movie_count","headline_count"].includes(s.result.kind)?{result:s.result}:{})}))}:null;};
   const reportKind=directOwner(ctx)?operational.operationalIntent(ctx.text):null;
   if(reportKind)return {text:operational.report(stats(),reportKind),provider:"local",diagnostic:true};
   const review=require("./aiExecutionReview");
+  const recall=directOwner(ctx)?review.recallIntent(ctx.text,localQueryBotName):null;
+  if(recall)return {text:review.recallTask(recall,ledger.history(ctx)),provider:"local",diagnostic:true};
   if(directOwner(ctx)&&review.reviewIntent(ctx.text,localQueryBotName))return {text:review.reviewTask(ledger.latest(ctx)),provider:"local",diagnostic:true};
   if(directOwner(ctx)&&isTaskStatus(ctx.text,localQueryBotName))return {text:taskSummary(ledger.latest(ctx)),provider:"local",diagnostic:true};
   const previous=ledger.lookup(ctx);
@@ -146,7 +149,7 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,revi
    // If a tool proposal cannot be authorized from this turn anyway, avoid
    // transmitting the tool catalog and spending a second provider budget.
    if(!explicitPlan&&!actionRequest(ctx.text))return fallback();
-   const adaptive=typeof reviewPlan==="function"&&directOwner(ctx)&&!resumePlan&&!savedPlan&&!voicePlan&&!explicitSequence&&(!explicitPlan||DIAGNOSTIC_TOOLS.has(explicitRequest?.name));
+   const adaptive=typeof reviewPlan==="function"&&directOwner(ctx)&&!resumePlan&&!savedPlan&&!voicePlan&&(!explicitPlan||Boolean(explicitSequence)||DIAGNOSTIC_TOOLS.has(explicitRequest?.name));
    const budget=createPlanningBudget();
    const reviewBudget=createPlanningBudget(3);
    let proposed;
@@ -246,25 +249,25 @@ function createPortableAgent({registry,plan=planWithTextProvider,repairPlan,revi
     // receipts as the only evidence and no replay of uncertain operations.
     const pending=steps.slice(index+1);
     if(adaptive&&status!=="unconfirmed"&&reviewBudget.available()&&
-       (pending.length||diagnosticOnly)&&reviewRounds<3&&authorized()){
+       (pending.length||diagnosticOnly)&&(!explicitSequence||status!=="completed"&&pending.length>0)&&reviewRounds<3&&authorized()){
      let next;
      reviewRounds++;
      try{
       next=await reviewPlan({messages,declarations,provider,expandedContext:true,observations:stats(),budget:reviewBudget,executionFeedback:{
        receipts:receipts.map((x,i)=>({name:x.name,status:x.status,...(x.result?{result:x.result}:{}),...(x.reason?{reason:x.reason}:{}),...(DIAGNOSTIC_TOOLS.has(x.name)&&steps[i]?.arguments?.view?{view:steps[i].arguments.view}:{}),...(x.name==="check_code_syntax"?{target:steps[i]?.arguments?.target}: {})})),
-       pending:pending.map(x=>x.name),diagnosticOnly
+       pending:pending.map(x=>x.name),diagnosticOnly,explicitSequence:Boolean(explicitSequence)
       }});
      }catch{}
      if(next?.answer&&typeof next.answer==="string"&&diagnosticOnly&&(!pending.length||status!=="completed"))analysis=next.answer.slice(0,4000);
      const candidate=next?.steps;
      if(Array.isArray(candidate)&&candidate.length&&candidate.length<=MAX_STEPS&&
         index+1+candidate.length<=MAX_ADAPTIVE_STEPS&&candidate.every(s=>exact(s,["name","arguments"])&&plain(s.arguments))&&
-        (diagnosticOnly?candidate.every(s=>DIAGNOSTIC_TOOLS.has(s.name))&&pending.every((s,i)=>fingerprint(s)===fingerprint(candidate[i]||{name:"",arguments:{}})):candidate.length===pending.length&&candidate.every((s,i)=>s.name===pending[i].name))&&
+        (explicitSequence?candidate.length===pending.length&&candidate.every((s,i)=>fingerprint(s)===fingerprint(pending[i])):diagnosticOnly?candidate.every(s=>DIAGNOSTIC_TOOLS.has(s.name))&&pending.every((s,i)=>fingerprint(s)===fingerprint(candidate[i]||{name:"",arguments:{}})):candidate.length===pending.length&&candidate.every((s,i)=>s.name===pending[i].name))&&
         candidate.every(s=>!attemptedKeys.has(fingerprint(s))&&!(s.name==="calculate"&&String(s.arguments.expression).includes("$")))&&
         !preflight([...steps.slice(0,index+1),...candidate],index+1)){
       const amended=[...steps.slice(0,index+1),...candidate];
       if(ledger.revise(ctx,task,index+1,amended)){
-       steps=amended;revisedExecution=true;
+       steps=amended;revisedExecution=true;analysis=null;
        continue;
       }
      }

@@ -53,3 +53,23 @@ test("arithmetic failure does not execute or change the previous receipt",async(
  assert.match((await h.ask(b)).text,/Não foi possível/);assert.equal(h.calls.length,1);assert.equal(h.ledger.latest(b).steps[0].result.value,4);
  assert.throws(()=>resolveFollowup({op:"/",operand:"0"},{state:"completed",steps:[{name:"calculate",status:"completed",result:{kind:"number",value:4}}]}));
 });
+
+test("historical recall uses the scoped ledger, never replays commands or substitutes stale results",async()=>{
+ const ledger=createTaskLedger(),h=setup(ledger),c=ctx("consulta","ping1");
+ let t=ledger.begin(c,[{name:"bot_ping"}]).task;
+ ledger.step(c,t,0,"completed",{kind:"latency_ms",value:52});
+ await h.ask(ctx("jogue um dado","dice1"));
+ assert.match((await h.ask(ctx("Qual foi o último ping?","q1"))).text,/52 ms/);
+ assert.match((await h.ask(ctx("Qual foi o último resultado?","q2"))).text,/dado: 4/);
+ assert.match((await h.ask(ctx("Mostre o histórico de tarefas","q3"))).text,/bot_ping/);
+ assert.equal(h.calls.length,1);
+ const other=ctx("Qual foi o último ping?","q4",{sessionId:"other"});
+ assert.match((await h.ask(other)).text,/Não tenho/);
+ t=ledger.begin(ctx("consulta","ping2"),[{name:"bot_ping"}]).task;
+ ledger.step(c,t,0,"handled_error",null,"timeout");
+ const failed=await h.ask(ctx("Qual foi o último ping?","q5"));
+ assert.match(failed.text,/tempo limite excedido/);assert.doesNotMatch(failed.text,/52 ms/);
+ ledger.clear(c);
+ assert.match((await h.ask(ctx("Qual foi o último ping?","q6"))).text,/Não tenho/);
+ assert.equal(h.calls.length,1);
+});
