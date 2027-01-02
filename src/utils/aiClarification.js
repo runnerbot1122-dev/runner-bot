@@ -4,6 +4,9 @@
 const {scopeFor}=require("./aiMemory");
 const TTL=3*60*1000,MAX_SCOPES=100;
 const prompts=Object.freeze({
+ query_weather:"Qual cidade você quer consultar? Envie cidade: seguido do nome.",
+ lookup_ddd:"Qual DDD você quer consultar? Envie os dois dígitos.",
+ lookup_encyclopedia:"Qual assunto você quer pesquisar? Envie assunto: seguido do termo.",
  calculate:"Qual expressão você quer calcular? Exemplo: 12 + 3 * 4.",
  multiplication_table:"De qual número inteiro você quer a tabuada? Envie um número de -1000 a 1000.",
  choose_option:"Quais opções você quer que eu escolha? Envie de 2 a 10 opções separadas por |. Exemplo: opções: azul | verde.",
@@ -21,6 +24,9 @@ function clean(text,botName=""){
 function missingIntent(text,botName){
  const s=clean(text,botName);
  if(!s)return null;
+ if(/^(?:(?:consulte|consulta|veja|verifique|mostre|quero saber) (?:o )?(?:clima|tempo)(?: de| em)?|(?:execute|executa|rode|use) (?:o )?comando (?:clima|tempo))$/.test(s))return "query_weather";
+ if(/^(?:(?:consulte|consulta|verifique|mostre) (?:o )?ddd|(?:execute|executa|rode|use) (?:o )?comando ddd)$/.test(s))return "lookup_ddd";
+ if(/^(?:(?:pesquise|pesquisa|busque|busca|procure|procura) (?:na )?(?:wikipedia|wiki)|(?:execute|executa|rode|use) (?:o )?comando (?:wiki|wikipedia))$/.test(s))return "lookup_encyclopedia";
  if(/^(?:(?:gere|gera|crie|cria|faca|faz|mostre) (?:uma |a )?paleta(?: de cores)?|(?:execute|executa|rode|use) (?:o )?comando paleta)$/.test(s))return "color_palette";
  if(/^(?:(?:gere|gera|crie|cria|faca|faz|mostre) (?:um |o )?grafico(?: de barras)?|(?:execute|executa|rode|use) (?:o )?comando grafico)$/.test(s))return "bar_chart";
  if(/^(?:calcule|calcula|calcular|(?:faca|faz) (?:uma )?conta|(?:execute|executa|rode|use) (?:o )?comando calc)$/.test(s))return "calculate";
@@ -32,6 +38,18 @@ function cancellation(text){return /^(?:cancele|cancela|cancelar|descarte) (?:a 
 function answerFor(name,text){
  if(!clean(text))return null;
  const raw=text.trim();
+ if(name==="query_weather"){
+  const match=/^cidade\s*:\s*(.{1,100})$/iu.exec(raw);
+  return match?{name,arguments:{city:match[1].trim()}}:null;
+ }
+ if(name==="lookup_ddd"){
+  const match=/^(?:ddd\s*:\s*)?(\d{2})$/iu.exec(raw);
+  return match?{name,arguments:{code:match[1]}}:null;
+ }
+ if(name==="lookup_encyclopedia"){
+  const match=/^assunto\s*:\s*(.{1,120})$/iu.exec(raw);
+  return match?{name,arguments:{topic:match[1].trim()}}:null;
+ }
  if(name==="calculate"){
   const match=/^(?:(?:express[aã]o|conta)\s*:\s*)?([0-9.,+\-*/×÷() ]{1,240})$/iu.exec(raw);
   return match?{name,arguments:{expression:match[1].trim()}}:null;

@@ -3,7 +3,7 @@
 // Never store model prompts, command output or message contents. A separate,
 // short-lived checkpoint may retain only reviewed local arithmetic/empty arguments.
 const {scopeFor}=require("./aiMemory");
-const {validateResult,resultLabel}=require("./aiToolResult");
+const {validateResult,resultLabel,validateFailure,failureLabel}=require("./aiToolResult");
 const TTL=30*60*1000, MAX_SCOPES=250, MAX_EVENTS=16;
 function createTaskLedger({now=Date.now}={}){
  const scopes=new Map();
@@ -34,12 +34,14 @@ function createTaskLedger({now=Date.now}={}){
   record.expires=now()+TTL;
   return {duplicate:false,task};
  }
- function step(ctx,task,index,status,result){
+ function step(ctx,task,index,status,result,reason){
   const record=scope(ctx);
   if(!record?.tasks.includes(task)||task.state!=="running"||task.steps[index]?.status!=="pending"||!["completed","handled_error","unconfirmed","blocked"].includes(status))throw Error("invalid_receipt");
   task.steps[index].status=status;
   const observed=status==="completed"?validateResult(task.steps[index].name,result):null;
   if(observed)task.steps[index].result=observed;
+  const failure=status==="handled_error"||status==="blocked"?validateFailure(reason):null;
+  if(failure)task.steps[index].reason=failure;
   if(status!=="completed")task.state="interrupted";
   else if(task.steps.every(x=>x.status!=="pending"))task.state=task.steps.every(x=>x.status==="completed")?"completed":"interrupted";
   task.expires=now()+TTL;record.expires=task.expires;
@@ -110,6 +112,6 @@ function taskSummary(task){
  const done=task.steps.filter(x=>x.status==="completed").length;
  const title=task.state==="completed"?"Tarefa concluída":task.state==="running"?"Tarefa em andamento":"Tarefa interrompida";
  const labels={completed:"concluída",handled_error:"falhou",unconfirmed:"não confirmada",blocked:"bloqueada antes da execução",pending:"pendente"};
- return title+": "+done+"/"+task.steps.length+" etapas.\n"+task.steps.map((s,i)=>(i+1)+". "+s.name+" — "+labels[s.status]+(s.result?" ("+resultLabel(s.result)+")":"")).join("\n");
+ return title+": "+done+"/"+task.steps.length+" etapas.\n"+task.steps.map((s,i)=>(i+1)+". "+s.name+" — "+labels[s.status]+(s.result?" ("+resultLabel(s.result)+")":"")+(s.reason&&failureLabel(s.reason)?" ("+failureLabel(s.reason)+")":"")).join("\n");
 }
 module.exports={createTaskLedger,isTaskStatus,taskSummary,TTL};

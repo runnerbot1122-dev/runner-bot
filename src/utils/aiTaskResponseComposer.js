@@ -2,14 +2,15 @@
 // Render only reviewed local receipts. No model call, raw command output,
 // recipient details or assumption that a device received a message.
 const {taskSummary}=require("./aiTaskLedger");
-const {validateResult}=require("./aiToolResult");
+const {validateResult,validateFailure}=require("./aiToolResult");
 function composeTaskResponse(steps,receipts,{canResume=false}={}){
  const observed=steps.map((step,i)=>{
   const receipt=receipts[i];
   if(!receipt||receipt.name!==step.name)return {name:step.name,status:"pending"};
   const status=["completed","handled_error","unconfirmed","blocked"].includes(receipt.status)?receipt.status:"unconfirmed";
   const result=status==="completed"?validateResult(step.name,receipt.result):null;
-  return {name:step.name,status,...(result?{result}:{})};
+  const reason=status==="handled_error"||status==="blocked"?validateFailure(receipt.reason):null;
+  return {name:step.name,status,...(result?{result}:{}),...(reason?{reason}:{})};
  });
  const done=observed.filter(s=>s.status==="completed").length;
  const problem=observed.find(s=>s.status!=="completed");

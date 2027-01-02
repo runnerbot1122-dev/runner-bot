@@ -50,3 +50,17 @@ test("scalar results expire with temporary receipt history and never retain raw 
  ledger.step(c,task,0,"completed",{kind:"number",value:2});
  assert.doesNotMatch(JSON.stringify(ledger.latest(c)),/private fixture/);t+=TTL+1;assert.equal(ledger.latest(c),null);
 });
+
+ test("typed external failures retain only known categories in receipts",()=>{
+ const {validateFailure,classifyExternalFailure}=require("../src/utils/aiToolResult");
+ assert.equal(classifyExternalFailure({code:"ETIMEDOUT",message:"private fixture"}),"timeout");
+ assert.equal(classifyExternalFailure({response:{status:429}}),"rate_limit");
+ assert.equal(classifyExternalFailure({response:{status:404}}),"not_found");
+ assert.equal(validateFailure("private fixture"),null);
+ const {createTaskLedger,taskSummary}=require("../src/utils/aiTaskLedger");
+ const ledger=createTaskLedger(),c={chat:"123@g.us",sender:"333@s.whatsapp.net",sessionId:"reason-test",message:{key:{id:"a"}}};
+ const {task}=ledger.begin(c,[{name:"query_weather",arguments:{city:"test"}}]);
+ ledger.step(c,task,0,"handled_error",null,"timeout");
+ assert.equal(ledger.latest(c).steps[0].reason,"timeout");
+ assert.match(taskSummary(ledger.latest(c)),/tempo limite excedido/);
+});

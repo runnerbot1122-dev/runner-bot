@@ -16,7 +16,7 @@ module.exports = {
             const res = await axios.get(`https://wttr.in/${encodeURIComponent(cidade)}?format=j1`, { timeout: 10000 });
             const data = res.data;
             
-            if (!data.current_condition || !data.current_condition[0]) throw new Error("Cidade não encontrada");
+            if (!data.current_condition || !data.current_condition[0]) throw Object.assign(new Error("Cidade não encontrada"),{code:"not_found"});
 
             const atual = data.current_condition[0];
             const previsao = data.weather[0];
@@ -46,7 +46,7 @@ module.exports = {
         } catch (error) {
             console.error("[CLIMA] Erro:", error.message);
             await replyNYX(ctx, "❌ Não consegui buscar o clima para essa cidade.", "bot");
-            return {ok:false};
+            return {ok:false,reason:require("../../utils/aiToolResult").classifyExternalFailure(error)};
         }
     }
 };

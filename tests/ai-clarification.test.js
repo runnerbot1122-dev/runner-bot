@@ -8,7 +8,7 @@ const chat="123@g.us",sender="333@s.whatsapp.net";
 function ctx(text,id="one",patch={}){return {chat,sender,sessionId:"clarification",isGroup:true,isOwner:true,naturalOwnerVerified:true,prefix:"7",text,message:{key:{id,fromMe:false,remoteJid:chat,participant:sender},message:{conversation:text}},sock:{user:{id:"555@s.whatsapp.net"}},...patch};}
 function fixture(now=Date.now){
  const calls=[],plans=[],store=createClarificationStore({now});
- const loader=new Map(["calc","tabela","sorte","paleta","grafico"].map(name=>[name,{category:"member",execute(){}}]));
+ const loader=new Map(["calc","tabela","sorte","paleta","grafico","clima","ddd","wiki"].map(name=>[name,{category:"member",execute(){}}]));
  const registry=createRegistry({loader,runCommand:async c=>{calls.push(c);return c.command==="calc"?{status:"completed",result:{kind:"number",value:calculate(c.args[0])}}:{status:"completed"};}});
  const agent=createAgent({registry,botName:()=>"Bot Alpha",portableClarifications:store,portablePlan:async req=>{plans.push(req);return {answer:"conversa normal"};}});
  return {calls,plans,store,loader,ask:c=>agent({ctx:c,messages:[{role:"user",content:c.text}],provider:"gemini",fallback:async()=>({text:"fallback"})})};
@@ -77,4 +77,17 @@ test("forwarded direct text cannot complete or replace a pending clarification",
  const c=ctx("2+2","two"),forwarded={...c,message:{...c.message,message:{extendedTextMessage:{text:c.text,contextInfo:{isForwarded:true,forwardingScore:1}}}}};
  await h.ask(forwarded);assert.equal(h.calls.length,0);
  assert.equal((await h.ask(ctx("2+2","three"))).toolDelivered,true);assert.equal(h.calls.length,1);
+});
+
+ test("weather, DDD and encyclopedia clarify missing inputs through the existing state machine",async()=>{
+ const h=fixture();
+ assert.match((await h.ask(ctx("Consulte o clima"))).text,/Qual cidade/);
+ assert.equal((await h.ask(ctx("cidade: Belo Horizonte","two"))).toolDelivered,true);
+ assert.match((await h.ask(ctx("Consulte o DDD","three"))).text,/Qual DDD/);
+ assert.match((await h.ask(ctx("00","four"))).text,/não é válido/);
+ assert.equal((await h.ask(ctx("31","five"))).toolDelivered,true);
+ assert.match((await h.ask(ctx("Pesquise na Wikipedia","six"))).text,/Qual assunto/);
+ assert.equal((await h.ask(ctx("assunto: astronomia","seven"))).toolDelivered,true);
+ assert.deepEqual(h.calls.map(c=>[c.command,c.args]),[["clima",["Belo Horizonte"]],["ddd",["31"]],["wiki",["astronomia"]]]);
+ assert.equal(h.plans.length,0);
 });

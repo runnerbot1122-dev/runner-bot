@@ -245,7 +245,8 @@ function createRegistry({loader,runCommand}){
             const result=await runCommand(commandCtx);
             const status=["completed","handled_error"].includes(result?.status)?result.status:"unconfirmed";
             const observed=status==="completed"?require("./aiToolResult").validateResult(tool.name,result.result):null;
-            return {tool:tool.name,status,...(observed&&(tool.name!=="choose_option"||observed.value<=args.length)?{result:observed}:{})};
+            const reason=status==="handled_error"?require("./aiToolResult").validateFailure(result?.reason):null;
+            return {tool:tool.name,status,...(reason?{reason}:{}),...(observed&&(tool.name!=="choose_option"||observed.value<=args.length)?{result:observed}:{})};
         }
     };
 }

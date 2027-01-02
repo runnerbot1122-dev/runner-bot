@@ -17,7 +17,7 @@ module.exports = {
             const data = res.data;
 
             if (!data.state) {
-                await replyNYX(ctx, "❌ DDD não encontrado.", "bot");return {ok:false};
+                await replyNYX(ctx, "❌ DDD não encontrado.", "bot");return {ok:false,reason:"not_found"};
             }
 
             // Pega as 10 primeiras cidades pra não ficar um texto gigante
@@ -38,7 +38,7 @@ module.exports = {
 
         } catch (error) {
             console.error("[DDD] Erro:", error.message);
-            await replyNYX(ctx, "❌ DDD inválido ou não encontrado.", "bot");return {ok:false};
+            await replyNYX(ctx, "❌ Não consegui consultar esse DDD.", "bot");return {ok:false,reason:require("../../utils/aiToolResult").classifyExternalFailure(error)};
         }
     }
 };

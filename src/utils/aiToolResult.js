@@ -37,4 +37,26 @@ function resultLabel(result){
   default:return "";
  }
 }
-module.exports={validateResult,commandResult,resultLabel};
+// Failure classifications are intentionally closed: no raw errors, upstream
+// response text, tokens, local paths or provider-controlled instructions.
+const FAILURE_LABELS=Object.freeze({
+ timeout:"tempo limite excedido",rate_limit:"limite de solicitações atingido",
+ not_found:"recurso não encontrado",upstream_unavailable:"serviço externo indisponível",
+ invalid_input:"entrada inválida",invalid_response:"resposta inválida do serviço",
+ forbidden:"operação não autorizada",missing_dependency:"resultado anterior indisponível",
+ validation_failed:"validação da etapa falhou"
+});
+function validateFailure(value){return typeof value==="string"&&Object.hasOwn(FAILURE_LABELS,value)?value:null;}
+function failureLabel(value){return validateFailure(value)?FAILURE_LABELS[value]:"";}
+function classifyExternalFailure(error){
+ const status=error?.response?.status;
+ if(error?.code==="ECONNABORTED"||error?.code==="ETIMEDOUT"||error?.name==="TimeoutError"||status===408||status===504)return "timeout";
+ if(status===429)return "rate_limit";
+ if(status===404)return "not_found";
+ if(status===400)return "invalid_input";
+ if(status===401||status===403)return "forbidden";
+ if(Number.isInteger(status)&&status>=500&&status<=599)return "upstream_unavailable";
+ if(["ENOTFOUND","EAI_AGAIN","ECONNREFUSED","ECONNRESET"].includes(error?.code))return "upstream_unavailable";
+ return validateFailure(error?.code)||"invalid_response";
+}
+module.exports={validateResult,commandResult,resultLabel,validateFailure,failureLabel,classifyExternalFailure};

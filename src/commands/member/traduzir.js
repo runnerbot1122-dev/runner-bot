@@ -125,7 +125,7 @@ module.exports = {
             console.error("[TRADUZIR] Erro:", error.response?.data || error.message);
             try { await ctx.react("❌"); } catch (e) {}
             await replyNYX(ctx, "❌ Não consegui traduzir esse texto agora. Tente novamente em alguns instantes.", "bot");
-            return {ok:false};
+            return {ok:false,reason:require("../../utils/aiToolResult").classifyExternalFailure(error)};
         }
     }
 };
