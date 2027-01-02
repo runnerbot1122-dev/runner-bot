@@ -36,6 +36,7 @@ function argumentsFor(tool,raw){
    const m=/^(smallcaps|fullwidth|bolinha)\s+(.+)$/iu.exec(text);
    return m?{style:m[1].toLowerCase(),text:m[2]}:null;
   }
+  case "create_poll":{const [question,...options]=text.split("|").map(v=>v.trim());return {question,options};}
   case "choose_option":return {options:text.split("|").map(v=>v.trim())};
   case "color_palette":return {colors:text.split(/\s+/)};
   case "bar_chart":return {rows:text.split("|").map(v=>v.trim())};
@@ -45,7 +46,7 @@ function argumentsFor(tool,raw){
  }
 }
 function usage(tool){
- const names={lookup_ddd:"DDD",lookup_encyclopedia:"termo",search_movies:"título",movie_details:"título ou ID IMDb",make_text_sticker:"texto",calculate_age:"DD/MM/AAAA",query_weather:"cidade",translate_text:"idioma texto",speak_text:"idioma texto",calculate:"expressão",multiplication_table:"número",make_nickname:"apelido",generate_qr:"texto",style_text:"estilo texto",choose_option:"opção A | opção B",color_palette:"#HEX #HEX",bar_chart:"A=1 | B=2",query_hosting:"status|resources|version",query_github:"repo|branches|commits|ci",inspect_code:"alvo",check_code_syntax:"alvo"};
+ const names={create_poll:"pergunta | opção A | opção B",lookup_ddd:"DDD",lookup_encyclopedia:"termo",search_movies:"título",movie_details:"título ou ID IMDb",make_text_sticker:"texto",calculate_age:"DD/MM/AAAA",query_weather:"cidade",translate_text:"idioma texto",speak_text:"idioma texto",calculate:"expressão",multiplication_table:"número",make_nickname:"apelido",generate_qr:"texto",style_text:"estilo texto",choose_option:"opção A | opção B",color_palette:"#HEX #HEX",bar_chart:"A=1 | B=2",query_hosting:"status|resources|version",query_github:"repo|branches|commits|ci",inspect_code:"alvo",check_code_syntax:"alvo"};
  return "execute o comando "+tool.command+(names[tool.name]?" "+names[tool.name]:"");
 }
 function resolve(ctx,registry,botName){

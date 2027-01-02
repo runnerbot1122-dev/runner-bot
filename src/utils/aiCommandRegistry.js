@@ -50,6 +50,9 @@ const TOOLS=Object.freeze([
     Object.freeze({"name":"latest_news","command":"noticias","description":"Consulta as manchetes recentes do feed público do G1; não afirma ter lido os artigos completos.","schema":{"type":"object","properties":{},"required":[],"additionalProperties":false}}),
     Object.freeze({"name":"make_text_sticker","command":"ttps","description":"Transforma texto literalmente fornecido pelo usuário em figurinha de texto.","schema":{"type":"object","properties":{"text":{"type":"string","minLength":1,"maxLength":120}},"required":["text"],"additionalProperties":false}}),
     Object.freeze({"name":"movie_details","command":"imdbinfo","description":"Consulta detalhes de um filme ou série pelo título ou ID IMDb explicitamente fornecido no pedido. Pode fornecer nota e duração observadas para comparar títulos.","schema":{"type":"object","properties":{"topic":{"type":"string","minLength":1,"maxLength":120}},"required":["topic"],"additionalProperties":false}}),
+    Object.freeze({"name":"create_poll","command":"enquete","description":"Cria uma única enquete simples no chat atual quando o dono solicita expressamente, com pergunta e opções presentes na mensagem. Não use opções avançadas.","schema":{"type":"object","properties":{"question":{"type":"string","minLength":1,"maxLength":300},"options":{"type":"array","items":{"type":"string","minLength":1,"maxLength":100},"minItems":2,"maxItems":12}},"required":["question","options"],"additionalProperties":false}}),
+    Object.freeze({"name":"current_group_info","command":"infogrupo","category":"admin","groupOnly":true,"description":"Consulta a quantidade de membros, administradores e estado de envio do grupo atual, sem listar contatos.","schema":{"type":"object","properties":{},"required":[],"additionalProperties":false}}),
+    Object.freeze({"name":"ai_mode_status","command":"statusia","category":"ia","description":"Consulta o estado atual do modo contínuo de IA e do histórico deste chat.","schema":{"type":"object","properties":{},"required":[],"additionalProperties":false}}),
     Object.freeze({name:"bot_ping",command:"ping",description:"Executa o comando de teste de resposta do bot; não é um teste de saúde da infraestrutura.",schema:{type:"object",properties:{},required:[],additionalProperties:false}})
 ]);
 function fail(code){return Object.assign(Error(code),{code});}
@@ -126,6 +129,12 @@ function validate(tool,args,ctx){
             if(year<1900||d>new Date()||d.getFullYear()!==year||d.getMonth()!==month-1||d.getDate()!==day)throw fail("invalid_arguments");
         }
         return [value.trim()];
+    }
+    if(tool.name==="create_poll"){
+        const text=ctx?.text;
+        const literal=value=>typeof value==="string"&&value===value.trim()&&value.length>0&&!/[\p{C}|;]|--|::|https?:\/\//iu.test(value)&&typeof text==="string"&&text.includes(value);
+        if(Object.keys(args).length!==2||!literal(args.question)||args.question.length>300||/^(?:avancada|avançada|advanced)\b/iu.test(args.question)||!Array.isArray(args.options)||args.options.length<2||args.options.length>12||args.options.some(v=>!literal(v)||v.length>100)||new Set(args.options.map(v=>v.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase())).size!==args.options.length||!/\b(?:enquete|poll)\b/iu.test(text))throw fail("invalid_arguments");
+        return [[args.question,...args.options].join(" | ")];
     }
     if(Object.keys(args).length)throw fail("invalid_arguments");
     return [];
@@ -206,6 +215,7 @@ function createRegistry({loader,runCommand}){
     assert.equal(typeof loader?.get,"function");
     assert.equal(typeof runCommand,"function");
     function available(tool,ctx){
+        if(tool.groupOnly&&ctx.isGroup!==true)return false;
         if(tool.developer&&!developerAllowed(ctx))return false;
         if(tool.privateOnly && (ctx.isGroup || !/^[0-9]+@(s\.whatsapp\.net|lid)$/.test(ctx.chat)))return false;
         if(tool.media===true&&!hasStickerMedia(ctx))return false;

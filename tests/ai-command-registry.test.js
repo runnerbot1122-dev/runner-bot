@@ -54,10 +54,25 @@ test("unknown command runner result never claims execution succeeded",async()=>{
 });
 test("real loader exposes reviewed commands and legacy translation preserves AI controls",()=>{
     const {getRegistry}=require("../src/utils/aiCommandRegistry");
-    assert.deepEqual(getRegistry().list(ctx).map(x=>x.name),["show_ai_menu","show_menu","roll_dice","choose_option","flip_coin","random_joke","random_phrase","color_palette","bar_chart","style_text","calculate","generate_qr","random_advice","motivation","multiplication_table","make_nickname","show_download_menu","show_games_menu","show_utilities_menu","show_image_effects_menu","query_weather","translate_text","show_main_menu","show_owner_menu","show_admin_menu","show_reference_menu","speak_text","lookup_ddd","lookup_encyclopedia","calculate_age","search_movies","latest_news","make_text_sticker","movie_details","bot_ping"]);
+    assert.deepEqual(getRegistry().list(ctx).map(x=>x.name),["show_ai_menu","show_menu","roll_dice","choose_option","flip_coin","random_joke","random_phrase","color_palette","bar_chart","style_text","calculate","generate_qr","random_advice","motivation","multiplication_table","make_nickname","show_download_menu","show_games_menu","show_utilities_menu","show_image_effects_menu","query_weather","translate_text","show_main_menu","show_owner_menu","show_admin_menu","show_reference_menu","speak_text","lookup_ddd","lookup_encyclopedia","calculate_age","search_movies","latest_news","make_text_sticker","movie_details","create_poll","current_group_info","ai_mode_status","bot_ping"]);
     for(const command of ["chatbot","modoia","memoriaia","ia","gpt"]){
         const c={command,args:["off"]};normalizeCommandArguments(c);assert.deepEqual(c.args,["off"]);
     }
     const tool={command:"sorte",args:["on","off"],aiToolCall:true};normalizeCommandArguments(tool);assert.deepEqual(tool.args,["on","off"]);
     const legacy={command:"antispam",args:["on"]};normalizeCommandArguments(legacy);assert.deepEqual(legacy.args,["1"]);
+});
+
+test("native poll, group summary and AI status tools use the original command runner and chat",async()=>{
+ const calls=[];
+ const registry=createRegistry({loader:new Map([["enquete",{category:"member",execute(){}}],["infogrupo",{category:"admin",execute(){}}],["statusia",{category:"ia",execute(){}}]]),runCommand:async c=>{calls.push(c);return {status:"completed"};}});
+ const c={...ctx,text:"Crie uma enquete: Café ou chá? | Café | Chá"};
+ const request={name:"create_poll",arguments:{question:"Café ou chá?",options:["Café","Chá"]}};
+ assert.equal((await registry.execute(c,request)).status,"completed");
+ assert.deepEqual(calls[0].args,["Café ou chá? | Café | Chá"]);assert.equal(calls[0].chat,ctx.chat);
+ await assert.rejects(registry.execute(c,{name:"create_poll",arguments:{question:"Café ou chá?",options:["Café","Outra"]}}));
+ await assert.rejects(registry.execute(c,{name:"create_poll",arguments:{question:"Café ou chá?",options:["Café","Café"]}}));
+ assert.equal(registry.list({...c,isGroup:false}).some(x=>x.name==="current_group_info"),false);
+ assert.equal((await registry.execute(c,{name:"current_group_info",arguments:{}})).status,"completed");
+ assert.equal((await registry.execute(c,{name:"ai_mode_status",arguments:{}})).status,"completed");
+ assert.deepEqual(calls.map(x=>x.command),["enquete","infogrupo","statusia"]);
 });

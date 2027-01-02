@@ -26,6 +26,10 @@ function directCall(text,botName){
     const movies=/^(?:pesquise|pesquisa|busque|busca|procure|procura)\s+(?:o\s+)?(?:filme\s+|série\s+)?(.{1,120})\s+no\s+IMDb$/iu.exec(literal);
     if(movies)return {name:"search_movies",arguments:{topic:movies[1].trim()}};
     if(/^(?:mostre|mostra|envie|envia|mande|manda|consulte|consulta)\s+(?:as\s+)?(?:últimas|ultimas|recentes)\s+notícias(?:\s+do\s+G1)?$/iu.test(literal))return {name:"latest_news",arguments:{}};
+    if(/^(?:mostre|mostra|consulte|consulta|verifique|verifica)\s+(?:as\s+)?(?:informações|informacoes|dados)\s+d(?:o|este)\s+grupo$/iu.test(literal))return {name:"current_group_info",arguments:{}};
+    if(/^(?:mostre|mostra|consulte|consulta|verifique|verifica)\s+(?:o\s+)?status\s+d(?:a IA|o modo IA)$/iu.test(literal))return {name:"ai_mode_status",arguments:{}};
+    const explicitPoll=/^(?:crie|cria|faça|faz|mande|manda)\s+(?:uma\s+)?enquete\s*:\s*(.+)$/iu.exec(value);
+    if(explicitPoll){const [question,...options]=explicitPoll[1].split("|").map(v=>v.trim());if(options.length>=2)return {name:"create_poll",arguments:{question,options}};}
     const hosting=/^(?:mostra|mostre|consulta|consulte|verifica|verifique|checa|cheque)\s+(?:(?:o|a|os)\s+)?(status da hospedagem|status do servidor|uptime|recursos|consumo de memória|consumo de cpu|versão em execução|versão do node)(?:\s+(?:do bot|a[ií]|pfv|por favor))*[.!?]*$/iu.exec(value);
     if(hosting){const key=hosting[1].toLowerCase();return {name:"query_hosting",arguments:{view:key.startsWith("versão")?"version":key==="recursos"||key.startsWith("consumo")?"resources":"status"}};}
     const github=/^(?:mostra|mostre|consulta|consulte|lista|liste|verifica|verifique)\s+(?:(?:o|os|as|a)\s+)?(?:github|repositório|repositorio|branches|commits|ci|github actions)(?:\s+(?:do bot|do github|a[ií]|pfv|por favor))*[.!?]*$/iu.exec(value);

@@ -1,7 +1,7 @@
 "use strict";
 // Reviewed scalar results only. No message text, arguments, recipient, raw command output,
 // arbitrary strings, provider response or private server data crosses this boundary.
-const COMMAND_TO_TOOL=Object.freeze({calc:"calculate",dado:"roll_dice",caraoucoroa:"flip_coin",sorte:"choose_option",ping:"bot_ping",clima:"query_weather",devhost:"query_hosting",imdb:"search_movies",imdbinfo:"movie_details",noticias:"latest_news",ddd:"lookup_ddd"});
+const COMMAND_TO_TOOL=Object.freeze({calc:"calculate",dado:"roll_dice",caraoucoroa:"flip_coin",sorte:"choose_option",ping:"bot_ping",clima:"query_weather",devhost:"query_hosting",imdb:"search_movies",imdbinfo:"movie_details",noticias:"latest_news",ddd:"lookup_ddd",infogrupo:"current_group_info",statusia:"ai_mode_status"});
 function validateResult(tool,result){
  if(!result||Object.getPrototypeOf(result)!==Object.prototype||Object.keys(result).length!==2||!Object.hasOwn(result,"kind")||!Object.hasOwn(result,"value"))return null;
  const {kind,value}=result;
@@ -17,6 +17,8 @@ function validateResult(tool,result){
  if(tool==="lookup_ddd"&&kind==="state_code"&&["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"].includes(value))return {kind,value};
  if(tool==="movie_details"&&kind==="movie_rating"&&typeof value==="number"&&Number.isFinite(value)&&value>=0&&value<=10)return {kind,value};
  if(tool==="search_movies"&&kind==="movie_count"&&Number.isInteger(value)&&value>=1&&value<=8)return {kind,value};
+ if(tool==="current_group_info"&&kind==="member_count"&&Number.isSafeInteger(value)&&value>=0&&value<=100000)return {kind,value};
+ if(tool==="ai_mode_status"&&kind==="ai_mode"&&["active","inactive"].includes(value))return {kind,value};
  if(tool==="latest_news"&&kind==="headline_count"&&Number.isInteger(value)&&value>=1&&value<=5)return {kind,value};
  return null;
 }
@@ -39,6 +41,8 @@ function resultLabel(result){
   case "state_code":return "estado: "+result.value;
   case "movie_rating":return "nota IMDb: "+result.value+"/10";
   case "movie_count":return "títulos encontrados: "+result.value;
+  case "member_count":return "membros: "+result.value;
+  case "ai_mode":return "modo IA: "+(result.value==="active"?"ativo":"desativado");
   case "headline_count":return "manchetes: "+result.value;
   case "number":return "resultado: "+String(result.value);
   case "die":return "dado: "+result.value;

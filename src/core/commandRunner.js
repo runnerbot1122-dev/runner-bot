@@ -334,6 +334,7 @@ async function executarComando(ctx){
             chat: ctx.chat
         });
         if(ctx.aiToolCall===true){
+            if(executionResult?.agentUnconfirmed===true||(ctx.command==="enquete"&&executionResult?.ok!==true))return {status:"unconfirmed"};
             // Preserve the sound-sticker implementation: its legacy error reply is not a success receipt.
             if(ctx.command==="saudio"&&executionResult?.ok!==true)return {status:"unconfirmed"};
             const result=require("../utils/aiToolResult").commandResult(ctx.command,executionResult,ctx.args);

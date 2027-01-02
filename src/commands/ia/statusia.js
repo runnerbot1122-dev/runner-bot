@@ -8,9 +8,11 @@ module.exports = {
         const ativo = getMode(ctx);
         const historico = getHistoryInfo(ctx);
         if (!ativo) {
-            return replyNYX(ctx, `⚪ *Modo IA:* desativado\n🧾 *Histórico:* ${historico.messages} mensagem(ns)\n💾 *Memória persistente:* ${historico.enabled ? "ativa" : "desativada"}\n\nUse ${ctx.prefix}modoia para ativar.`, "bot");
+            await replyNYX(ctx, `⚪ *Modo IA:* desativado\n🧾 *Histórico:* ${historico.messages} mensagem(ns)\n💾 *Memória persistente:* ${historico.enabled ? "ativa" : "desativada"}\n\nUse ${ctx.prefix}modoia para ativar.`, "bot");
+            return {ok:true,agentResult:{kind:"ai_mode",value:"inactive"}};
         }
         const restantes = Math.max(0, Math.ceil((ativo.expiresAt - Date.now()) / 60000));
-        return replyNYX(ctx, `🟢 *Modo IA:* ativo\n🤖 *Provedor:* ${ativo.provider}\n🧾 *Histórico:* ${historico.messages} mensagem(ns)\n💾 *Memória persistente:* ${historico.enabled ? "ativa" : "desativada"}\n⏳ *Expira em:* aproximadamente ${restantes} minuto(s)\n♻️ *TTL configurado:* ${TTL / 60000} minutos`, "bot");
+        await replyNYX(ctx, `🟢 *Modo IA:* ativo\n🤖 *Provedor:* ${ativo.provider}\n🧾 *Histórico:* ${historico.messages} mensagem(ns)\n💾 *Memória persistente:* ${historico.enabled ? "ativa" : "desativada"}\n⏳ *Expira em:* aproximadamente ${restantes} minuto(s)\n♻️ *TTL configurado:* ${TTL / 60000} minutos`, "bot");
+        return {ok:true,agentResult:{kind:"ai_mode",value:"active"}};
     }
 };

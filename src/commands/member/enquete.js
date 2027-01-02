@@ -29,6 +29,7 @@ module.exports = {
     execute: async (ctx) => {
         const entrada = (ctx.args || []).join(" ").trim();
 
+        if (ctx.aiToolCall===true && isAdvancedPollCommand(entrada)) return {ok:false,reason:"invalid_input"};
         if (isAdvancedPollCommand(entrada)) {
             const result=await handleAdvancedPoll(ctx,entrada);
             return result.text?replyNYX(ctx,result.text,"bot"):result.result;
@@ -66,7 +67,13 @@ module.exports = {
         }
 
         const routed=await handleBasicPoll(ctx,{name:pergunta,values:opcoes,selectableCount:1});
-        if(routed!==null)return routed.text?replyNYX(ctx,routed.text,"bot"):routed.result;
+        if(routed!==null){
+            if(ctx.aiToolCall!==true)return routed.text?replyNYX(ctx,routed.text,"bot"):routed.result;
+            if(routed.text)await replyNYX(ctx,routed.text,"bot");
+            if(routed.status==="submission_uncertain")return {agentUnconfirmed:true};
+            if(routed.status==="submitted_unverified")return routed.result?.key?.id?{ok:true}:{agentUnconfirmed:true};
+            return {ok:false,reason:"upstream_unavailable"};
+        }
 
         const enquete = {
             poll: {
@@ -79,13 +86,15 @@ module.exports = {
         try { await ctx.react("📊"); } catch (e) {}
 
         try {
-            return await ctx.sock.sendMessage(
+            const sent=await ctx.sock.sendMessage(
                 ctx.chat,
                 enquete,
                 { quoted: ctx.message }
             );
+            return ctx.aiToolCall===true?(sent?.key?.id?{ok:true}:{agentUnconfirmed:true}):sent;
         } catch (error) {
             console.error("[ENQUETE] Erro:", error.message);
+            if(ctx.aiToolCall===true){await replyNYX(ctx,"Não consegui confirmar o envio da enquete. Confira a conversa antes de repetir.","bot");return {agentUnconfirmed:true};}
             return replyNYX(ctx, "❌ Não consegui criar essa enquete agora. Tente novamente.", "bot");
         }
     }
